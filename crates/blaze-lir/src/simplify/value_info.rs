@@ -4886,7 +4886,6 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info = ValueInfo::analyze(func.view());
 
@@ -4934,7 +4933,6 @@ mod tests {
 
         let func_n = must_ok(bn.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info_n = ValueInfo::analyze(func_n.view());
                 assert!(!info_n.is_nonzero(hn, an.index()));
@@ -4969,7 +4967,6 @@ mod tests {
 
         let func_l = must_ok(bl.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info_l = ValueInfo::analyze(func_l.view());
                 assert!(info_l.is_nonzero(hl, al.index()));
@@ -5018,7 +5015,6 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info = ValueInfo::analyze(func.view());
                 assert!(info.is_nonzero(hit, prev_entry.index()));
@@ -5063,7 +5059,6 @@ mod tests {
 
         let func_n = must_ok(bn.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info_n = ValueInfo::analyze(func_n.view());
                 assert!(!info_n.is_nonzero(hn, merged.index()));
@@ -5101,7 +5096,6 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info = ValueInfo::analyze(func.view());
 
@@ -5142,7 +5136,6 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info = ValueInfo::analyze(func.view());
                 assert_eq!(info.range(in_range, x.index()), ConstRange { lo: 4, hi: 9 });
@@ -5190,7 +5183,6 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info = ValueInfo::analyze(func.view());
 
@@ -5236,7 +5228,6 @@ mod tests {
 
         let func_n = must_ok(bn.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info_n = ValueInfo::analyze(func_n.view());
                 assert!(!info_n.is_bool_01(hn, rep_bad.index()));
@@ -5460,7 +5451,6 @@ mod tests {
         b.ret(&[c]);
         let f = must_ok(b.finish_checked());
         {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let info = ValueInfo::analyze(f.view());
                 assert!(info.dominates(Block(0), Block(0)));
@@ -5637,7 +5627,6 @@ mod tests {
             b.ret(&[result]);
             let func = must_ok(b.finish_checked());
             {
-                let allocator = alloc::alloc::Global;
                 (|| {
                     let info = ValueInfo::analyze(func.view());
                     assert_eq!(info.fact_at(entry, flag.index()).is_constant(), None, "{op:?}");
@@ -5825,7 +5814,6 @@ mod tests {
         // Measure 64-way vs 256-way switch (4x scale).
         let (f_sw64, _, _, _, _, _) = build_switch_cfg(64);
         let work_sw64 = {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let vi_sw64 = ValueInfo::analyze(f_sw64.view());
                 let mut q_sw64 = 0u64;
@@ -5841,7 +5829,6 @@ mod tests {
 
         let (f_sw256, entry_sw, cases_sw, scrut_sw, d5_sw, _) = build_switch_cfg(256);
         let work_sw256 = {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let vi_sw256 = ValueInfo::analyze(f_sw256.view());
                 let mut q_sw256 = 0u64;
@@ -5881,7 +5868,6 @@ mod tests {
         // Measure 64-deep vs 256-deep diamond CFG (4x scale; 256-deep has ~770 blocks, depth > 256).
         let (f_d64, _, _, _, _, _, _) = build_deep_diamond_cfg(64);
         let work_d64 = {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let vi_d64 = ValueInfo::analyze(f_d64.view());
                 let mut q_d64 = 0u64;
@@ -5897,7 +5883,6 @@ mod tests {
 
         let (f_d256, h0, l0, h256, x_d, c100_d, g3_d) = build_deep_diamond_cfg(256);
         let work_d256 = {
-            let allocator = alloc::alloc::Global;
             (|| {
                 let vi_d256 = ValueInfo::analyze(f_d256.view());
                 let mut q_d256 = 0u64;

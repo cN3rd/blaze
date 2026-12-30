@@ -191,7 +191,7 @@ impl RootName {
 
 /// Why a root could not be set, by class and name (rule 19).
 #[derive(Debug)]
-pub(crate) enum RootError {
+pub enum RootError {
     /// The store refused the index or the root.
     Store { class: &'static str, root: RootName, why: LentError },
     /// The start list's keys could not be read back.

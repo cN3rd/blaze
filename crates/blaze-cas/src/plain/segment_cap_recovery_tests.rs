@@ -1996,7 +1996,7 @@ fn run_phase_commit_relied_cratescope(tape: &Tape, control: PhaseReliedPlant) ->
         fx.clear();
         if gc2.compact(&mut fx) {
             settle(&mut sim, &mut gc2, &mut fx, "gc2 during active lease", recovery_error, bad_history)?;
-            drop(gc2.take_sliced());
+            gc2.take_sliced();
         }
         drop(gc2);
         active
@@ -2037,7 +2037,7 @@ fn run_phase_commit_relied_cratescope(tape: &Tape, control: PhaseReliedPlant) ->
     fx.clear();
     if gc3.compact(&mut fx) {
         settle(&mut sim, &mut gc3, &mut fx, "post-commit gc", recovery_error, bad_history)?;
-        drop(gc3.take_sliced());
+        gc3.take_sliced();
     }
     if gc3.get(&scope_key).map(|g| g.bytes) != Some(scope_bytes.as_slice()) {
         return Err(Broken::Oracle(RecoveryBroken::RecordMismatch {

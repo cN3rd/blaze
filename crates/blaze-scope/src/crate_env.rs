@@ -419,7 +419,7 @@ impl<'a> CrateEnv<'a> {
     }
 
     /// The kept metadata copied into `alloc`.
-    fn meta_in<'b>(&self) -> Option<[String; 8]> {
+    fn meta_in(&self) -> Option<[String; 8]> {
         self.meta_vars().map(|meta| meta.values().map(|value| String::from(value)))
     }
 

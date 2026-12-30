@@ -447,7 +447,7 @@ pub fn write_impl_tables<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, row
 
 /// Builds `defines` cells from a finished [`CrateImpls`] record set (shared by `finish_impl_tables`
 /// and [`delta_impl_tables`], Rule 30).
-fn defines_of<'a>(records: &CrateImpls) -> CapVec<([u8; 16], ContentId)> {
+fn defines_of(records: &CrateImpls) -> CapVec<([u8; 16], ContentId)> {
     let mut defines = { CapVec::with_capacity(records.buckets.len().saturating_mul(2) + 1) };
     defines.extend(records.buckets.iter().map(|b| (bucket_cell(b.hash), b.id)));
     defines.extend(records.buckets.iter().filter_map(|b| b.key.trait_()).map(|t| (trait_cell(t), TRAIT_HELD)));
@@ -499,7 +499,7 @@ fn align_16<'b>(bytes: &'b [u8], scratch: &'b mut CapVec<FramedBlock>) -> &'b [u
 /// [`framed`] has no row index, so all current rows need filing in that case.
 ///
 /// Returns `(ImplTables, sorted_row_index)` ready for [`framed_with_rows`].
-fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
+fn delta_impl_tables<'n, S: NamesSource<'n>>(
     names: S,
     krate: usize,
     rows: &[ImplRow<'n>],
@@ -3922,7 +3922,7 @@ mod read_id_tests {
         aligned_bytes[first_length..first_length + 4].fill(0);
         assert_eq!(check_framed(krate, aligned_bytes), Err(ShelfError::Malformed { krate, at: first_length }));
         aligned_bytes.copy_from_slice(&raw);
-        let row_at = (read_u32_le(aligned_bytes, 44) as usize);
+        let row_at = read_u32_le(aligned_bytes, 44) as usize;
         aligned_bytes.copy_within(row_at..row_at + 32, row_at + 32);
         assert_eq!(check_framed(krate, aligned_bytes),
             Err(ShelfError::Malformed { krate, at: row_at + 32 }));
@@ -4188,7 +4188,7 @@ mod read_id_tests {
         // A malformed nested record must never become a deleted impl in a
         // successful delta, even when the outer frame still checks out.
         let frame = crate::must_ok(FramedView::open_header_unaligned(krate_key, &framed_v1), "open previous frame");
-        let first_bucket = (read_u32_le(&framed_v1, frame.toc.offsets) as usize);
+        let first_bucket = read_u32_le(&framed_v1, frame.toc.offsets) as usize;
         let digest_at = (read_u32_le(&framed_v1, 44) as usize) + frame.row_count() * 32;
         let hash_at = digest_at + frame.row_count() * 32;
         for at in [first_bucket, frame.no_impls_off, digest_at, hash_at] {

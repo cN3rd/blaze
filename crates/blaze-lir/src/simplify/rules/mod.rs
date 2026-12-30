@@ -4336,7 +4336,6 @@ fn egraph_changes<P: RulePlantPolicy>(
     let promoted_cfg = promoted.as_ref().map(|_| CfgAnalysis::build(&view));
     let cfg = promoted_cfg.as_ref().unwrap_or(&initial_cfg);
     let (replacement, stats) = {
-        let allocator = alloc;
         (|| {
             let facts = ValueInfo::analyze(view);
             rewrite_with_facts::<P>(view, cfg, &facts, cpu, tagphi_promoted, fuel)

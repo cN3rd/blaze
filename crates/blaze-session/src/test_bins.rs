@@ -4433,7 +4433,7 @@ mod dst_tests {
         }
     }
 
-    fn make_test_bin_fn<'a>(
+    fn make_test_bin_fn(
         callee: [u8; 32],
         load_static: Option<[u8; 32]>,
     ) -> blaze_tier::record::RecordBytes {

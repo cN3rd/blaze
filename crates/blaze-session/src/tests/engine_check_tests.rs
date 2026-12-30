@@ -208,7 +208,6 @@ pub(super) fn engine_opts(io: &TestWorld, opts: engine_check::Opts<'_>) -> (std:
 /// keeps the 143 KiB value as a temporary in the TEST's frame for its whole call (debug builds
 /// reserve every temporary at entry), under the check it then runs (wave-1119 t59 frames:
 /// `standing_control` 166 KiB, `moduled_on` 164 KiB).
-#[inline(never)]
 pub(super) fn boxed<T>(make: impl FnOnce() -> T) -> std::boxed::Box<T> {
     std::boxed::Box::new(make())
 }

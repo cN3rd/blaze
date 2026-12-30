@@ -305,7 +305,7 @@ impl Roots {
 ///
 /// The start alone: no personality row ([`Roots::head`] names none). `blaze run`'s parent
 /// takes [`run_roots`].
-pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n crate::front2::locals::LocalSources, ) -> Result<Roots, RootsError> {
+pub fn roots<'n, S: NamesSource<'n>>(names: S, frame: &'n crate::front2::locals::LocalSources, ) -> Result<Roots, RootsError> {
     roots_with(names, None, &[], frame, )
 }
 
@@ -319,7 +319,7 @@ pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n crate::front2::loc
 /// `exports`: the library items of the program's native image's words (blaze-cli
 /// engine_native.rs `NativeSend::items`, in word order): the Rust fns its C calls. Each is a
 /// root row at no arguments, after the start's rows and before the personality's ([`push_exports`]).
-pub fn run_roots<'n, 'a, S: NamesSource<'n>>(
+pub fn run_roots<'n, S: NamesSource<'n>>(
     names: S,
     lang_crates: &[usize],
     panic: crate::code_records::PanicStrategy,
@@ -346,7 +346,7 @@ fn push_exports(table: &mut RootTable, exports: &[blaze_ids::id::ItemKey], groun
     Ok(())
 }
 
-fn roots_with<'n, 'a, S: NamesSource<'n>>(
+fn roots_with<'n, S: NamesSource<'n>>(
     names: S,
     unwinding: Option<(&[usize], crate::code_records::PanicStrategy)>,
     exports: &[blaze_ids::id::ItemKey],

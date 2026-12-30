@@ -189,7 +189,7 @@ pub enum UnionPat {
     Residual,
 }
 
-/// Structural union pattern bindings, sorted by pattern id.
+// Structural union pattern bindings, sorted by pattern id.
 checked_table!(UnionPats { 0 pat: PatId, 1 variant: UnionPat });
 
 /// How a closure captures a local.
@@ -200,33 +200,33 @@ pub enum CaptureKind {
     ByValue,
 }
 
-/// Adjustments: the expression, the step, the type it produces. Each expression's steps are
+// Adjustments: the expression, the step, the type it produces. Each expression's steps are
 /// consecutive and in order.
 checked_table!(Adjusts { 0 expr: ExprId, 1 kind: AdjustKind, 2 ty: PTy });
-/// The resolved callee of each call and method call: the expression, the item, and its generic
+// The resolved callee of each call and method call: the expression, the item, and its generic
 /// arguments (a list of the record's `types`).
 checked_table!(Callees { 0 expr: ExprId, 1 key: ItemKey, 2 args: List });
-/// What each resolved value path (`Expr::Path`) and struct expression's path names, by
+// What each resolved value path (`Expr::Path`) and struct expression's path names, by
 /// expression: a variant is `Def::Ctor` with its index, a struct `Def::Adt` (variant 0), a
 /// type-relative `T::f` the picked associated item. A path that failed has no row.
 checked_table!(ExprDefs { 0 expr: ExprId, 1 def: Def });
-/// The generic arguments each constant value path is read at, by expression (a list of the
+// The generic arguments each constant value path is read at, by expression (a list of the
 /// record's `types`): `<T as Tr>::C` holds `[Self, trait args..]`, an inherent impl's constant
 /// the impl's arguments. A constant with no generics (a free `const` item) has no row; the
 /// item itself is the expression's `Def::Const` in `expr_defs`.
 checked_table!(ConstArgs { 0 expr: ExprId, 1 args: List });
-/// The same for each constant pattern (`Pat::Path` naming a `Def::Const`), by pattern: an
+// The same for each constant pattern (`Pat::Path` naming a `Def::Const`), by pattern: an
 /// inherent impl's constant at the impl's arguments (`U256::ZERO`). Never over a generic
 /// parameter (E0158). Read with [`Checked::pat_const_args_of`].
 checked_table!(PatConstArgs { 0 pat: PatId, 1 args: List });
-/// The same for `Pat::Path`, `Pat::TupleStruct` and `Pat::Struct`, by pattern: the variant a
+// The same for `Pat::Path`, `Pat::TupleStruct` and `Pat::Struct`, by pattern: the variant a
 /// `match` switches on.
 checked_table!(PatDefs { 0 pat: PatId, 1 def: Def });
-/// Each field access: the expression, the variant and the field's index.
+// Each field access: the expression, the variant and the field's index.
 checked_table!(Fields { 0 expr: ExprId, 1 variant: u32, 2 field: u32 });
-/// Each capture: the closure, the binding captured, how.
+// Each capture: the closure, the binding captured, how.
 checked_table!(Captures { 0 expr: ExprId, 1 pat: PatId, 2 kind: CaptureKind });
-/// Each captured PLACE of a closure or async block whose captures the place analysis decided
+// Each captured PLACE of a closure or async block whose captures the place analysis decided
 /// (capture_places.rs, RFC 2229), in the environment's field order: the closure, the place's
 /// root binding, its projections ([`CaptureProjs`] rows `start..start + len`), how it is held,
 /// and the field's type as stored (`T`, `&T` or `&mut T`). Sorted by closure, stable, so a
@@ -235,11 +235,11 @@ checked_table!(Captures { 0 expr: ExprId, 1 pat: PatId, 2 kind: CaptureKind });
 checked_table!(CapturePlaceRows {
     0 expr: ExprId, 1 pat: PatId, 2 start: u32, 3 len: u32, 4 kind: CaptureKind, 5 ty: PTy
 });
-/// The projections of every captured place, each place's a run: the kind (0 a deref, 1 a field
+// The projections of every captured place, each place's a run: the kind (0 a deref, 1 a field
 /// of a variant, 2 an index, never kept by the analysis), the variant, the field, and the type
 /// after the projection.
 checked_table!(CaptureProjs { 0 kind: u8, 1 variant: u32, 2 field: u32, 3 ty: PTy });
-/// One row per closure expression of the body, row `i` the closure of ordinal `i`
+// One row per closure expression of the body, row `i` the closure of ordinal `i`
 /// (`PNode::Closure`: closure expressions in `ExprId` order): its expression, its kind (the
 /// strongest `Fn*` trait it implements), signature, exact captured-place tuple when known, and
 /// where its signature's expectation came from ([`SigFrom`]).
@@ -301,12 +301,12 @@ pub enum CoroutineWitness {
     /// The checked tuple is the complete state even without a flow record.
     Complete,
 }
-/// rustc's `fru_field_types`: each field a struct update `S { a: x, ..base }` takes from its
+// rustc's `fru_field_types`: each field a struct update `S { a: x, ..base }` takes from its
 /// base (every field not written), sorted by the struct expression, each expression's rows in
 /// field order: the expression, the field's index in the struct, its type at the struct's
 /// arguments. Read with [`Checked::fru_fields_of`].
 checked_table!(FruFields { 0 expr: ExprId, 1 field: u32, 2 ty: PTy });
-/// Each field a base-less struct expression `S { a: 1, .. }` (RFC 3681) takes from its
+// Each field a base-less struct expression `S { a: 1, .. }` (RFC 3681) takes from its
 /// default, sorted by expression then field: the expression, the field's index in the
 /// variant, the default's key (an anonymous constant of the field's type over the ADT's
 /// generics, evaluated at the expression's type arguments). Each such field also has its

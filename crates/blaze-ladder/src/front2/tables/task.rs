@@ -2337,7 +2337,7 @@ pub enum Facts {
 }
 
 /// A body's verdict and borrow verdict as canonical bytes: what a body result's `out` digests.
-pub fn verdict_bytes<'a>(verdict: &BodyVerdict, borrows: &BorrowVerdict, facts: Facts) -> Result<CapVec<u8>, TaskError> {
+pub fn verdict_bytes(verdict: &BodyVerdict, borrows: &BorrowVerdict, facts: Facts) -> Result<CapVec<u8>, TaskError> {
     let mut text = CapString::new();
     write_verdict(&mut text, verdict, borrows, facts)?;
     Ok(core::mem::replace(&mut text, CapString::new()).into_bytes())

@@ -383,7 +383,7 @@ pub(crate) struct Fixed<'v>(pub(crate) &'v mut CapVec<u8>);
 impl core::hash::Hasher for Fixed<'_> {
     /// Never asked by a derived `Hash`; the bytes written are the value.
     fn finish(&self) -> u64 {
-        ((self.0.len()) as u64)
+        (self.0.len()) as u64
     }
     fn write(&mut self, bytes: &[u8]) {
         {  self.0.extend_from_slice(bytes) };
@@ -1319,7 +1319,7 @@ pub(crate) fn emit_code_record_for_machine_with_abi<'a, 'd>(
 }
 
 /// Foreign statics are resolved by C symbol and have no entry to send.
-pub(crate) fn local_statics<'a>(
+pub(crate) fn local_statics(
     statics: &[ItemKey],
     foreign: &[ForeignStatic<'_>],
 ) -> CapVec<ItemKey> {

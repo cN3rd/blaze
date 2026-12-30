@@ -3194,8 +3194,8 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
     }
     let copy_taken = copy.unwrap_or(false);
     let adt_uncond_copy = copy_need.is_some_and(|(start, len)| {
-        let s = (start as usize);
-        let e = s.saturating_add((len as usize));
+        let s = start as usize;
+        let e = s.saturating_add(len as usize);
         g.copy_need.as_slice().get(s..e).is_some_and(|need| need.iter().all(|&b| !b))
     });
     let drop_summary = fields::drop_facts_of(
@@ -3263,7 +3263,7 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
         absent.extend_from_slice(regions.at.as_slice());
         if let Some(sl) = g.suppressed_field_regions.as_slice().get((s as usize)..).and_then(|tail| tail.get(..(len as usize))) {
             for &fi in sl {
-                if let Some(slot) = absent.as_mut_slice().get_mut((fi as usize)) {
+                if let Some(slot) = absent.as_mut_slice().get_mut(fi as usize) {
                     *slot = NO_ROW;
                 }
             }
@@ -5008,7 +5008,7 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
 
 /// File the fresh borrow and stalled-goal facts on both the full and reused type verdicts.
 /// A reused verdict keeps `reads: None`: these facts cannot certify omitted type reads.
-fn finish_borrows<'a>(mut verdict: BodyVerdict, outcome: Option<(BorrowVerdict, Decision)>, reads: &[Read]) -> (BodyVerdict, BorrowVerdict) {
+fn finish_borrows(mut verdict: BodyVerdict, outcome: Option<(BorrowVerdict, Decision)>, reads: &[Read]) -> (BodyVerdict, BorrowVerdict) {
     file_borrow_reads(&mut verdict, reads);
     let borrows = match outcome {
         Some((borrows, decision)) => {

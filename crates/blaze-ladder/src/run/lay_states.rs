@@ -127,7 +127,7 @@ fn ground_saved(
 /// (e.g. `drop_in_place::<Wrapper<C>>`, `vtable_shim`, `fn_shim`, builtin `Clone`/`From`).
 /// Forward front2's `referenced_coroutines` owner through `body_uses` without copying its buffer.
 #[expect(clippy::too_many_arguments, reason = "instance grounding tables and optional body walk flag")]
-pub(super) fn roots_of_instance<'a, P: FrontEnd>(
+pub(super) fn roots_of_instance<P: FrontEnd>(
     program: &P,
     bodies: &Bodies<'_>,
     adts: &dyn Adts,

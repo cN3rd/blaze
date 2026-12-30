@@ -3709,7 +3709,6 @@ pub fn auto_vectorize_loops_with_width(
         });
     }
     {
-        let allocator = alloc;
         (|| {
             let mut vi: Option<ValueInfo<'_>> = None;
             let (vec_plan, scan_plan) = {
@@ -6328,7 +6327,6 @@ pub fn vectorize_iv_div_loops(
 
     const U32_FAST_MAX: u64 = 1u64 << 30;
     let found: Option<(IvDivPlan<'_>, bool)> = {
-        let allocator = alloc;
         (|| {
             let mut vi: Option<ValueInfo<'_>> = None;
             let mut found: Option<IvDivPlan<'_>> = None;

@@ -94,7 +94,7 @@ pub(crate) struct Launch<'a> {
 
 /// Why the loop stopped without the program's status.
 #[derive(Debug)]
-pub(crate) enum LoopError {
+pub enum LoopError {
     /// The child could not be started (the launcher's spawn): own_process.rs names the launcher
     /// it tried and whether the file is there.
     Start(LinkError),

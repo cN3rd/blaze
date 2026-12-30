@@ -844,7 +844,7 @@ pub(crate) fn line(board: &Board<'_>, now: u64, into: &mut impl fmt::Write) -> f
 
 /// Why the watcher could not watch.
 #[derive(Debug)]
-pub(crate) enum StatusError {
+pub enum StatusError {
     /// Its thread was not started.
     Watcher { kind: std::io::ErrorKind },
 }

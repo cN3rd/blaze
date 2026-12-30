@@ -291,7 +291,7 @@ pub(super) struct OptInlinedDep {
     pub(super) callee_lir_digest: [u8; 32],
 }
 
-pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep]) -> Option<std::vec::Vec<u8>> {
+pub(super) fn encode_opt_inlined_deps_in(deps: &[OptInlinedDep]) -> Option<std::vec::Vec<u8>> {
     if deps.is_empty() || deps.len() > MAX_OPT_INLINED_DEPS {
         return None;
     }

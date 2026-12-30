@@ -339,7 +339,7 @@ where
 
 /// Executes a compiled JIT `CodeRecord` in-process through
 /// `blaze-launch-rt::exec::execute_aarch64_unit`.
-pub(crate) fn execute_sfi_code_record<'a>(
+pub(crate) fn execute_sfi_code_record(
     code_bytes: &[u8],
     budget: Nanos,
 ) -> TestExecOutcome {
@@ -414,7 +414,7 @@ pub(crate) struct JitPoolCore<'s> {
 
 }
 
-impl<'a, 's> JitPoolCore<'s> {
+impl<'s> JitPoolCore<'s> {
     pub(crate) fn new(width: usize) -> Self {
 
         let cap = width.max(1);

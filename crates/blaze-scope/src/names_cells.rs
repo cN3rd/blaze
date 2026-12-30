@@ -2991,7 +2991,7 @@ pub fn diff_crate_exports<'b>(
     })
 }
 
-fn diff_modules<'b>(
+fn diff_modules(
     old: &NamesRecord<'_>,
     new: &NamesRecord<'_>,
     diff: impl Fn(ItemKey) -> (bool, u128),

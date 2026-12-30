@@ -213,7 +213,7 @@ struct Rows {
     by_key: CapMap<ItemKey, u32, foldhash::fast::FixedState>,
 }
 
-impl<'n> Rows {
+impl Rows {
     fn new() -> Rows {
         Rows {
             cols: Vec::new(),

@@ -262,7 +262,7 @@ pub(crate) fn put_all(store: &mut CommandStore<'_, '_>, puts: &mut [Put<'_>], st
 /// that stands names a record its own request put, so its absence is a bug of the store or of
 /// the stored answer, never a cue to outline the file again).
 #[derive(Debug)]
-pub(crate) enum OutlineBack {
+pub enum OutlineBack {
     /// No record is at the key the stored answer names for the file's row.
     Missing { name: Name, key: Key },
     /// The bytes there are no drive record, or not a whole one.
@@ -502,7 +502,7 @@ impl Ledger {
     /// with the payload).
     pub(crate) fn extras_named(&mut self, stage: Stage, calls: u32, written: u32, held: usize) {
         self.extras[stage.index()].same += u64::from(calls.saturating_sub(written));
-        self.results[stage.index()] += (held as u64);
+        self.results[stage.index()] += held as u64;
     }
 
     /// A record of `stage` put under `key`, its bytes the concatenation of `parts`, its payload
@@ -511,9 +511,9 @@ impl Ledger {
         let len: usize = parts.iter().map(|part| part.len()).sum();
         let line = &mut self.lines[stage.index()];
         line.puts += 1;
-        let len = (len as u64);
+        let len = len as u64;
         line.bytes += len;
-        self.results[stage.index()] += (payload as u64);
+        self.results[stage.index()] += payload as u64;
         #[cfg(test)]
         {
             let mut h = blaze_ids::Hasher::new(PUTS_DIGEST);
@@ -530,7 +530,7 @@ impl Ledger {
     /// `payload` bytes of a result of `stage` freed after its put.
     pub(crate) fn released(&mut self, stage: Stage, payload: usize) {
         let held = &mut self.results[stage.index()];
-        *held = held.saturating_sub((payload as u64));
+        *held = held.saturating_sub(payload as u64);
     }
 
     /// A phase of `stage` merged and put: the store's copies since the last merge are this

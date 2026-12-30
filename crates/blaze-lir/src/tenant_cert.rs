@@ -1432,7 +1432,7 @@ pub fn harden_spectre(
     if policy == SpectrePolicy::Off {
         return Ok(SpectreReport::OFF);
     }
-    let alloc = *func.allocator();
+    let _unused = *func.allocator();
     let view = func.view();
     if view.blocks() == 0 {
         return Err(TenantViolation::EmptyFunction);
@@ -1737,7 +1737,7 @@ pub fn verify_slh_coverage(
 pub fn mark_speculative_load_hardening(
     func: &mut Func,
 ) -> Result<SlhMarkReport, TenantViolation> {
-    let alloc = *func.allocator();
+    let _unused = *func.allocator();
     let view = func.view();
     if view.blocks() == 0 {
         return Err(TenantViolation::EmptyFunction);

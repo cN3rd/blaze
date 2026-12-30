@@ -451,7 +451,6 @@ pub fn reduce_mod_ivs(
     let mut stats = ModIvStats::default();
     candidates.sort_unstable();
     {
-        let allocator = alloc;
         (|| {
             let info = ValueInfo::analyze(view);
             let analysis = Analysis {

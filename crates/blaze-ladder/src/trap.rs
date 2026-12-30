@@ -304,7 +304,7 @@ pub(crate) struct Caught {
 
 /// Why a trap could not be watched or located: each names what refused it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum TrapError {
+pub enum TrapError {
     /// `sigaction` for SIGTRAP failed: its error number.
     Sigaction { errno: i32 },
     /// Another thread's install of the SIGTRAP handler did not finish within the bound.
@@ -467,7 +467,7 @@ pub(crate) fn locate(driver: &blaze_launch_rt::Driver, caught: &Caught) -> Resul
     let base = driver.base();
     let at = |address: usize, kind: FrameKind| -> Located {
         let Some(offset) = address.checked_sub(base) else { return Located::NoBody { area_offset: 0 } };
-        let offset = ((offset) as u64);
+        let offset = (offset) as u64;
         match driver.placed(Frame { at: offset, kind }) {
             Some(body) => Located::Body { slot: body.slot.0, offset: offset - body.range.at },
             None => Located::NoBody { area_offset: offset },
@@ -582,7 +582,7 @@ impl core::fmt::Debug for Trap {
 /// `slot`'s path, or the slot by number when `paths` has none for it (a placement with more
 /// slots than the build named: said as such, never guessed).
 fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32) {
-    match paths.get((slot as usize)) {
+    match paths.get(slot as usize) {
         Some(path) => out.push_str(path),
         None => {
             std::fmt::write(out, format_args!("slot {slot}, which the build gave no path")).expect("formatting into a String");
@@ -718,7 +718,7 @@ fn thread_token() -> usize {
     #[cfg(target_os = "linux")]
     {
         // Linux gettid always returns a positive pid_t (i32), which fits a native word.
-        (rustix::thread::gettid().as_raw_pid().unsigned_abs() as usize)
+        rustix::thread::gettid().as_raw_pid().unsigned_abs() as usize
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {

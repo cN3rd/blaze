@@ -22,7 +22,7 @@ pub(super) struct CoarseBitset {
     touched: Vec<u32>,
 }
 
-impl<'a> CoarseBitset {
+impl CoarseBitset {
     fn new() -> Self {
         Self { inline: [0; INLINE_WORDS], spill: Vec::new(), touched: Vec::new() }
     }
@@ -81,7 +81,7 @@ pub(super) struct DenseReadIndex<K> {
     epoch: u32,
 }
 
-impl<'a, K: Copy + Eq + Hash> DenseReadIndex<K> {
+impl<K: Copy + Eq + Hash> DenseReadIndex<K> {
     pub(super) fn new() -> Self {
         Self {
             inline: None,

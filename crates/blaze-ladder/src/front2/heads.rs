@@ -707,7 +707,7 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
 
 /// Supertrait associated-type equalities on `Self` (`<Param(0) as Tr<..>>::Name == Term`)
 /// extracted from a trait's implied supertrait clauses (`TraitExtra::supertraits`).
-fn extract_super_projs<'a>(
+fn extract_super_projs(
     tys: tc::PTys<'_>,
     supertraits: &[PClause],
 ) -> Vec<super::types::SuperProj> {
@@ -7727,9 +7727,9 @@ impl<'n> Store<'n> {
         let mut handle = false;
         let mut sans_io = false;
         let mut coarse_key = false;
-        let mut pod = false;
-        let mut zeroable = false;
-        let mut immovable = false;
+        let pod = false;
+        let zeroable = false;
+        let immovable = false;
         let mut reflect = false;
         let mut soa = false;
         let mut non_exhaustive = false;
@@ -7756,8 +7756,8 @@ impl<'n> Store<'n> {
             }
             slot += 1;
         }
-        let mut asserted = !declared_variance.is_empty();
-        let mut linear = LinearMarks::default();
+        let asserted = !declared_variance.is_empty();
+        let linear = LinearMarks::default();
         let decl = self.adt_declarations.get(&ck).ok_or(Why::Need(key))?;
         let coherence = decl.marks;
         let always_sized = decl.always_sized;

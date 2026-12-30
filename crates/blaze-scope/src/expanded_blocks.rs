@@ -320,7 +320,7 @@ pub struct ExpansionBlocks {
 }
 
 /// [`ExpansionBlocks`] of the expansion text `text`.
-pub fn expansion_blocks<'a>(text: &str) -> Result<ExpansionBlocks, StatementsRefused> {
+pub fn expansion_blocks(text: &str) -> Result<ExpansionBlocks, StatementsRefused> {
     let wrapped = wrapped(text)?;
     let nested = { scan(wrapped.as_str()) };
     if nested.end != NestedEnd::Whole {

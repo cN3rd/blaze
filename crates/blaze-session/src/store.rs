@@ -498,7 +498,7 @@ impl Form {
 /// of the payload. `label` is the crate or file the name is of, filled by the command where it
 /// knows the crate list.
 #[derive(Debug)]
-pub(crate) struct Clash {
+pub struct Clash {
     pub(crate) name: Option<Name>,
     pub(crate) held: Form,
     pub(crate) put: Form,

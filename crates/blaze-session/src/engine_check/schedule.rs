@@ -230,7 +230,7 @@ impl<'f> Schedule<'f> {
         for (fi, &(file, _, _)) in index.file_members_index.iter().enumerate() {
             if let Ok(at) = outlined.binary_search_by_key(&file, |row| row.name) {
                 if let Ok(record) = &outlined[at].made {
-                    let size = (record.payload_bytes()?.len() as u64);
+                    let size = record.payload_bytes()?.len() as u64;
                     for &owner in index.file_members_at(fi) {
                         let total = bytes.get_mut(owner as usize).ok_or_else(|| CliError::Text { what: "invalid outline owner" })?;
                         *total = total.checked_add(size).ok_or_else(|| CliError::Text { what: "outline payload size overflow" })?;

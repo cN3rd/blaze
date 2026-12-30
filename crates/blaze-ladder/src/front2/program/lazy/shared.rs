@@ -2298,9 +2298,9 @@ mod tests {
             _ => None,
         };
         let bits = match idx % 7 {
-            0 => (((idx / 7) & 1) as u128),
+            0 => ((idx / 7) & 1) as u128,
             1 => u128::from(b'a' + crate::must_ok(u8::try_from(idx % 26), "fixture index fits")),
-            2 => (((idx * 13) & 0xff) as u128),
+            2 => ((idx * 13) & 0xff) as u128,
             _ => (((idx) as u128) << 16) ^ 0xA55A_1234,
         };
         (key, bits, ty)

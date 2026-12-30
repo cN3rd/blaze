@@ -710,7 +710,7 @@ fn unit_key(u: &Unit, source: &str) -> CrateItemKey {
 }
 
 /// `prefix` followed by `n` and a `/`.
-fn numbered<'a>(prefix: &str, n: u32) -> String {
+fn numbered(prefix: &str, n: u32) -> String {
     let mut out = String::from(prefix);
     // Writing to a `String` cannot fail.
     let _ = write!(out, "{n}/");

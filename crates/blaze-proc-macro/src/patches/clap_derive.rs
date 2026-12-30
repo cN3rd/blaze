@@ -35,7 +35,7 @@ pub(crate) fn plan_clap(
         | ("Args", AdtKind::Struct) | ("Subcommand", AdtKind::Enum) => {
             command_impl(stream, &adt, macro_name == "Parser", legacy_errors)
         }
-        ("ValueEnum", AdtKind::Enum) => value_enum(stream, &adt),
+        ("ValueEnum", AdtKind::Enum) => value_enum(&adt),
         ("Args", AdtKind::Enum) | ("Subcommand" | "ValueEnum", AdtKind::Struct) => Err(Declined::Shape),
         (_, AdtKind::Struct | AdtKind::Enum) => Err(Declined::NotPatched),
     }
@@ -100,7 +100,7 @@ struct CommandAttrs {
     subcommand: bool,
 }
 
-fn command_attrs(stream: &TokenStream, raw: &[RawAttr], allow_subcommand: bool) -> Result<CommandAttrs, Declined> {
+fn command_attrs(raw: &[RawAttr], allow_subcommand: bool) -> Result<CommandAttrs, Declined> {
     let mut command = CommandAttrs {
         name: None,
         methods: String::new(),
@@ -422,7 +422,7 @@ fn command_impl(
     parser: bool,
     legacy_errors: bool,
 ) -> Result<String, Declined> {
-    let command = command_attrs(stream, &adt.attrs, false)?;
+    let command = command_attrs(&adt.attrs, false)?;
     let mut out = match adt.kind {
         AdtKind::Struct => args_impl(stream, adt, &command, legacy_errors)?,
         AdtKind::Enum => subcommand_impl(stream, adt, &command, legacy_errors)?,
@@ -522,7 +522,7 @@ fn subcommand_impl(
     };
     let mut assign = String::new();
     for variant in adt.variants.iter() {
-        let command = command_attrs(stream, &variant.attrs, true)?;
+        let command = command_attrs(&variant.attrs, true)?;
         let variant_name = &variant.name;
         let child_name = match &command.name {
             Some(name) => name.clone(),
@@ -638,7 +638,7 @@ fn subcommand_impl(
     ))
 }
 
-fn value_enum(stream: &TokenStream, adt: &ParsedAdt) -> Result<String, Declined> {
+fn value_enum(adt: &ParsedAdt) -> Result<String, Declined> {
     if !attrs(&adt.attrs, "value")?.is_empty() {
         return Err(Declined::Attribute);
     }

@@ -3151,7 +3151,7 @@ fn match_crc_byte(view: &View<'_>, mut state: Value, replaced: &[u32]) -> Option
 /// Only the final definition changes. DCE may remove intermediate values with no other users.
 pub fn lower_crc_unrolled(func: &mut Func) -> bool {
     let view = func.view();
-    let alloc = *func.allocator();
+    let _unused = *func.allocator();
     let mut plans = super::scratch_vec(0);
     let mut map = super::scratch_vec(0);
     for i in 0..view.len() {

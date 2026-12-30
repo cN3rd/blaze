@@ -2414,7 +2414,7 @@ pub(crate) fn pop_dir(out: &mut String) {
     }
 }
 
-pub(crate) fn joined<'a>(dir: &str, parts: &[&str]) -> String {
+pub(crate) fn joined(dir: &str, parts: &[&str]) -> String {
     let mut out = String::new();
     join_into(&mut out, dir);
     for part in parts {
@@ -4003,7 +4003,7 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                     return false;
                 };
                 let tree_text = item.text(text, tree);
-                let Some(mut leaves) = use_leaves(tree_text) else {
+                let Some(leaves) = use_leaves(tree_text) else {
                     self.note(LowerNoteKind::UseTreeNotRead, at, tree_text);
                     return false;
                 };

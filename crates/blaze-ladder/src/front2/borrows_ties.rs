@@ -183,7 +183,7 @@ impl<'a> TiesTable {
             hasher.u128(t.trait_.0);
             hasher.tag(u8::from(t.read));
             hasher.u32(t.hi - t.lo);
-            for &r in self.regions.iter().skip((t.lo as usize)).take(((t.hi - t.lo) as usize)) {
+            for &r in self.regions.iter().skip(t.lo as usize).take((t.hi - t.lo) as usize) {
                 region(&mut hasher, r);
             }
         }

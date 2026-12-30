@@ -198,7 +198,7 @@ pub(crate) fn path(text: &'static str) -> Path<N> {
     } else {
         PathKind::Plain
     };
-    {  Path::from_segments(kind, segments) }
+    Path::from_segments(kind, segments)
 }
 
 /// The records of a few crates, written by the tests.

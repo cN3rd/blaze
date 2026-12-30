@@ -78,7 +78,7 @@ impl SourceTexts<'static> for Files {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused })
     }
 

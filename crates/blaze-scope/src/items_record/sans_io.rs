@@ -205,7 +205,7 @@ fn scan_file(
     leading
 }
 
-pub(super) fn file_indexes<'a>(
+pub(super) fn file_indexes(
     names: &CrateNames<'_>,
     intervals: &mut Vec<(usize, usize)>,
 ) -> Vec<SansIoFileIndex> {

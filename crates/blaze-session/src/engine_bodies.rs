@@ -941,7 +941,7 @@ impl core::fmt::Display for TopKept {
 impl BodyMem {
     fn place(&mut self, wide: &mut DistinctIds<'_>, id: CellId) {
         wide.insert(id);
-        self.distinct = (wide.len() as u64);
+        self.distinct = wide.len() as u64;
     }
 
     /// A checker that stopped before returning its BodyReads still owns its recorder.
@@ -991,7 +991,7 @@ impl BodyMem {
 
     /// The row's read list counted by kind (`reads`: the row's, sorted, each once).
     fn count_row(&mut self, reads: &[(CellId, ContentId)]) {
-        self.after = (reads.len() as u64);
+        self.after = reads.len() as u64;
         for (id, _) in reads.iter() {
             let n = match (id.cell == WHOLE, id.of.kind) {
                 (true, _) => &mut self.whole,
@@ -1006,16 +1006,16 @@ impl BodyMem {
 
     fn count_scope(&mut self, done: &Done) {
         self.coarse_refusal = true;
-        self.distinct = (done.reads.len() as u64);
+        self.distinct = done.reads.len() as u64;
         self.placed_all = true;
         self.count_row(&done.reads);
     }
 
     /// The row's bytes and its floor, from `done`'s capacities and lengths.
     fn count_done(&mut self, done: &Done) {
-        let read = (core::mem::size_of::<(CellId, ContentId)>() as u64);
-        let define = (core::mem::size_of::<(Cell, ContentId)>() as u64);
-        let fixed = (core::mem::size_of::<Done>() as u64);
+        let read = core::mem::size_of::<(CellId, ContentId)>() as u64;
+        let define = core::mem::size_of::<(Cell, ContentId)>() as u64;
+        let fixed = core::mem::size_of::<Done>() as u64;
         self.row = fixed + (done.reads.capacity() as u64) * read + (done.defines.capacity() as u64) * define;
         self.row_floor = fixed + (done.reads.len() as u64) * read + (done.defines.len() as u64) * define;
     }
@@ -1405,7 +1405,7 @@ impl Held {
     }
 }
 
-/// PLANTED BUG, tests only (rule 23): a body's scratch is never reset between bodies, so a run's
+// PLANTED BUG, tests only (rule 23): a body's scratch is never reset between bodies, so a run's
 /// scratch holds every body's findings at once; the answers must not change. Read on the
 /// coordinator's thread when a phase begins ([`BodiesStage::run_phase`]).
 #[cfg(test)]
@@ -3379,7 +3379,6 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
             }
             (_, Some(Err(why))) => {
                 state.tally.rows.damaged = state.tally.rows.damaged.saturating_add(1);
-                drop(why);
                 (false, false, 0, Vec::new())
             }
             (Some(_), Some(Ok(_))) | (_, None) => (false, false, 0, Vec::new()),
@@ -6646,7 +6645,6 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
         }
         for unopened in to_open.iter().take(count).flatten().copied() {
             if let Err(why) = crate::front_load::OpenByNeed::open(by_need, unopened) {
-                drop(why);
             }
         }
         Ok(())
@@ -6689,7 +6687,7 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
             buffers.push((run.out, run.ran, run.findings));
         }
         stage.expansion_demands = self.snapshot.expansion_demands();
-        stage.expansion_keys = (self.expansion_keys.len() as u64);
+        stage.expansion_keys = self.expansion_keys.len() as u64;
         let mut scratch = Buffer::new();
         stage.join_runs(store, &mut scratch, times, &entries, buffers, 0, frame)
     }
@@ -6984,7 +6982,6 @@ impl<'f> BodiesStage<'f> {
         let view = match self.open_members(store)? {
             Some(Ok(view)) => Some(view),
             Some(Err(why)) => {
-                drop(why);
                 None
             }
             None => None,
@@ -7720,12 +7717,12 @@ impl<'f> BodiesStage<'f> {
             if handles.board.stopping().is_some() {
                 let mut unpulled = 0u64;
                 if let Some(demand) = &queues.demand {
-                    unpulled = ((runs.len() - demand.lock().next) as u64);
+                    unpulled = (runs.len() - demand.lock().next) as u64;
                 } else {
                     let taken = queues.cursor.load(Ordering::Acquire).min(queues.priority.len());
                     for &(_, at) in &queues.priority[taken..] {
                         let run = runs.get(at).ok_or_else(|| CliError::Text { what: "missing unclaimed body run" })?;
-                        unpulled = unpulled.saturating_add((run.len() as u64));
+                        unpulled = unpulled.saturating_add(run.len() as u64);
                     }
                 }
                 if unpulled > 0 {
@@ -7754,7 +7751,7 @@ impl<'f> BodiesStage<'f> {
             drop(runner);
         }
         self.expansion_demands = prepared.snapshot.expansion_demands();
-        self.expansion_keys = (prepared.expansion_keys.len() as u64);
+        self.expansion_keys = prepared.expansion_keys.len() as u64;
         self.add_by_need(by_need.counts());
         // Predicted against measured, a run at a time: what states the slice cap in ms
         // (`SLICE_BYTES` times the ms a byte) and how far a run strays from it.
@@ -7940,7 +7937,7 @@ impl<'f> BodiesStage<'f> {
             typed_keys.clear();
             self.typed_puts = self.typed_puts.saturating_add(run_out.typed.len());
             for one in run_out.typed.iter() {
-                self.typed_bytes = self.typed_bytes.saturating_add((one.bytes.len() as u64));
+                self.typed_bytes = self.typed_bytes.saturating_add(one.bytes.len() as u64);
                 if !preencoded {
                     typed_keys.push((one.check, one.key));
                 }
@@ -8302,7 +8299,7 @@ impl<'f> BodiesStage<'f> {
             };
             run_member_setup_stage2(&setup_ctx, &stage1.jobs, handles.workers, &mut stage1.tally)?
         } else {
-            {  Vec::new() }
+            Vec::new()
         };
 
         // STAGE 3 (serial, deterministic ascending order — rule 25): surface any stop/error, put
@@ -8654,7 +8651,7 @@ impl<'f> BodiesStage<'f> {
     pub(crate) fn held(&self) -> Held {
         let mut held = Held { bodies: (self.ran.len() as u64), labels: 0, findings: 0, words: 0 };
         for one in self.ran.iter() {
-            held.labels += (one.label.len() as u64);
+            held.labels += one.label.len() as u64;
             if let Some(note) = one.note.as_deref() {
                 let words = match &note.said {
                     Said::Task(words) | Said::Refused(words) | Said::RefusedAtPlan(words) => words.len(),
@@ -8664,12 +8661,12 @@ impl<'f> BodiesStage<'f> {
                     Said::Panicked | Said::FrameUsedUp { .. } => 0,
                 };
                 let head = note.head_failed.map_or(0, |first| first.head.len() + first.why.len());
-                held.words += ((core::mem::size_of_val(note) + words + head) as u64);
+                held.words += (core::mem::size_of_val(note) + words + head) as u64;
             }
         }
         if let Some(findings) = &self.findings {
             for finding in findings {
-                held.findings += ((core::mem::size_of_val(finding) + finding.message.len()) as u64);
+                held.findings += (core::mem::size_of_val(finding) + finding.message.len()) as u64;
             }
         }
         held
@@ -9308,7 +9305,7 @@ impl<'w> ImplBucketWidener {
 
     #[inline]
     fn entry_count(&self) -> u64 {
-        let own = if self.own_widened { 1 } else { (self.own_buckets.len() as u64) };
+        let own = if self.own_widened { 1 } else { self.own_buckets.len() as u64 };
         let mut foreign = 0u64;
         for &state in self.foreign.values() {
             foreign = foreign.saturating_add(match state {
@@ -9795,7 +9792,7 @@ struct BodyDemand {
 /// across Engine admission, indexed by checker identity rather than file rank.
 pub(crate) type CheckedEdges = SharedSet<blaze_typeck::ItemKey, foldhash::fast::FixedState>;
 
-impl<'p> BodyDemand {
+impl BodyDemand {
     fn new(count: usize) -> Self {
         Self {
             by_item: hashbrown::HashMap::with_capacity_and_hasher(count, foldhash::fast::FixedState::default()),
@@ -11176,7 +11173,6 @@ where
             for (at, item) in one.items.iter().enumerate() {
                 let mut encoding = std::string::String::new();
                 let mut active = Recorder::with_scratch(
-                    RecorderOpts {  },
                     &worker_reads.bindings,
                     &mut worker_reads.scratch,
                 );
@@ -11762,7 +11758,7 @@ where
                 .saturating_add(widener_ref.entry_count())
                 .saturating_add(frozen_collapsed)
                 .saturating_add(widener_ref.collapsed());
-            mem.work.cells = ((reads.capacity() * core::mem::size_of::<CellId>()) as u64);
+            mem.work.cells = (reads.capacity() * core::mem::size_of::<CellId>()) as u64;
             let impl_buckets = (!shared.plants.fine_buckets).then_some(&mut *widener_ref);
             let (wide, unfrozen) = widen_as(shared, &reads, group, &mut owners, opened.records, impl_buckets, &mut mem);
             // The row, made now from what it keeps: its reads copied out of the scratch at their
@@ -11931,7 +11927,7 @@ where
             run_out.clean += 1;
         }
         if result.checked {
-            run_out.items += (one.items.len() as u64);
+            run_out.items += one.items.len() as u64;
             // A slice is counted as its entry's task once, at its first slice.
             run_out.item_tasks += u64::from(!one.items.is_empty() && one.part.map_or(true, |part| part.from == 0));
         }
@@ -12516,7 +12512,7 @@ fn row_of<R: ?Sized + CellDigests>(mut wide: DistinctIds<'_>, held: &[CellId], d
     mem.placed_all = true;
     mem.allocating = "the row's sorted cell ID list";
     let mut ids = Vec::with_capacity(wide.len());
-    mem.work.cells += ((wide.capacity() * (core::mem::size_of::<CellId>() + 1) + ids.capacity() * core::mem::size_of::<CellId>()) as u64);
+    mem.work.cells += (wide.capacity() * (core::mem::size_of::<CellId>() + 1) + ids.capacity() * core::mem::size_of::<CellId>()) as u64;
     ids.extend(wide);
     ids.sort_unstable();
     let room = if shared.plants.row_at_recorded { usize::try_from(mem.before).unwrap_or(ids.len()).max(ids.len()) } else { ids.len() };

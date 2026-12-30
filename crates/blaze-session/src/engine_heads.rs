@@ -1108,7 +1108,7 @@ impl HeadsStage {
         // Stopped while the head tasks ran (engine_status.rs): the crates' tables are not begun,
         // each refused and owed (no read), and the driver stops before the merge.
         if handles.board.stopping().is_some() {
-            handles.board.refused(Stage::Heads, (tasks.len() as u64));
+            handles.board.refused(Stage::Heads, tasks.len() as u64);
             buffer.done.extend(tasks.iter().map(|task| crate::engine_tasks::failed(task)));
             return Ok(());
         }
@@ -5661,7 +5661,7 @@ struct HeadShardOutput {
 
 /// Validate every ordinal before publishing any outcome. Both the request
 /// table and the stage accumulator consume the same canonical sequence.
-fn merge_head_shards<'p>(
+fn merge_head_shards(
     arrived: SVec<(u32, (HeadSplitRan, u64))>,
     count: usize,
     plant: MergePlant,

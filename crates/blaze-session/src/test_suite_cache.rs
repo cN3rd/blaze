@@ -402,7 +402,7 @@ pub(crate) struct ChildSent {
     pub(crate) warm_cursor: usize,
 }
 
-impl<'a> ChildSent {
+impl ChildSent {
     pub(crate) fn new() -> ChildSent {
         ChildSent {
             told: Set::with_hasher(BuildKeyHasher::default()),

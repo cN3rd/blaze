@@ -26,7 +26,7 @@ const MAX_FUNCTIONS_PER_SIGNATURE: usize = 8;
 /// Intentionally does NOT derive `Default` so every internal API takes `failure_policy` explicitly.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-pub(crate) enum FailurePolicy {
+pub enum FailurePolicy {
     /// Continue scanning all remaining reachable items/tests after a failure or panic, reporting
     /// every failure grouped by deduplicated signature before exiting non-zero.
     KeepGoing = 0,

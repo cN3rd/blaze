@@ -232,7 +232,6 @@ fn stale_older_format_answer_in_worktree_falls_back_to_current_base() {
             crate::engine_answer::load_pointer_from_lent(&lent, answer_root_name.as_str()).expect("store"),
             Some(Err(crate::engine_answer::Unreadable::Older))
         ));
-        drop(held);
         drop(lent);
         drop(sealed);
         drop(answer_root_name);

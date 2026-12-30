@@ -205,7 +205,7 @@ impl From<RunError> for DriveError {
 
 /// Why one test's run failed in blaze, by step.
 #[derive(Debug)]
-pub(crate) enum OneError {
+pub enum OneError {
     NoRow { row: u32 },
     Record(TestsRecordError),
     Temp(std::io::Error),
@@ -4151,7 +4151,7 @@ impl<'a> ChildCompletion {
 
 /// Reconcile the provisional process status with exactly one file marker (or socket body).
 /// Only an unwrapped entry may succeed without a marker or need the panic hook's stderr.
-fn resolve_child_completion<'a>(
+fn resolve_child_completion(
     protocol: CompletionProtocol,
     exit_how: How,
     marker: &[u8],

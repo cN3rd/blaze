@@ -603,7 +603,7 @@ pub struct Prepared<'n> {
     call_to_unique: Vec<u32>,
 }
 
-impl<'n, 'a> Prepared<'n> {
+impl<'n> Prepared<'n> {
     /// Distinct `(text, column)` payloads to compress once each, in canonical dedup-key order.
     pub fn unique(&self) -> &[(&'n str, &'n [u8])] {
         &self.unique
@@ -720,7 +720,7 @@ pub(crate) fn stored_parts<'s>(call: ItemKey, origins: Result<&'s [u8], OriginsE
 
 /// Collects and deduplicates `names`' expansions on canonical uncompressed content before
 /// compression so callers can compress [`Prepared::unique`] sequentially or in parallel.
-pub fn prepare<'n, 'a>(names: &'n CrateNames<'n>) -> Result<Prepared<'n>, ExpansionRecordsError> {
+pub fn prepare<'n>(names: &'n CrateNames<'n>) -> Result<Prepared<'n>, ExpansionRecordsError> {
     let mut calls: Vec<Call<'n>> = Vec::new();
     for (call, expansion) in crate::resolve::by_item_key(&names.expansions) {
         let Some(made) = expansion.made else { continue };

@@ -48,7 +48,7 @@ fn list_head() -> StartHead {
 }
 
 /// Encode individual test rows under [`LISTED`].
-fn listed<'a>(lines: &[Line]) -> std::vec::Vec<u8> {
+fn listed(lines: &[Line]) -> std::vec::Vec<u8> {
     {
         let mut bytes = std::vec::Vec::new();
         start_list::encode_lines(&LISTED, list_head(), lines, &mut bytes).expect("a small list");
@@ -63,7 +63,7 @@ pub(super) fn today_rows<'b>(bytes: &'b [u8]) -> TodayRows<'b> {
 }
 
 /// The groups of the list in `bytes`, under its own certificate.
-fn today_groups<'b, 'a>(bytes: &'b [u8]) -> CapVec<TodayGroup<'b>> {
+fn today_groups<'b>(bytes: &'b [u8]) -> CapVec<TodayGroup<'b>> {
     let mut out = CapVec::new();
     out.extend(today_rows(bytes).groups());
     out

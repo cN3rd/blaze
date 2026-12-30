@@ -559,7 +559,7 @@ impl Answered for FromEngine<'_> {
 
 /// Why a record's bytes are not one of this form.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum FormError {
+pub enum FormError {
     Short { len: usize },
     Magic,
     Rows { count: usize },
@@ -734,7 +734,7 @@ impl Program {
     /// first, then every other crate of its check scope, each by its key and its names row.
     /// Read from the one crate list this program already holds: the unit graph is not read
     /// again for it. `closed` is not a fact the image reads, and is `false` for every crate.
-    pub(crate) fn closure_in<'a>(&self) -> Vec<crate::engine_seeds::CrateAt> {
+    pub(crate) fn closure_in(&self) -> Vec<crate::engine_seeds::CrateAt> {
         let at_of = |at: usize, names_at: Option<Key>| {
             let key = self.list.key(at);
             let mut prefix = [0u8; 8];
@@ -817,7 +817,7 @@ impl fmt::Display for RunNamesError {
 /// worker that makes its own names records sends it to the export's dispatcher (engine_export.rs
 /// `ExportFromWorker::NamesFailed`), where a [`RunNamesError`] (which holds a `CliError`) cannot go.
 #[derive(Clone, Debug)]
-pub(crate) enum NamesInError {
+pub enum NamesInError {
     /// The items record of `crate_name` could not be opened for its edition ([`NamesError::Items`]).
     Items { crate_name: &'static str, why: ItemsRecordError },
 }
@@ -1055,7 +1055,7 @@ fn list_member_sig<'a>(list: &'a CrateList<'_>, r: usize) -> Option<MemberUnitSi
     })
 }
 
-impl<'k, 'a> MemberUnitIndex<'k> {
+impl<'k> MemberUnitIndex<'k> {
 
     #[cfg(test)]
     pub(crate) fn build_from_rows(

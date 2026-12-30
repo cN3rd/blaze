@@ -1618,14 +1618,14 @@ impl ItemWork<'_> {
     }
 }
 
-fn sorted_keys<'b>(keys: impl ExactSizeIterator<Item = ItemKey>) -> Vec<ItemKey> {
+fn sorted_keys(keys: impl ExactSizeIterator<Item = ItemKey>) -> Vec<ItemKey> {
     let mut sorted = Vec::with_capacity(keys.len());
     sorted.extend(keys);
     sorted.sort_unstable();
     sorted
 }
 
-fn encode_in<'n, 'b, H: buckets::HeadNames>(
+fn encode_in<'n, H: buckets::HeadNames>(
     names: &'n CrateNames<'_>,
     heads: &H,
     include_grain: bool,

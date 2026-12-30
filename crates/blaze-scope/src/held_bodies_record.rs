@@ -184,7 +184,7 @@ fn check_zeros(bytes: &[u8], start: usize, end: usize, what: &'static str) -> Re
 
 /// Encodes `rows` (in any order — sorted strictly by `key` before emission) into a deterministic
 /// 16-aligned `BZHB` v2 record buffer (Rule 25).
-pub fn write_rows<'b>(krate: CrateItemKey, rows: &[HeldBodyRow<'_>]) -> Result<RecordBytes, HeldBodiesError> {
+pub fn write_rows(krate: CrateItemKey, rows: &[HeldBodyRow<'_>]) -> Result<RecordBytes, HeldBodiesError> {
     let rows_off = HEADER;
     // Both the header and each row occupy whole alignment units.
     let strings_off = record_end(rows_off, rows.len(), ROW_WIDTH).ok_or(HeldBodiesError::TooLarge { what: "rows section" })?;

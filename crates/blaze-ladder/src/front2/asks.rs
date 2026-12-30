@@ -136,7 +136,7 @@ impl Asks {
     pub(crate) fn most_asks_again(&self) -> usize {
         match self {
             Asks::Again => super::world_items::MOST_IMPORTS_A_QUESTION,
-            Asks::Once { board, .. } => (board.table().capacity() as usize),
+            Asks::Once { board, .. } => board.table().capacity() as usize,
         }
     }
 

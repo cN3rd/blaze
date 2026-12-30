@@ -39,20 +39,20 @@ use core::fmt::{self, Write};
 use core::str;
 
 /// The environment variable carrying serialized capability grants.
-pub(crate) const VAR: &str = "__BLAZE_GRANTS";
+pub const VAR: &str = "__BLAZE_GRANTS";
 
 /// `VAR` followed by `=`, used to scan raw `environ` entries without calling `getenv`.
-pub(crate) const VAR_EQ: &[u8] = b"__BLAZE_GRANTS=";
+pub const VAR_EQ: &[u8] = b"__BLAZE_GRANTS=";
 
 /// Startup fields private to the parent and launcher, never guest environment.
-pub(crate) const LAUNCH_PREFIX: &[u8] = b"BLAZE_LAUNCH_";
+pub const LAUNCH_PREFIX: &[u8] = b"BLAZE_LAUNCH_";
 
 /// Version prefix of the wire header (`"1:"`).
-pub(crate) const VERSION_PREFIX: &[u8] = b"1:";
+pub const VERSION_PREFIX: &[u8] = b"1:";
 
 /// A single decoded capability grant token.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum GrantToken<'a> {
+pub enum GrantToken<'a> {
     /// Unrestricted access to all host capabilities (`all`).
     All,
     /// Read any environment variable (`env`).
@@ -91,7 +91,7 @@ pub(crate) enum GrantToken<'a> {
 
 /// Zero-allocation streaming iterator over validated [`GrantToken`]s from a wire header.
 #[derive(Clone, Debug)]
-pub(crate) struct TokenIter<'a> {
+pub struct TokenIter<'a> {
     rest: &'a [u8],
 }
 
@@ -119,7 +119,7 @@ impl<'a> Iterator for TokenIter<'a> {
 /// or any token is invalid.
 ///
 /// `b"1:"` is valid and returns an empty iterator (deny-all).
-pub(crate) fn decode_tokens(bytes: &[u8]) -> Option<TokenIter<'_>> {
+pub fn decode_tokens(bytes: &[u8]) -> Option<TokenIter<'_>> {
     let rest = bytes.strip_prefix(VERSION_PREFIX)?;
     if !rest.is_empty() {
         for part in rest.split(|&b| b == b',') {
@@ -130,7 +130,7 @@ pub(crate) fn decode_tokens(bytes: &[u8]) -> Option<TokenIter<'_>> {
 }
 
 /// Parses a single grant token from UTF-8 bytes (without commas or NUL bytes).
-pub(crate) fn parse_token(raw: &[u8]) -> Option<GrantToken<'_>> {
+pub fn parse_token(raw: &[u8]) -> Option<GrantToken<'_>> {
     if raw.is_empty() || raw.contains(&0) || raw.contains(&b',') {
         return None;
     }
@@ -139,7 +139,7 @@ pub(crate) fn parse_token(raw: &[u8]) -> Option<GrantToken<'_>> {
 }
 
 /// Parses a single grant token from a string slice.
-pub(crate) fn parse_token_str(s: &str) -> Option<GrantToken<'_>> {
+pub fn parse_token_str(s: &str) -> Option<GrantToken<'_>> {
     if s.is_empty() || s.as_bytes().contains(&0) || s.as_bytes().contains(&b',') {
         return None;
     }
@@ -182,7 +182,7 @@ pub(crate) fn parse_token_str(s: &str) -> Option<GrantToken<'_>> {
 }
 
 /// Encodes a single [`GrantToken`] into `buf`.
-pub(crate) fn encode_token(buf: &mut impl Write, token: GrantToken<'_>) -> fmt::Result {
+pub fn encode_token(buf: &mut impl Write, token: GrantToken<'_>) -> fmt::Result {
     match token {
         GrantToken::All => buf.write_str("all"),
         GrantToken::EnvAll => buf.write_str("env"),
@@ -244,7 +244,7 @@ pub(crate) fn encode_token(buf: &mut impl Write, token: GrantToken<'_>) -> fmt::
 /// Encodes a full `1:<token>,<token>,...` wire header into `buf`.
 ///
 /// An empty iterator encodes `"1:"` (deny-all).
-pub(crate) fn encode_header<'a>(
+pub fn encode_header<'a>(
     buf: &mut impl Write,
     tokens: impl IntoIterator<Item = GrantToken<'a>>,
 ) -> fmt::Result {

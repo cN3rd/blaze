@@ -127,7 +127,6 @@ fn lookup_row<T>(result: Result<T, TableError>) -> Option<T> {
     match result {
         Ok(value) => Some(value),
         Err(why) => {
-            drop(why);
             None
         }
     }
@@ -2063,7 +2062,7 @@ impl Runnable {
 
 /// Why a body may not run ([`RunIds::runnable`]): each names what refused it (rule 19).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum NotRunnable {
+pub enum NotRunnable {
     /// A workspace body whose check today is not one D151 runs: the verdict.
     Checked(Checked),
     /// A workspace fn the table has no body row for: what it holds beside it.
@@ -4716,7 +4715,7 @@ impl<'a> RunIds<'a> {
     }
 
     /// Every workspace body row with its key and verdict, sorted by `item`, in `alloc`.
-    fn body_rows<'b>(&self) -> Vec<BodyRow> {
+    fn body_rows(&self) -> Vec<BodyRow> {
         let mut rows: Vec<BodyRow> = { Vec::with_capacity((self.total_bodies as usize).min(4096)) };
         self.for_each_body_row(|row| { rows.push(row) });
         rows.sort_unstable_by_key(|r| r.item);
@@ -5088,7 +5087,7 @@ pub(crate) fn cell_fact(name: Name, cell: Cell) -> [u8; 32] {
 /// its pack and its dependencies' digests; a toolchain crate's the toolchain's id; a checkout
 /// crate's [`ABSENT`] (never read: its bodies are keyed by their checks). Iterative, each crate
 /// hashed once: O(crates + dependency edges).
-fn locked_digests<'n, 'a, C: CrateTable<'n> + ?Sized>(
+fn locked_digests<'n, C: CrateTable<'n> + ?Sized>(
     crates: &C,
     toolchain: ToolchainId,
     scoped: Option<&crate::engine_check::ScopedUnits>,

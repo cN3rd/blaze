@@ -395,7 +395,7 @@ fn strip_trailing_expr_semis(parser: &mut blaze_expand::ParserWords, ranges: &mu
 fn apply(m: &mut Machine<'_, '_>, step: OutlineStep<'_>, at: &mut Toks<'_, '_>) -> Option<()> {
     match step {
         OutlineStep::Step(Step::Token { kind, n_input_tokens }) => {
-            let word = if matches!(kind, SyntaxKind::SLASH | SyntaxKind::IDENT) {
+            if matches!(kind, SyntaxKind::SLASH | SyntaxKind::IDENT) {
                 match &*at {
                     Toks::Supplied { item, pos, .. } => Some(*item.words.get(*pos)?),
                     Toks::Input { marked: Some(words), pos, .. } => Some(*words.get(*pos)?),
@@ -517,7 +517,7 @@ impl<'z> ZirFeed<'z> {
                     match OpaqueEvent::decode(word)? {
                         OpaqueEvent::Enter(kind) => m.enter(kind),
                         OpaqueEvent::Token(kind, width) => {
-                            let word = tokens.raw.get(tokens.at).copied();
+                            let _unused = tokens.raw.get(tokens.at).copied();
                             let range = tokens.take(u32::from(width))?;
                             range.get(m.text())?;
                             m.token(kind, range);

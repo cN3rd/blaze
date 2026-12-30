@@ -3310,7 +3310,7 @@ impl<'s, 'f: 's> Pipeline<'s, 'f> {
         };
         self.script_reads.clear();
         while engine.next_phase_in(Stage::Scripts, &mut |name, pending| scripts.producers_ready(name, pending, &mut self.script_reads))?.is_some() {
-            let mark = handles.board.phase_began(Stage::Scripts, (engine.tasks().len() as u64), handles.board.now(handles.clock));
+            let mark = handles.board.phase_began(Stage::Scripts, engine.tasks().len() as u64, handles.board.now(handles.clock));
             scripts.submit(names, engine.tasks(), &mut self.scripts)?;
             handles.board.phase_ended(mark, 0, handles.board.now(handles.clock));
             self.script_reads.clear();
@@ -3383,7 +3383,7 @@ impl<'s, 'f: 's> Pipeline<'s, 'f> {
                 }
                 continue;
             }
-            let mark = handles.board.phase_began(Stage::Names, (engine.tasks().len() as u64), handles.board.now(handles.clock));
+            let mark = handles.board.phase_began(Stage::Names, engine.tasks().len() as u64, handles.board.now(handles.clock));
             let view = engine.view();
             self.names_readiness.settle_admitted(engine.tasks(), names);
             for &task in engine.tasks() {
@@ -4015,7 +4015,7 @@ mod readiness_tests {
 
     #[test]
     fn standalone_proc_macro_in_list_macros_enables_dep_probe_planning() {
-        fn encode_empty_with_macros<'a>(
+        fn encode_empty_with_macros(
             macros: &[[u8; 32]],
         ) -> std::vec::Vec<u8> {
             let mut out = std::vec::Vec::new();

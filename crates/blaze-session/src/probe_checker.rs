@@ -876,7 +876,7 @@ fn make_checker_id(producers: &Producers, tc_id: ToolchainId) -> CheckerId {
 }
 
 /// Sort borrowed names, copying only the distinct names into the build-script answer.
-fn checked<'a>(
+fn checked(
     errors: u32,
     first: Option<&str>,
     reads: &[std::string::String],
@@ -1157,7 +1157,7 @@ fn classify_refused_macro_note(
     Some(RefusedMacroOutcome::Incomplete(why.text().to_owned()))
 }
 
-fn check_one_want<'w, 'a>(
+fn check_one_want<'w>(
     world: &mut ProjectWorld<'w, &'w Records<'w>>,
     want: Want,
 ) -> Option<ProbeAnswer> {

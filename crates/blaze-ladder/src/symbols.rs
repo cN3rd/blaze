@@ -391,7 +391,7 @@ impl<'s> Forest {
         self.open(t, ground)?;
         let mut last = 0;
         while let Some(&f) = self.frames.last() {
-            let have = self.done.len().checked_sub((f.done_at as usize)).ok_or(SymbolError::TableFull)?;
+            let have = self.done.len().checked_sub(f.done_at as usize).ok_or(SymbolError::TableFull)?;
             if have < (f.kids_len as usize) {
                 let at = ((f.kids_at as usize)).checked_add(have).ok_or(SymbolError::TableFull)?;
                 let child = *self.kids.as_slice().get(at).ok_or(SymbolError::TableFull)?;
@@ -410,8 +410,8 @@ impl<'s> Forest {
             }
             let node = self.write(out, base)?;
             self.memo_put(f.ty, node)?;
-            self.kids.truncate((f.kids_at as usize));
-            self.done.truncate((f.done_at as usize));
+            self.kids.truncate(f.kids_at as usize);
+            self.done.truncate(f.done_at as usize);
             self.frames.pop();
             if !self.frames.is_empty() {
                 self.done.push(node);
@@ -628,7 +628,7 @@ pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>) -> Result<(Ite
 fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>) -> Result<List, SymbolError>
 {
     let bytes = r.left();
-    let top = ((r.count(REF)?) as usize);
+    let top = (r.count(REF)?) as usize;
     if top == 0 {
         return ground.intern_list(&[]).map_err(|_| SymbolError::TableFull);
     }
@@ -636,7 +636,7 @@ fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>) -> Result<Lis
     if bytes > NAME_MOST_BYTES || count > NAME_MOST_NODES {
         return Err(SymbolError::TooLarge { nodes: count, bytes });
     }
-    let mut nodes = CapVec::with_capacity((count as usize));
+    let mut nodes = CapVec::with_capacity(count as usize);
     let mut kids = CapVec::new();
     for _ in 0..count {
         let at = r.at;
@@ -661,7 +661,7 @@ fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>) -> Result<Lis
         kids.clear();
         for _ in 0..want {
             let ref_at = r.at;
-            let k = ((r.u32()?) as usize);
+            let k = (r.u32()?) as usize;
             kids.push(*nodes.get(k).ok_or(SymbolError::Ref { at: ref_at })?);
         }
         let t = intern_node(Open { tag, wide, name: name_part, ordinal }, &kids, ground)?;
@@ -670,7 +670,7 @@ fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>) -> Result<Lis
     let mut args = CapVec::with_capacity(top);
     for _ in 0..top {
         let ref_at = r.at;
-        let k = ((r.u32()?) as usize);
+        let k = (r.u32()?) as usize;
         args.push(*nodes.get(k).ok_or(SymbolError::Ref { at: ref_at })?);
     }
     ground.intern_list(&args).map_err(|_| SymbolError::TableFull)
@@ -841,14 +841,14 @@ mod tests {
     /// control the forest is measured against.
     fn tree_nodes(ground: PTys<'_>, t: PTy, memo: &mut [Option<u128>]) -> u128 {
 
-        if let Some(n) = memo[(t.0 as usize)] {
+        if let Some(n) = memo[t.0 as usize] {
             return n;
         }
         let node = crate::must_ok(ground.node(t), "a ground type");
         let mut kids = CapVec::new();
         crate::must_ok(ground.children_of(node, &mut kids), "its children");
         let n = 1 + kids.iter().map(|&k| tree_nodes(ground, k, memo)).sum::<u128>();
-        memo[(t.0 as usize)] = Some(n);
+        memo[t.0 as usize] = Some(n);
         n
     }
 

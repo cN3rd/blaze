@@ -220,7 +220,6 @@ fn family() -> Vec<(PathKind, Vec<&'static str>)> {
 #[test]
 fn a_names_record_agrees_with_fresh_solve() {
     let bump = crate::tests::retained();
-    let g = bump;
     let inputs = [input("k0", "/k0/lib.rs", &[]), input("k1", "/k1/lib.rs", &[("k0", 0)])];
     let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();

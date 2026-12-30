@@ -120,7 +120,7 @@ impl InlineForRows {
 
 /// Prefix encoding of the argument trees. Node shapes preserve list lengths and every scalar
 /// compared by `args_equal`, while child positions and record default tags are table-local.
-fn inline_for_arg_key<'a>(tys: PTys<'_>, args: &[PTy]) -> Option<InlineArgs> {
+fn inline_for_arg_key(tys: PTys<'_>, args: &[PTy]) -> Option<InlineArgs> {
     use crate::front2::inline_for::MAX_TY_WALK;
     if args.len() > MAX_TY_WALK {
         return None;
@@ -174,7 +174,7 @@ fn inline_for_specialized_row_index_compares_only_hash_candidates() {
     let item = ItemKey(1);
     let mut rows = InlineForRows::new();
     for row in 0..1024 {
-        let bits = ((row) as u128);
+        let bits = (row) as u128;
         let nodes = [PNode::Uint(UintTy::Usize), PNode::ConstValue { ty: PTy(0), bits }];
         rows.insert(item, &[PTy(1)], PTys::flat(&nodes, &[]), row);
     }

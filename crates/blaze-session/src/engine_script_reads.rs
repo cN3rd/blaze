@@ -471,7 +471,7 @@ pub(crate) fn plan<'h>(
 }
 
 /// A planned `Given` task's result: it defines its cell whole as today's answer, reading nothing.
-pub(crate) fn given_done<'a>(task: &Task, answer: ContentId) -> Done {
+pub(crate) fn given_done(task: &Task, answer: ContentId) -> Done {
     let mut defines = SVec::new();
     defines.push((WHOLE, answer));
     Done {

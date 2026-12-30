@@ -152,7 +152,7 @@ fn workspace_unit_keys_cover_rust_syntax_editions() {
     let key = |edition: &str| {
         let mut u = unit(0, "app", UnitKind::Lib, false, &[]);
         u.edition = PackageEdition::of_manifest(edition).expect("an edition");
-        {  unit_key(&u, "") }
+        unit_key(&u, "")
     };
     let rust_2021 = key("2021");
     let rust_2024 = key("2024");

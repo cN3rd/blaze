@@ -234,7 +234,7 @@ impl core::error::Error for OwnError {}
 /// Whether a file is at the launcher's path, looked at only after its start failed (one stat,
 /// on the error's path alone: a start that works costs nothing more).
 #[derive(Debug)]
-pub(crate) enum Beside {
+pub enum Beside {
     Absent,
     Present,
     /// The folder or the stat was refused: the refusal's words.
@@ -3439,7 +3439,7 @@ struct PromotedOpt<'a, 't> {
     inlined_callees: &'a [[u8; 32]],
 }
 
-fn inlined_symbols<'a>(deps: &[([u8; 32], [u8; 32])]) -> Vec<[u8; 32]> {
+fn inlined_symbols(deps: &[([u8; 32], [u8; 32])]) -> Vec<[u8; 32]> {
     let mut symbols = { Vec::with_capacity(deps.len()) };
     symbols.extend(deps.iter().map(|&(sym, _)| sym));
     symbols
@@ -3710,7 +3710,7 @@ where
         Ok(true)
     }
 
-    fn ensure_pool<'r, 'a, 'm, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>(
+    fn ensure_pool<'r, 'm, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>(
         &mut self,
         lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     ) -> Result<bool, LoopError> {
@@ -3974,7 +3974,7 @@ struct VerifiedPromotion<'a, 'b> {
 }
 
 impl<'a, 'b> VerifiedPromotion<'a, 'b> {
-    fn resolve<'r, 'l, 'm, F: Front>(
+    fn resolve<'r, 'm, F: Front>(
         sym: [u8; 32],
         prom: PromotedOpt<'_, 'b>,
         lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
@@ -4157,7 +4157,7 @@ impl fmt::Write for DockLabelBuf {
     }
 }
 
-fn format_dock_symbol<'r, 'a, F: Front, R: run_parent::Folder>(
+fn format_dock_symbol<'r, F: Front, R: run_parent::Folder>(
     lazy: &mut Lazy<'r, F, R>,
     symbol: [u8; 32],
     out: &mut DockLabelBuf,
@@ -6067,7 +6067,7 @@ mod tests {
             Self { isa, machine, producer_bytes, builder }
         }
 
-        fn pooled<'r, 'a, 'm>(
+        fn pooled<'r, 'm>(
             &self,
             inner: SimFront,
             lent: &'m Lent<Sim, StoreAlloc>,

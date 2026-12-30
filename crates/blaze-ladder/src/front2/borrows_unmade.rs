@@ -54,7 +54,7 @@ pub enum HeadClass {
 /// A [`Why`] by its variant (the boxed words stay with the error; the variant and the range
 /// name the class and the place).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WhyClass {
+pub enum WhyClass {
     Need,
     Unsupported(&'static str),
     Program,

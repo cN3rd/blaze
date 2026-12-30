@@ -1938,7 +1938,6 @@ mod tests {
     fn lattice_dst_case(tape: &Tape) -> Result<(), Broken<LatticeBroken>> {
         let counting = alloc::alloc::Global;
         let outcome = {
-            let allocator = &counting;
             (|| {
 
                 let a = draw_profile(tape);
@@ -2078,7 +2077,6 @@ mod tests {
     fn portable_pgo_reimport_10x_and_cross_bucket_projection_to_site_table() {
         let counting = alloc::alloc::Global;
         {
-            let allocator = &counting;
             (|| {
                 let k_hot = body_key(1, 1);
                 let k_warm = body_key(2, 1);
@@ -2308,7 +2306,6 @@ mod tests {
         // Empty profile round-trips cleanly with zero leaks.
         let counting = alloc::alloc::Global;
         {
-            let allocator = &counting;
             (|| {
                 let empty = PortablePgo::empty();
                 {
@@ -2326,7 +2323,6 @@ mod tests {
     fn unresolved_indirect_targets_still_count_toward_site_totals() {
         let counting = alloc::alloc::Global;
         {
-            let allocator = &counting;
             (|| {
                 let caller = body_key(1, 11);
                 let known = body_key(2, 22);
@@ -2384,7 +2380,6 @@ mod tests {
     fn portable_pgo_two_tier_stale_matching_and_exact_precedence() {
         let counting = alloc::alloc::Global;
         {
-            let allocator = &counting;
             (|| {
                 let sym_foo = [0x11; 32];
                 let sym_bar = [0x22; 32];
@@ -2588,7 +2583,6 @@ mod tests {
         check(Config::cases(128), |tape: &Tape| -> Result<(), Broken<&'static str>> {
             let counting = alloc::alloc::Global;
             let res = {
-                let allocator = &counting;
                 (|| {
                     let exact_w = tape.range(10..5_000, "exact_w");
                     let stale_w = tape.range(10..50_000, "stale_w");

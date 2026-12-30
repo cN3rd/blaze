@@ -94,7 +94,7 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 2).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Derive, Some("Show")) => "impl Show for Point {}",

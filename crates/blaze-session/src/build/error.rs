@@ -194,7 +194,7 @@ pub enum ExportCliError {
 /// Why the local LTO cache (`HomeLtoCache`) stopped: its first store fault, kept and returned
 /// after the LTO pass, each naming the key and the store's own error.
 #[derive(Debug)]
-pub(crate) enum LtoCacheFault {
+pub enum LtoCacheFault {
     /// The record under `key` is not a code record.
     Tag { key: [u8; 32], tag: blaze_keyed::kind::Tag },
     /// The store refused the read of `key`.
@@ -414,7 +414,7 @@ impl fmt::Display for ExportCliError {
 
 impl core::error::Error for ExportCliError {}
 
-pub(crate) struct ErrorText(pub(super) CapString);
+pub struct ErrorText(pub(super) CapString);
 
 impl ErrorText {
     pub(super) fn format(args: fmt::Arguments<'_>) -> Self {
@@ -466,7 +466,7 @@ pub(super) fn export_err_string(
 
 /// Why an `-o` / `--output` path was rejected before writing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum OutputPathIssue {
+pub enum OutputPathIssue {
     Empty,
     IsDirectory,
     NoSeparator,

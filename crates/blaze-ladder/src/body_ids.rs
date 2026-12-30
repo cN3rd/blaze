@@ -1355,7 +1355,7 @@ pub struct Pending {
 impl Pending {
     /// The row being made.
     pub fn row(&self) -> usize {
-        (self.row as usize)
+        self.row as usize
     }
 
     /// The make, apart from the walk: what a worker runs ([`Order::make`]).
@@ -1738,7 +1738,7 @@ pub struct One<'w> {
     pub(crate) declared: &'w [u32],
 }
 
-impl<'a> Walk {
+impl Walk {
     pub fn new() -> Walk {
 
         Walk {
@@ -2938,7 +2938,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
                     at += 20;
                     continue;
                 }
-                let len = (len as usize);
+                let len = len as usize;
                 out.push(ItemKey(u128::from_le_bytes(wide)), &entry[at + 20..at + 20 + len]);
                 at += 20 + len;
             }
@@ -3381,7 +3381,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         // A second edge to the first instance cannot reparent it. Its new
         // descendants inherit the original snapshot through non-instance rows.
         let first = name_of(MAIN, Some(APP));
-        assert_eq!(crate::must_ok(walk.root_from::<NameError>((by as usize), (ItemKey(R), &first), 16384), "revisit"), 0);
+        assert_eq!(crate::must_ok(walk.root_from::<NameError>(by as usize, (ItemKey(R), &first), 16384), "revisit"), 0);
         assert_eq!(walk.declarer(0), None);
         let key = ItemKey(MAIN);
         let static_row = crate::must_ok(walk.reach::<NameError>(key, &static_name(key), RowKind::Static, 16384, 0), "static");
@@ -3497,14 +3497,14 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
         let Stepped::Made(key) = one.stepped else { panic!("main was not made under a key: {:?}", one.stepped) };
         assert_eq!(walk.key(root), Some(key));
         assert_eq!(walk.how(root), How::Done(Stepped::Made(key)), "the row holds what the step answered");
-        assert_eq!(declared.map(|row| walk.tabled((row as usize)).0), [HELPER, TWICE, PLAIN], "the entry's order");
+        assert_eq!(declared.map(|row| walk.tabled(row as usize).0), [HELPER, TWICE, PLAIN], "the entry's order");
         let twice = name_of(TWICE, Some(APP));
-        assert_eq!(walk.name((declared[1] as usize)), twice.as_slice(), "the second is twice::<App>");
-        assert!(declared.iter().all(|&row| walk.how((row as usize)) == How::Waiting && walk.key((row as usize)).is_none()));
+        assert_eq!(walk.name(declared[1] as usize), twice.as_slice(), "the second is twice::<App>");
+        assert!(declared.iter().all(|&row| walk.how(row as usize) == How::Waiting && walk.key(row as usize).is_none()));
         assert_eq!((walk.len(), model.calls, store.puts, store.len()), (4, 1, 1, 1));
         let leaf = name_of(LEAF, None);
         assert_eq!(walk.row_of(&fn_symbol_of_name(&leaf)), None, "leaf is not reached: nothing walked ahead");
-        assert_eq!(walk.row_of(&fn_symbol_of_name(&twice)), Some((declared[1] as usize)));
+        assert_eq!(walk.row_of(&fn_symbol_of_name(&twice)), Some(declared[1] as usize));
     }
 
     /// D194's seam (rule 78): the walk driven apart, as the code pool drives it (every waiting
@@ -3565,7 +3565,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
             let declared = |walk: &Walk, row: usize| {
                 {
                     let mut out = CapVec::new();
-                    out.extend(walk.declared(row).iter().map(|&c| walk.symbol((c as usize))));
+                    out.extend(walk.declared(row).iter().map(|&c| walk.symbol(c as usize)));
                     out
                 }
             };
@@ -3681,8 +3681,8 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
             let symbol = eager.symbol(row);
             let other = crate::must_some(lazy.row_of(&symbol), "every instance run reached is reached");
             assert_eq!((lazy.tabled(other), lazy.name(other), lazy.key(other), lazy.how(other)), (eager.tabled(row), eager.name(row), eager.key(row), eager.how(row)));
-            let eager_declared = eager.declared(row).iter().map(|&r| eager.symbol((r as usize)));
-            let lazy_declared = lazy.declared(other).iter().map(|&r| lazy.symbol((r as usize)));
+            let eager_declared = eager.declared(row).iter().map(|&r| eager.symbol(r as usize));
+            let lazy_declared = lazy.declared(other).iter().map(|&r| lazy.symbol(r as usize));
             assert!(eager_declared.eq(lazy_declared), "the same callees in the same order");
             let key = crate::must_some(eager.key(row), "every model instance is keyed");
             assert_eq!(crate::must_ok(lazy_store.get(key), "a memory store reads"), crate::must_ok(eager_store.get(key), "a memory store reads"));

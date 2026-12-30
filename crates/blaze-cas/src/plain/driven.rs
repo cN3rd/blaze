@@ -1157,7 +1157,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         self.run_with_par("committing", batches, records, par)?;
         #[cfg(test)]
         if auto_folded {
-            drop(self.core.take_sliced());
+            self.core.take_sliced();
         }
         match self.core.take_committed() {
             Some(outcome) => outcome,

@@ -150,7 +150,7 @@ pub(crate) const RECORDS: &str = blaze_paths::home::RUN_RECORDS;
 /// Why `blaze run` could not start the program in a process of its own, or stopped serving it.
 /// Each names the thing.
 #[derive(Debug)]
-pub(crate) enum ParentError {
+pub enum ParentError {
     /// Failed to read a cached optimized record or its dependency manifest.
     OptStore(blaze_cas::plain::LentError),
     /// The image's bound slots and the admitted start list must agree exactly.
@@ -3361,7 +3361,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
     ///
     /// Every stepped row is also queued in `self.ahead` so if `BZEX01` construction is skipped,
     /// `Lazy::publication` serves those rows without double-stepping.
-    pub(crate) fn collect_unchanged_workspace_groups<'g>(
+    pub(crate) fn collect_unchanged_workspace_groups(
         &mut self,
         symbols: &[Symbol],
         already_placed: &[([u8; 32], Runnable, CodeKey)],
@@ -3930,7 +3930,7 @@ fn remove_placed(placed: &mut CapVec<([u8; 32], Runnable, CodeKey)>, sym: [u8; 3
 /// the stale entry from `placed`, bumps `tally.placed_evicted`, and recomputes the row cleanly
 /// via [`Walk::one`] so its declared callees are expanded and the missing CAS entry self-heals.
 #[expect(clippy::too_many_arguments, reason = "placed-row self-healing step needs the walk, store, front end, builder, and tally")]
-fn step_placed_or_recompute<'a, F: Front>(
+fn step_placed_or_recompute<F: Front>(
     started: &mut Started<F::Start, F::Ids, F::Maker>,
     placed: &mut CapVec<([u8; 32], Runnable, CodeKey)>,
     front: &mut F,
@@ -3997,7 +3997,7 @@ fn step_placed_or_recompute<'a, F: Front>(
 }
 
 /// The roots and the walk, made on the first call (each root rooted, nothing stepped).
-fn ensure<'s, 'a, F: Front>(slot: &'s mut Option<Started<F::Start, F::Ids, F::Maker>>, front: &mut F) -> Result<&'s mut Started<F::Start, F::Ids, F::Maker>, ParentError> {
+fn ensure<'s, F: Front>(slot: &'s mut Option<Started<F::Start, F::Ids, F::Maker>>, front: &mut F) -> Result<&'s mut Started<F::Start, F::Ids, F::Maker>, ParentError> {
     let started = match slot.take() {
         Some(started) => started,
         None => {
@@ -4055,7 +4055,7 @@ fn record_compile_sizes<F: Front>(
 /// immediately (and staged into `ahead` when `keep_ahead` is true), while CAS misses move the row
 /// to `How::Making`, record it in `in_flight`, and return an owned [`PooledJob`] for a Tier-0 worker.
 #[expect(clippy::too_many_arguments, reason = "begins one walk row under Codes::Pooled")]
-fn begin_row_pooled<'a, F: Front>(
+fn begin_row_pooled<F: Front>(
     front: &mut F,
     started: &mut Started<F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
@@ -4247,7 +4247,7 @@ fn ahead_of_step(row: usize, stepped: Stepped, scratch: &Scratch) -> Ahead {
 /// else taken from what its step ahead answered (`twice`: makes the refusal when it is neither, a
 /// row served already; made only then, so no error is built on the ways that do not return it).
 #[expect(clippy::too_many_arguments, reason = "the resolver's parts, borrowed apart")]
-fn serve<'a, F: Front>(
+fn serve<F: Front>(
     front: &mut F,
     started: &mut Started<F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
@@ -4283,7 +4283,7 @@ fn serve<'a, F: Front>(
 /// so the serve after it makes nothing on the command thread. `told` is only read: the serve
 /// tells them. `false`: a row was begun or is already in `How::Making` and waits for its code.
 #[expect(clippy::too_many_arguments, reason = "the resolver's parts, borrowed apart")]
-fn ready<'a, F: Front>(
+fn ready<F: Front>(
     front: &mut F,
     started: &mut Started<F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,

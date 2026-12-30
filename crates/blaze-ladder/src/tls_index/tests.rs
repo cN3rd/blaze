@@ -115,8 +115,8 @@ extern "C" fn no_op_ender(_table: *mut core::ffi::c_void) {}
 fn create_key_writes_the_key_and_the_root() {
     let mut desc = [0u64; 5];
     desc[0] = u64::MAX;
-    let at = ((desc.as_mut_ptr().expose_provenance()) as u64);
-    let ender = (((no_op_ender as *const ()).expose_provenance()) as u64);
+    let at = (desc.as_mut_ptr().expose_provenance()) as u64;
+    let ender = ((no_op_ender as *const ()).expose_provenance()) as u64;
     // SAFETY: desc is an exclusive, initialized five-word array. Zero is the
     // documented missing-ender sentinel and never gets registered.
     assert!(matches!(unsafe { create_key(at, 0) }, Err(crate::place::PlaceError::NoEnder)));

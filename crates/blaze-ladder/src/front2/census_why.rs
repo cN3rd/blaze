@@ -109,7 +109,7 @@ impl fmt::Write for TextWriter<'_> {
 
 #[cfg(test)]
 /// `text` on one line (each newline a space), cut at `most` characters with `...` after.
-pub(crate) fn flat_cut<'a>(text: &str, most: usize) -> String {
+pub(crate) fn flat_cut(text: &str, most: usize) -> String {
     {
         let mut out = String::with_capacity(text.len().min(most.saturating_add(3)));
         for (n, c) in text.chars().enumerate() {
@@ -126,7 +126,7 @@ pub(crate) fn flat_cut<'a>(text: &str, most: usize) -> String {
 #[cfg(test)]
 /// The links of a refusal's chain (`text` cut at each of [`LINKS`]), INNERMOST FIRST: the
 /// last thing needed leads. A text with no marker is one link.
-pub(crate) fn chain_links<'t, 'a>(text: &'t str) -> Vec<&'t str> {
+pub(crate) fn chain_links<'t>(text: &'t str) -> Vec<&'t str> {
     {
         let mut links = Vec::with_capacity(4);
         links.extend(chain_parts(text));

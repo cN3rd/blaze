@@ -74,7 +74,7 @@ pub(crate) fn declared_lifetimes(v: &ZirBodyView<'_>) -> Result<u32, Why> {
 /// refused or not made) or whose type has a position no [`FieldRegion`] names has no row; a
 /// column that does not line up with its field's type is refused by name ([`Unlaid::Shape`]).
 #[expect(clippy::too_many_arguments, reason = "the head's names, keys, store, checker key, lowered syntax, kind, erased fields and allocator")]
-pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn freeze_field_regions<'n, S: NamesSource<'n>>(
     names: S,
     keys: &Keys,
     store: &Store<'n>,
@@ -293,7 +293,7 @@ fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F,
 /// selection's `Copy` answer: only a YES is read. A head or fact that could not be read is the
 /// error, never "no row" (that asked every argument to be `Copy` on no answer, refusing a valid
 /// copy as a move).
-pub(super) fn copy_args_of<'n, 'a, S: NamesSource<'n>>(
+pub(super) fn copy_args_of<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     langs: super::BorrowLangs,
     adt: tc::ItemKey,
@@ -398,7 +398,7 @@ fn read_copy_impl(
     // equates two lifetimes (e.g. `Copy for SamePair<'a, 'a, T>`), or constrains lifetimes nested
     // inside type arguments (e.g. `Copy for NestedRef<'a, &'a u8>`), return `Ok(None)` so
     // region-aware `inst_is_copy` enforces the exact lifetime obligations.
-    let adt_lts = ((store.adts.get(&adt).ok_or(unmade(adt, "an ADT with a `Copy` impl"))?.lifetimes) as usize);
+    let adt_lts = (store.adts.get(&adt).ok_or(unmade(adt, "an ADT with a `Copy` impl"))?.lifetimes) as usize;
     let mut lt_map = Vec::new();
     {
         let reader = store.regions.reader();
@@ -412,7 +412,7 @@ fn read_copy_impl(
                     let Region::Param(imp_p) = r else {
                         return Ok(None);
                     };
-                    let pi = (imp_p as usize);
+                    let pi = imp_p as usize;
                     if lt_map.len() <= pi {
                         lt_map.resize(pi + 1, None);
                     }
@@ -435,7 +435,7 @@ fn read_copy_impl(
             let map_reg = |r: Region| -> Option<Region> {
                 match r {
                     Region::Static => Some(Region::Static),
-                    Region::Param(p) => lt_map.as_slice().get((p as usize)).copied().flatten().map(Region::Param),
+                    Region::Param(p) => lt_map.as_slice().get(p as usize).copied().flatten().map(Region::Param),
                     Region::Late { .. } => None,
                 }
             };
@@ -659,7 +659,7 @@ const MOST_DROP_NODES: u32 = 4096;
 
 /// Whether `adt` implements `Copy` unconditionally (for every well-formed instantiation, so
 /// `Copy` implies no `Drop` impl and no dropping fields, rustc E0184/E0204).
-fn is_uncond_copy<'n, 'a, S: NamesSource<'n>>(
+fn is_uncond_copy<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     langs: super::BorrowLangs,
     adt: tc::ItemKey,
@@ -925,7 +925,7 @@ fn drop_node_initial(class: DropNodeClass, lifetimes: u32) -> (Option<(bool, u64
 /// Computes a bounded fixed point over ADTs reachable from `adt`'s fields in dropping positions
 /// and files a `BorrowAdt` (`DROP_ADT_DETAIL`) read row for each nested ADT inspected (rule 21).
 #[expect(clippy::too_many_arguments, reason = "the ADT's already-queried Copy/Drop facts and output buffers")]
-pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
+pub(super) fn drop_facts_of<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     langs: super::BorrowLangs,
     adt: tc::ItemKey,
@@ -2628,7 +2628,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 if self.owner_loaded != Some(owner) {
                     return None;
                 }
-                let captures = (*body.closures.column::<3>().get((ordinal as usize))?)?;
+                let captures = (*body.closures.column::<3>().get(ordinal as usize)?)?;
                 let subst = self.copy_own_list(args)?;
                 let env = self.copy_from_table(body.types.view(), captures, Some(&subst), 0, budget)?;
                 self.eval_inst_ty(r, langs, body, env, depth + 1, budget)
@@ -3169,7 +3169,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     let tc::PNode::Param(p) = tabled(&mut self.unread, "a projection input", stys.node(arg))? else {
                         continue 'clauses;
                     };
-                    let Some(t) = *subst.get((p as usize))? else { continue 'clauses };
+                    let Some(t) = *subst.get(p as usize)? else { continue 'clauses };
                     actual.push(t)
                 }
                 let args = tabled(&mut self.unread, "a projection's known arguments", self.tys.intern_list(&actual))?;

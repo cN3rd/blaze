@@ -243,7 +243,6 @@ pub(super) fn boot_image(
                 let failure = refused(
                     format_args!("decoding {}: {}", const_hex::display(&symbol.0), &why),
                 );
-                drop(why);
                 return Err(failure);
             }
         };

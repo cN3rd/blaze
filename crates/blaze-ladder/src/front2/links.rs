@@ -898,7 +898,7 @@ impl<'a, 'c> Gather<'a, 'c> {
                     (true, ..) => return Err(self.unkeyed(text, outline, at, KeyFor::Body)),
                 };
                 for item in nested.items.iter() {
-                    if written.as_ref().is_some_and(|w| w.get((item.block as usize)).copied().flatten().is_some()) {
+                    if written.as_ref().is_some_and(|w| w.get(item.block as usize).copied().flatten().is_some()) {
                         continue;
                     }
                     if !candidate(item) {
@@ -947,7 +947,7 @@ impl<'a, 'c> Gather<'a, 'c> {
         // A chain is at most as long as the body's blocks.
         for _ in 0..nested.blocks.len() {
             let Some(here) = next else { break };
-            let block = nested.blocks.get((here as usize)).ok_or(self.attr_err(at, "a block the scan of its body does not hold"))?;
+            let block = nested.blocks.get(here as usize).ok_or(self.attr_err(at, "a block the scan of its body does not hold"))?;
             let attrs = cut(body, block.attrs).ok_or(self.attr_err(at, "a block's attributes outside its body"))?;
             // Outer ones only, as the library reads them: an inner `#![..]` at the start of the
             // block around is that block's own.
@@ -1088,7 +1088,7 @@ impl<'a, 'c> Gather<'a, 'c> {
 
     /// The top-level comma-separated entries of a `#[link(..)]` list, each trimmed, empty ones
     /// (a trailing comma) dropped. Strings and nested groups are passed over whole.
-    fn split_list<'s>(&self, inner: &'a str, at: ItemIndex) -> Result<Vec<&'a str>, LinksError<'a>> {
+    fn split_list(&self, inner: &'a str, at: ItemIndex) -> Result<Vec<&'a str>, LinksError<'a>> {
         let mut out = Vec::new();
         let mut depth = 0u32;
         let mut in_str = false;

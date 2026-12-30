@@ -290,7 +290,7 @@ pub(crate) fn write<'b>(parts: &Parts<'_>) -> Result<RecordBytes, BuildError> {
 
 /// Each mask belongs to the module at the same input index, before any reordering.
 /// Only an inner record has no declaration section payload (`None` versus `Some(&[])`).
-pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarations: Option<&[u8]>) -> Result<RecordBytes, BuildError> {
+pub(crate) fn write_with_blooms(parts: &Parts<'_>, blooms: &[u128], declarations: Option<&[u8]>) -> Result<RecordBytes, BuildError> {
     if parts.modules.len() != blooms.len() {
         return Err(BuildError::Disagrees { table: "CrateScope modules", what: "export bloom count" });
     }

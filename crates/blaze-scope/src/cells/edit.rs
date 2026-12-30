@@ -677,7 +677,7 @@ pub(crate) fn re_solve_planted<'a, S: GroupSolver<'a>>(edit: Edit<'_>, solver: &
 
 /// Replaces the groups at `gone` by `got`: the cells whose value moved, each with its value now
 /// (recorded in `latest`).
-fn replace<'a>(now: &mut Now, gone: &[usize], got: Vec<NameGroup>, replaced_old: &mut BTreeSet<usize>, old_slots: usize) -> Vec<[u8; 16]> {
+fn replace(now: &mut Now, gone: &[usize], got: Vec<NameGroup>, replaced_old: &mut BTreeSet<usize>, old_slots: usize) -> Vec<[u8; 16]> {
     let mut before: BTreeMap<[u8; 16], ContentId> = BTreeMap::new();
     for &s in gone.iter() {
         if s < old_slots {

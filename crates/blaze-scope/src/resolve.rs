@@ -8746,7 +8746,7 @@ impl<'a> EagerDriver<'_, 'a> {
 }
 
 /// The path `stream`'s tokens `start..end` write, as source text (`a::b`).
-fn eager_path_text<'a>(stream: &TokenStream, start: u32, end: u32) -> Option<String> {
+fn eager_path_text(stream: &TokenStream, start: u32, end: u32) -> Option<String> {
     let mut out = String::new();
     for token in stream.tokens().get(((start) as usize)..((end) as usize))? {
         match token.kind {
@@ -8837,7 +8837,7 @@ fn same_spelling(a: &str, b: &str) -> bool {
 }
 
 /// A fragment's tables added to the run's.
-fn add_lowered<'a, 's>(run: &Run<'a, '_>, owner: ItemKey, at: At, dir: Option<&'a str>, out: Lowered<'a>) {
+fn add_lowered<'a>(run: &Run<'a, '_>, owner: ItemKey, at: At, dir: Option<&'a str>, out: Lowered<'a>) {
     if !out.macros.is_empty() && run.shadowed_init.0.load(Ordering::Acquire) {
         let mut shadowed = run.shadowed_macros.0.write();
         if shadowed.initialized {

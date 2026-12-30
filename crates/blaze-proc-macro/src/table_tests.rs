@@ -50,7 +50,7 @@ fn table_store_publishes_whole_and_reopens() {
     let dir = tempfile::Builder::new().prefix("blaze-pm-table-").tempdir_in(".").required("fixture");
     let store = DirStore::expansions(dir.path());
     let first = super::open(&store, krate()).required("open empty");
-    first.insert_bytes(&store, key(1), list(), answer(1)).required("insert");
+    first.insert_bytes(key(1), list(), answer(1)).required("insert");
     assert!(matches!(first.keep(&store, &[]), Ok(Kept::Written { rows: 1, .. })));
     let again = super::open(&store, krate()).required("reopen");
     assert_eq!(again.table().len(), 1);

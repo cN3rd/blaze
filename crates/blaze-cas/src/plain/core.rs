@@ -9921,7 +9921,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         let roots = &self.manifest.roots;
         let split = self.plant() == Plant::FateSplit;
         let arena = &self.alloc;
-        let scratch = arena.clone();
+        let _unused = arena.clone();
         {
             let mut live = CapVec::<(&str, usize)>::with_capacity(order.len());
             for &(idx, _, _) in order.iter() {

@@ -132,7 +132,7 @@ fn close_of(tokens: &[blaze_expand::Token], open: usize) -> Option<usize> {
 /// The cfg atoms `text` (one item's, its attributes included) evaluates under `cfg`, sorted by
 /// atom, once each. A superset of what its lowering asks (a predicate inside a macro's
 /// definition is read too): a superset only recomputes more, never shares wrongly.
-pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)]) -> Result<Vec<CfgRead>, CfgReadError> {
+pub fn cfg_reads(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)]) -> Result<Vec<CfgRead>, CfgReadError> {
     let stream = lex(text, edition).map_err(|_| CfgReadError::Lex)?;
     let tokens = stream.tokens();
     let mut out: Vec<CfgRead> = Vec::new();
@@ -235,7 +235,7 @@ impl ByPlace {
         for (lib, _module, place) in names.items(krate) {
             let At::File(file) = place.at else { continue };
             let Some((text, outline)) = names.outline_at(place.krate, place.at) else { continue };
-            let Some(source) = owner.files.get((file as usize)) else { continue };
+            let Some(source) = owner.files.get(file as usize) else { continue };
             let chain = blaze_zir::item_chain(outline, outline.item(place.item), text);
             let id = Hasher::new(PLACE_DOMAIN).part(source.path.as_bytes()).id(&chain).finish();
             let low = u64::from_le_bytes({

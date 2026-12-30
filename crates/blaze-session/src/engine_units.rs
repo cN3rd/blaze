@@ -490,7 +490,7 @@ impl<'f> Discovered<'f> {
 
 /// A drive task for an old function: entered once (`entry` 0), under no condition, its inputs
 /// handed whole.
-pub(crate) fn drive_task<'a>(name: Name, key: Key, source: ContentId, inputs: std::vec::Vec<Input>, failed: std::vec::Vec<Name>) -> Task {
+pub(crate) fn drive_task(name: Name, key: Key, source: ContentId, inputs: std::vec::Vec<Input>, failed: std::vec::Vec<Name>) -> Task {
     Task {
         name,
         base: name,

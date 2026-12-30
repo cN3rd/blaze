@@ -76,7 +76,7 @@ pub(crate) const SUITE_CODE_WAIT: Duration = Duration::from_secs(180);
 /// stderr can be closed during shutdown. Preserve the primary failure even
 /// then, and leave a trace for both the failed task and the refused report.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct TaskError {
+pub struct TaskError {
     task: &'static str,
     why: &'static str,
 }

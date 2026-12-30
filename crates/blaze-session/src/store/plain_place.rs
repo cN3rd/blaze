@@ -96,7 +96,7 @@ fn capped_watermark(watermark: u64, cap_bytes: u64) -> u64 {
 
 /// Why the store refused, by name (rule 19).
 #[derive(Debug)]
-pub(crate) enum PlaceError {
+pub enum PlaceError {
     /// The plain store would not open: its own typed error.
     Open { why: StoreError },
     /// The store's owner refused (two values, a namespace not writable, the arena, the store).

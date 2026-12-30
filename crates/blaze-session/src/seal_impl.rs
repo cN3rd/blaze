@@ -149,7 +149,6 @@ mod tests {
         let (new_last, new_leaves) = draw(tape, "new");
         let harness = |e: SealError| {
             let words = std::format!("{e}");
-            drop(e);
             Broke::Harness(words)
         };
         let old = seal(&old_last, &old_leaves).map_err(harness)?.as_slice().to_vec();

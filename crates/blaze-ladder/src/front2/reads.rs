@@ -443,7 +443,7 @@ pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segm
 /// The rows of `questions` (each with its answer's digest in `answers`, or none of them with
 /// one), sorted by fact, one row per fact. Two questions that are one fact must have one
 /// answer.
-pub(crate) fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment]) -> Result<Vec<Read>, ReadsError> {
+pub(crate) fn facts_of(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment]) -> Result<Vec<Read>, ReadsError> {
     facts_with_buckets(questions, answers, module, paths, segments, None)
 }
 

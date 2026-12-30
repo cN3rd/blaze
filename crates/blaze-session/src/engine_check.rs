@@ -220,7 +220,7 @@ pub enum EngineCheckError {
 /// ([`EngineCheckError::MissingEntry`]). One variant a table; a stage that keeps another adds
 /// its own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Table {
+pub enum Table {
     /// The names world's crate index (names.rs `Names::crate_at`).
     WorldCrates,
     /// The names stage itself, or its world, gone while a names step needs it
@@ -423,7 +423,7 @@ impl fmt::Display for EngineCheckError {
 /// Which link from a pinned `Kind::MacroModule` row to its dependency-probe payload is broken
 /// ([`EngineCheckError::PinnedProbe`]): one variant per link, in the order they are followed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum PinnedProbeWhy {
+pub enum PinnedProbeWhy {
     /// The stored answer pins the row but holds no header for it.
     HeaderMissing,
     /// The row's header names no record key.
@@ -1443,7 +1443,7 @@ fn edge_at<R>(
     then(edge, phases)
 }
 
-/// The one `edge` for `check_command`, `engine_start`, `build`, and `ci_command`!
+// The one `edge` for `check_command`, `engine_start`, `build`, and `ci_command`!
 #[cfg(test)]
 std::thread_local! {
     static TEST_TOOLCHAIN: core::cell::Cell<Option<blaze_toolchain::ToolchainId>> = const { core::cell::Cell::new(None) };
@@ -3636,14 +3636,14 @@ impl<'a> SelectionProbe<'a> {
             return Err(EngineCheckError::MissingAnswerPayload { name: Name::unit_graph(), record: graph_key, key: graph_key }.into());
         };
         let Ok(blaze_drive::record::Stored::Whole(view)) = blaze_drive::record::open(held.bytes)
-            .map_err(|error| { drop(&error); error }) else { return Ok(None) };
+            .map_err(|error| {  error }) else { return Ok(None) };
         if view.name != Name::unit_graph() || view.out != header.facts.out {
             return Ok(None);
         }
         let Ok(sections) = crate::graph_payload::sections(view.payload)
-            .map_err(|error| { drop(&error); error }) else { return Ok(None) };
+            .map_err(|error| {  error }) else { return Ok(None) };
         let Ok(Some(list)) = sections.crates()
-            .map_err(|error| { drop(&error); error }) else { return Ok(None) };
+            .map_err(|error| {  error }) else { return Ok(None) };
         let mut members = GuardedVec::new();
         for at in 0..list.len() {
             if !list.member(at) {
@@ -3713,7 +3713,7 @@ impl<'a> SelectionProbe<'a> {
             return false;
         }
         let Ok(text) = core::str::from_utf8(&bytes)
-            .map_err(|error| { drop(&error); error }) else { return false };
+            .map_err(|error| {  error }) else { return false };
         matches!(toml::from_str::<toml::Value>(text)
             .map(|doc| doc.get("workspace").and_then(|w| w.get("default-members")).is_none())
             .map_err(|error| error), Ok(true))
@@ -4000,7 +4000,7 @@ fn try_test_target_selection_from_stored<'f>(
             continue;
         };
         let Ok(units) = blaze_unit_graph::record::scan_units(graph)
-            .map_err(|error| { drop(&error); error }) else {
+            .map_err(|error| {  error }) else {
             continue;
         };
 
@@ -4279,7 +4279,7 @@ fn try_bin_selection_from_stored<'f>(
             continue;
         };
         let Ok(decoded) = blaze_unit_graph::record::decode(graph)
-            .map_err(|error| { drop(&error); error }) else { continue };
+            .map_err(|error| {  error }) else { continue };
         if decoded.graph.left_out.iter().any(|l| l.kind == blaze_unit_graph::LeftOutKind::Bin) {
             return Ok(None);
         }
@@ -6021,7 +6021,7 @@ fn checking<'f, 's: 'f>(
     let fresh = fresh || recovery == StoredRecovery::Fresh || names_oracle.on();
     // The one store, reused from `check_and_open` when already opened (warm `blaze test`
     // selection) else opened here, committed after the answer.
-    let (mut opened, store_reused) = match reuse_store.as_deref_mut().and_then(Option::take) {
+    let (opened, store_reused) = match reuse_store.as_deref_mut().and_then(Option::take) {
         Some(opened) => (opened, true),
         None => (
             crate::store::open_for_command(place.home_root(), place.max_store_bytes, root, place.checkout, err)?,
@@ -8257,7 +8257,7 @@ fn checking<'f, 's: 'f>(
             macro_modules = Some(procs.module_loads());
             reflect_patch_stats = procs.reflect_patch_stats();
         }
-        reflect_patch_stats.elided_crates = reflect_patch_stats.elided_crates.max((elided_macros.len() as u64));
+        reflect_patch_stats.elided_crates = reflect_patch_stats.elided_crates.max(elided_macros.len() as u64);
         let finishing = std::time::Instant::now();
         // The engine's answer: the phase path's finished now, the ready path's by its drive.
         let (mut finished, driver_line) = {
@@ -10026,7 +10026,6 @@ fn entry_tasks(
         let cuts = match crate::engine_plan_cfg::file_cuts(one) {
             Ok(cuts) => cuts,
             Err(error) => {
-                drop(error);
                 return None;
             }
         };
@@ -10183,7 +10182,7 @@ impl ReadersByCrate {
         let mut offsets = Vec::new();
         offsets.resize(crates.checked_add(1).ok_or_else(scope_overflow)?, 0usize);
         for &producer in rows.clone().flatten() {
-            let at = (producer as usize);
+            let at = producer as usize;
             if at >= crates {
                 return Err(CliError::Text { what: "invalid check schedule producer index" });
             }
@@ -10199,7 +10198,7 @@ impl ReadersByCrate {
         // Fill backwards from the exclusive ends, leaving the row starts in place.
         for (reader, row) in rows.enumerate() {
             for &producer in row {
-                let end = offsets.get_mut((producer as usize)).ok_or_else(scope_overflow)?;
+                let end = offsets.get_mut(producer as usize).ok_or_else(scope_overflow)?;
                 *end = end.checked_sub(1).ok_or_else(scope_overflow)?;
                 *readers.get_mut(*end).ok_or_else(scope_overflow)? = reader;
             }
@@ -10307,7 +10306,6 @@ impl ScopeIndex {
                 Err(missing) => {
                     // A missing subtree could share any other unit's files.
                     // Leave early dispatch disabled until the producers settle.
-                    drop(missing);
                     complete = false;
                     continue;
                 }
@@ -10475,8 +10473,8 @@ impl ScopeIndex {
     }
 
     fn closure_slice(&self, c: usize) -> &[u32] {
-        let from = (self.closure_off.get(c).copied().unwrap_or(0) as usize);
-        let to = (self.closure_off.get(c + 1).copied().unwrap_or(0) as usize);
+        let from = self.closure_off.get(c).copied().unwrap_or(0) as usize;
+        let to = self.closure_off.get(c + 1).copied().unwrap_or(0) as usize;
         self.closure_crates.get(from..to).unwrap_or(&[])
     }
 
@@ -10484,8 +10482,8 @@ impl ScopeIndex {
         let Some(&(_, off, len)) = self.file_members_index.get(fi) else {
             return &[];
         };
-        let from = (off as usize);
-        let to = from.saturating_add((len as usize));
+        let from = off as usize;
+        let to = from.saturating_add(len as usize);
         self.file_members_flat.get(from..to).unwrap_or(&[])
     }
 
@@ -10509,7 +10507,7 @@ impl ScopeIndex {
         }
         for one in fresh.iter().filter(|one| !one.read.is_empty() || !one.outlined.is_empty()) {
             if let Ok(at) = self.scope_by_name.binary_search_by_key(&one.unit, |&(name, _)| name) {
-                let unit = (self.scope_by_name[at].1 as usize);
+                let unit = self.scope_by_name[at].1 as usize;
                 blocked[unit] = true;
                 if let Some(root) = self.checkout_roots[unit] {
                     roots.insert(root);
@@ -10528,7 +10526,7 @@ impl ScopeIndex {
             }
             if let Ok(at) = self.file_members_index.binary_search_by_key(&file, |&(name, _, _)| name) {
                 for &owner in self.file_members_at(at) {
-                    blocked[(owner as usize)] = true;
+                    blocked[owner as usize] = true;
                 }
             }
             let old = outlined.binary_search_by_key(&file, |one| one.name).ok().map(|at| &outlined[at]);
@@ -10596,21 +10594,6 @@ impl ScopeIndex {
             }
         }
         if let Some(snapshot) = snap_cache.as_ref() {
-            match snapshot.get(input.at) {
-                Ok(Some(bytes)) => match blaze_drive::record::open(bytes) {
-                    Ok(blaze_drive::record::Stored::Whole(view)) => {
-                        for (read, out) in view.reads() {
-                            if read.kind == Kind::Surface && out != blaze_drive::key::ABSENT {
-                                self.insert_held_file(Name::new(Kind::FileItems, read.subject));
-                            }
-                        }
-                    }
-                    Ok(blaze_drive::record::Stored::Shape(_)) => {}
-                    Err(error) => drop(error),
-                },
-                Ok(None) => {}
-                Err(error) => drop(error),
-            }
         }
     }
 
@@ -10639,7 +10622,7 @@ impl ScopeIndex {
         // Stop probing a file once its first active signature is found.
         let mut file_has_active_sig = vec![false; file_count];
         for &(sig_name, file_idx) in self.sig_to_file.iter() {
-            let fi = (file_idx as usize);
+            let fi = file_idx as usize;
             if fi < file_count && file_held[fi] && !file_has_active_sig[fi] && unsettled(sig_name) {
                 file_has_active_sig[fi] = true;
             }
@@ -10650,7 +10633,7 @@ impl ScopeIndex {
     fn ready_files(&self, held: &[bool], ready: impl Fn(usize) -> bool) -> Vec<bool> {
         (0..(held.len())).map(|fi| {
             let reaching = self.file_members_at(fi);
-            held[fi] && !reaching.is_empty() && reaching.iter().all(|&m| ready((m as usize)))
+            held[fi] && !reaching.is_empty() && reaching.iter().all(|&m| ready(m as usize))
         }).collect::<Vec<_>>()
     }
 
@@ -10662,7 +10645,7 @@ impl ScopeIndex {
     ) -> HeadsReadiness {
         let crate_count = self.scope_names.len();
         let crate_names_settled = (0..(crate_count)).map(|c| {
-            self.closure_valid[c] && self.closure_slice(c).iter().all(|&dep| scope_unsettled.get((dep as usize)) == Some(&false))
+            self.closure_valid[c] && self.closure_slice(c).iter().all(|&dep| scope_unsettled.get(dep as usize) == Some(&false))
         }).collect::<Vec<_>>();
         let (file_held, file_has_active_sig) = self.signature_activity(unsettled);
         let file_count = file_held.len();
@@ -10701,7 +10684,7 @@ impl ScopeIndex {
                 if active && !*tainted {
                     *tainted = true;
                     for &u in self.file_members_at(fi_idx).iter() {
-                        let u_idx = (u as usize);
+                        let u_idx = u as usize;
                         let Some((&member, flag)) = self.is_member.get(u_idx).zip(blocked.get_mut(u_idx)) else { return incomplete() };
                         if member && !*flag {
                             *flag = true;
@@ -10758,14 +10741,14 @@ impl ScopeIndex {
                 let Some(c_u32) = lookup_sorted_cursor(&self.impl_by_name, &mut snap.impl_cursor, name) else {
                     return false;
                 };
-                let c = (c_u32 as usize);
+                let c = c_u32 as usize;
                 snap.crate_names_settled.get(c).copied().unwrap_or(false)
             }
             Kind::Signature => {
                 let Some(fi_u32) = lookup_sorted_cursor(&self.sig_to_file, &mut snap.sig_cursor, name) else {
                     return false;
                 };
-                snap.file_sig_ready.get((fi_u32 as usize)).copied().unwrap_or(false)
+                snap.file_sig_ready.get(fi_u32 as usize).copied().unwrap_or(false)
             }
             Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems | Kind::ModuleScope
             | Kind::Group | Kind::Expansion | Kind::BodyCheck | Kind::Code | Kind::Test
@@ -10792,7 +10775,7 @@ impl ScopeIndex {
                 continue;
             }
             for &m in self.file_members_at(fi).iter() {
-                let m_idx = (m as usize);
+                let m_idx = m as usize;
                 if m_idx < crate_count && self.is_member[m_idx] {
                     crate_self_heads_settled[m_idx] = false;
                 }
@@ -10803,7 +10786,7 @@ impl ScopeIndex {
                 && self
                     .closure_slice(c)
                     .iter()
-                    .all(|&u| crate_self_heads_settled.get((u as usize)).copied().unwrap_or(false))
+                    .all(|&u| crate_self_heads_settled.get(u as usize).copied().unwrap_or(false))
         }).collect::<Vec<_>>();
         let file_body_ready = self.ready_files(&file_held, |m| crate_heads_settled.get(m) == Some(&true));
         BodiesReadiness { file_body_ready, body_cursor: 0 }
@@ -10827,7 +10810,7 @@ impl ScopeIndex {
         let Some(fi_u32) = lookup_sorted_cursor(&self.body_to_file, &mut snap.body_cursor, name) else {
             return false;
         };
-        snap.file_body_ready.get((fi_u32 as usize)).copied().unwrap_or(false)
+        snap.file_body_ready.get(fi_u32 as usize).copied().unwrap_or(false)
     }
 
     #[cfg(test)]
@@ -11286,7 +11269,7 @@ where
     // The phase's tasks: read to its end, never after.
     let mut entered: SVec<Task> = SVec::new();
     if mixed.is_none() { entered.extend_from_slice(engine.tasks()); }
-    let mark = board.phase_began(phase.stage, (entered.len() as u64), board.now(clock));
+    let mark = board.phase_began(phase.stage, entered.len() as u64, board.now(clock));
     let began = std::time::Instant::now();
     rq.times.coordinator(Coordinator::Planning, ns(planning.duration_since(*clock)), ns(began.duration_since(*clock)));
     drop(planning_op);
@@ -11331,7 +11314,7 @@ where
     // the phase whole (its pool joined).
     let what = if mixed.is_some() { Coordinator::Filing } else { Coordinator::Phase };
     rq.times.coordinator(what, ns(began.duration_since(*clock)), ns(clock.elapsed()));
-    board.phase_ended(mark, if mixed.is_some() { 0 } else { (entered.len() as u64) }, board.now(clock));
+    board.phase_ended(mark, if mixed.is_some() { 0 } else { entered.len() as u64 }, board.now(clock));
     // Stopped while the phase ran: its tasks not begun have no result, so no merge.
     stop_point(rq)?;
     // A status asked during the phase, written here when no watcher took it first (a plant's
@@ -14420,12 +14403,10 @@ fn stopped(
     }
     let mut text = String::new();
     if let Err(why) = crate::engine_status::write_status(board, crate::engine_status::Heading::Stopped { by, stuck: false }, now, &mut text) {
-        drop(why);
     }
     crate::engine_memory::profile(ledger, names, &mut text);
     ledger.write(&mut text);
     if let Err(why) = trace.driver(&mut text).and_then(|()| write!(text, "{trace}{phases}")) {
-        drop(why);
     }
     crate::engine_status::put(root, err, text.as_bytes())?;
     Ok(error.into())
@@ -16335,7 +16316,6 @@ fn try_resplit_outline(
     let header = match stored.header(job_name) {
         Ok(header) => header?,
         Err(error) => {
-            drop(error);
             return None;
         }
     };
@@ -16717,7 +16697,7 @@ fn outline_one<'h>(root: &std::path::Path, stamps: &FromMeta, want: &Want<'_>, k
 /// [`outline_one`] with persistent syntax regions and
 /// zero-copy in-hand file bytes forwarded to `LintsStage`.
 #[expect(clippy::too_many_arguments, reason = "file outline worker edge with optional resplit base")]
-fn outline_one_extra<'h>(
+fn outline_one_extra(
     root: &std::path::Path,
     stamps: &FromMeta,
     want: &Want<'_>,
@@ -18531,7 +18511,7 @@ mod scope_index_tests {
             dag.mark_held_for_test(f);
         }
 
-        let mut frame = RequestStorage::default();
+        let frame = RequestStorage::default();
 
         // Build sorted `BTreeSet<Name>` waves matching `Engine::select` iteration order.
         let mut heads_wave = std::collections::BTreeSet::new();

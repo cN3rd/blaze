@@ -462,7 +462,7 @@ fn finish_body<'a>(
     Ok(scope)
 }
 
-fn block_ordinals<'a>(
+fn block_ordinals(
     krate: CrateItemKey,
     body: ItemKey,
     nested: &blaze_zir::nested::Nested,

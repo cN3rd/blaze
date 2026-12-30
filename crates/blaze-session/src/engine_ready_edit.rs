@@ -248,7 +248,7 @@ pub(crate) const READY_KINDS: [blaze_drive::Kind; 6] = [
 /// says which choose the phase path (decided before the ready path writes anything) and which
 /// are failures, the request's error.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum ReadyRefused {
+pub enum ReadyRefused {
     /// The facts say this is no text edit the wake plans ([`choose_driver`]).
     Root(PhasesWhy),
     /// The first entering task, by name, of a kind the `Ready` path does not run yet.
@@ -1064,7 +1064,7 @@ pub(crate) fn wake<'a>(
 /// the digest covers each task's name, phase and source (pages.rs `plan_digest`). A name with
 /// neither is no task, as the phase path's plan holds none of it: an inline row (no file's plan
 /// lists it), or a row of an edited file whose plan today no longer lists it (its row goes).
-pub(crate) fn entering_tasks<'a>(
+pub(crate) fn entering_tasks(
     stored: &Stored<'_>,
     tools: &blaze_engine::Tools,
     files: &[(Name, &[blaze_engine::Planned])],

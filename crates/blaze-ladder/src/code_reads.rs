@@ -534,7 +534,7 @@ pub struct ReadList {
     rows: CapVec<(u32, u32, ContentId)>,
 }
 
-impl<'a> ReadList {
+impl ReadList {
     /// No row: an entry made from no text (the thread-local getter and ender, a builtins
     /// shim) reads nothing beyond its key.
     pub(crate) fn empty() -> ReadList {
@@ -1157,7 +1157,7 @@ pub(crate) struct Recorded<'w> {
     log: &'w ReadLog,
 }
 
-impl<'w, 'a> Recorded<'w> {
+impl<'w> Recorded<'w> {
     pub(crate) fn new(world: &'w dyn Adts, log: &'w ReadLog) -> Recorded<'w> {
         Recorded { world, log }
     }
@@ -1826,7 +1826,7 @@ pub(crate) fn verify_today<'r>(
                 1 => { recorded.fn_call_sig(item); }
                 2..=u64::MAX => {
                     let slot = u32::try_from(extra - 2).map_err(|_| ReadsError::Question)?;
-                    recorded.fn_param_default(item, (slot as usize));
+                    recorded.fn_param_default(item, slot as usize);
                 }
             },
             ReadKind::Nounwind => {
@@ -2084,7 +2084,7 @@ mod tests {
             if level == 16 {
                 // Fully expand the diamond into 131071 handles, but only 17 definitions.
                 let leaves = 1u32 << 16;
-                let mut nodes = std::vec![PNode::Bool; (leaves as usize)];
+                let mut nodes = std::vec![PNode::Bool; leaves as usize];
                 let mut lists = Vec::new();
                 for i in 0..leaves - 1 {
                     lists.extend_from_slice(&[PTy(2 * i), PTy(2 * i + 1)]);

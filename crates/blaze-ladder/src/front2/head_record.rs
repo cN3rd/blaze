@@ -5489,7 +5489,7 @@ impl RegionTable {
     }
 
     /// The reader over this table; `alloc` holds the clause views it hands out.
-    pub fn reader<'a>(&self) -> RegionReader<'_> {
+    pub fn reader(&self) -> RegionReader<'_> {
 
         RegionReader { table: self, views: Rows::new() }
     }

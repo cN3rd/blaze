@@ -2990,7 +2990,6 @@ fn eliminate_impl(
     let mut eliminated = 0u32;
 
     {
-        let allocator = alloc;
         (|| -> Result<(), SimplifyError> {
             let value_info = ValueInfo::analyze(view);
             let mut scopes = FactScopes {

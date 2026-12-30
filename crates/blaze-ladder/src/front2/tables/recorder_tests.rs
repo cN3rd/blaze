@@ -163,7 +163,7 @@ fn ten_thousand_upstream_heads_keep_one_cell_and_less_than_a_tenth_the_bytes() {
     let exact = Recorder::new(RecorderOpts {  });
     let shared = SharedBindingKeys::new();
     let mut scratch = BodyReadScratch::new();
-    let coarse = Recorder::with_scratch(RecorderOpts {  }, &shared, &mut scratch);
+    let coarse = Recorder::with_scratch(&shared, &mut scratch);
     for i in 0..10_000 {
         let read = upstream_head(i);
         exact.read(read);
@@ -181,7 +181,7 @@ fn worker_scratch_is_clean_between_bodies_and_persistent_across_items() {
     let mut scratch = BodyReadScratch::new();
     let spill = CoarseRead { slot: 1024, ..SCOPE };
     for count in [4096u32, 1, 4096, 1] {
-        let mut r = Recorder::with_scratch(RecorderOpts {  }, &shared, &mut scratch);
+        let mut r = Recorder::with_scratch(&shared, &mut scratch);
         assert!(r.recorded_prefix().is_empty());
         assert!(r.placed_keys().is_empty());
         r.read_coarse(upstream_head(0), spill);
@@ -344,7 +344,7 @@ fn placement_callbacks_can_record_nested_reads_before_the_outer_commit() {
     let module = ItemKey(ContentId([7; 32]));
     let shared = SharedBindingKeys::new();
     let mut scratch = BodyReadScratch::new();
-    let r = Recorder::with_scratch(RecorderOpts {  }, &shared, &mut scratch);
+    let r = Recorder::with_scratch(&shared, &mut scratch);
     crate::must_ok(r.binding_mapped(module, Namespace::Types, "outer", |_| {
         r.read_mapped(upstream_head(1), || {
             r.binding(module, Namespace::Values, "inner");
@@ -364,7 +364,7 @@ fn an_incomplete_entry_leaves_no_state_in_the_next_worker_recorder() {
     let mut scratch = BodyReadScratch::new();
     let batch = [(upstream_head(0), Some(SCOPE.placed))];
     {
-        let r = Recorder::with_scratch(RecorderOpts {  }, &shared, &mut scratch);
+        let r = Recorder::with_scratch(&shared, &mut scratch);
         r.set_repeats(Repeats::Offer);
         r.asking(Some(blaze_typeck::Asking { kind: 0, repeat: true }));
         r.seed_preplaced(&batch);
@@ -374,7 +374,7 @@ fn an_incomplete_entry_leaves_no_state_in_the_next_worker_recorder() {
         r.replay(Err(ReadsFull { most: MOST_READS }));
         assert!(r.keys().is_err());
     }
-    let r = Recorder::with_scratch(RecorderOpts {  }, &shared, &mut scratch);
+    let r = Recorder::with_scratch(&shared, &mut scratch);
     assert!(!r.front_seeded());
     assert!(!r.in_repeat_ask());
     assert!(!r.has_plant_drop());

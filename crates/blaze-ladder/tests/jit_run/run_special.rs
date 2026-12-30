@@ -123,7 +123,7 @@ fn a_std_hello_starts_at_the_shim() {
 /// A root row of a non-generic fn `key`, as `roots` makes one.
 fn row_of(key: u128, name: &mut Vec<u8>) -> (ItemKey, Symbol) {
     let tys = PortableTys::new();
-    let a = alloc();
+    alloc();
     let mut out = blaze_ladder::body_ids::EntryBuffer::new();
     let item = ItemKey(key);
     {

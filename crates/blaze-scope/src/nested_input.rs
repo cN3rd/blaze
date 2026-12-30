@@ -252,7 +252,7 @@ impl<'t> InputTokens<'t> {
     }
 
     /// The input as a stream of its own in `alloc`, each token's context imported.
-    pub fn copy_in<'b>(&self) -> Result<TokenStream, blaze_expand::StreamError> {
+    pub fn copy_in(&self) -> Result<TokenStream, blaze_expand::StreamError> {
         let range = self.range().ok_or(blaze_expand::StreamError::TooLarge { table: blaze_expand::Table::Tokens })?;
         self.of.stream.copy(range)
     }

@@ -329,7 +329,7 @@ impl Tasks<'_> {
 /// A failed result: no cell, one finding (the failure itself), the failure's out. It reads
 /// nothing, so it is owed: entered again by every request (a panic, a machine fault, a task with
 /// no runner); a refusal that is a function of cells is [`failed_with`]'s (plan row A8).
-pub(crate) fn failed<'a>(task: &Task) -> Done {
+pub(crate) fn failed(task: &Task) -> Done {
     failed_with(task, SVec::new())
 }
 

@@ -77,7 +77,7 @@ impl CallRule for Erased {
 }
 
 /// The one call rule (blaze-borrow `call::call`).
-pub(crate) struct OneRule;
+pub struct OneRule;
 
 impl CallRule for OneRule {
     const ONE: bool = true;

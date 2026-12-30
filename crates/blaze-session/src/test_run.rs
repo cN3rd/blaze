@@ -307,7 +307,7 @@ pub(crate) enum RunPlant {
 /// Not `PartialEq`: [`RunError::ResultStore`] carries the store's `LentError`, which is not; a
 /// test matches a `RunError` by variant.
 #[derive(Clone, Debug)]
-pub(crate) enum RunError {
+pub enum RunError {
     Loop(LoopError),
     /// An effect of the loop that is not the runner's was handed to it.
     NotMine { effect: &'static str },

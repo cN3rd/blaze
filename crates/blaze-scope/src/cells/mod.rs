@@ -537,7 +537,7 @@ fn same_sub(def: Def, shape: CallShape) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-enum Node {
+pub enum Node {
     Cell(CellId),
     Item(ItemId),
 }
@@ -1256,7 +1256,7 @@ struct WeakScratch {
     members: Vec<CellId>,
 }
 
-impl<'a> WeakScratch {
+impl WeakScratch {
     fn new() -> WeakScratch {
         WeakScratch {
             view: Guess::new(),
@@ -1276,7 +1276,7 @@ struct WeakCache<N> {
     globs: BTreeMap<(ModId, Namespace, N), Step<Value>>,
 }
 
-impl<'a, N: crate::Name> WeakCache<N> {
+impl<N: crate::Name> WeakCache<N> {
     fn new() -> WeakCache<N> {
         WeakCache {
             active: false,
@@ -1308,7 +1308,7 @@ struct SolverScratch<N> {
     weak_cache: WeakCache<N>,
 }
 
-impl<'a, N: crate::Name> SolverScratch<N> {
+impl<N: crate::Name> SolverScratch<N> {
     fn new() -> SolverScratch<N> {
         SolverScratch {
             edges: Vec::new(),

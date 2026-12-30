@@ -3498,7 +3498,7 @@ fn render_for_fields_single<'a>(
 /// binding both field patterns to the SAME rigid synthetic field type parameter
 /// `__BlazeForField{synth_idx}` (with their respective `&` / `&mut` / by-value wrappers).
 #[expect(clippy::too_many_arguments, reason = "mirrors render_zip_unrolled parameters")]
-fn render_for_fields_zip<'a>(
+fn render_for_fields_zip(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
     lhs: tc::ExprId,

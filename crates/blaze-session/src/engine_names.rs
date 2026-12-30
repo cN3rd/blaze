@@ -928,8 +928,8 @@ impl<'f> NamesStage<'f> {
     /// The run's first [`ORACLE_LISTED`] disagreements, by crate name, and how many more were
     /// counted than listed (past [`ORACLE_LISTED`], or past what one crate's check keeps).
     pub(crate) fn oracle_listed(&self) -> (impl Iterator<Item = &str>, u64) {
-        let kept: u64 = self.oracle.iter().map(|one| (one.lines.len() as u64)).sum();
-        let listed = kept.min((ORACLE_LISTED as u64));
+        let kept: u64 = self.oracle.iter().map(|one| one.lines.len() as u64).sum();
+        let listed = kept.min(ORACLE_LISTED as u64);
         let total = self.oracle_totals().disagreements();
         (self.oracle.iter().flat_map(|one| one.lines.iter().map(|line| line.as_str())).take(ORACLE_LISTED), total.saturating_sub(listed))
     }
@@ -2978,7 +2978,7 @@ fn failure_reads<'a>(
     reads
 }
 
-fn failure_reads_verified<'a>(
+fn failure_reads_verified(
     deps: &[Dependency<'_>],
     verified: &[Option<Verified<'_>>],
     snap: Option<&crate::store::StoreSnapshot>,
@@ -3465,7 +3465,7 @@ impl Job<'_, '_> {
 
 /// The request's outline of the checkout file at `path`: by its name, else by the path it was
 /// read at (a module's `x/mod.rs`, named by its slot `x.rs`).
-fn outline_at<'o, 'h>(outlined: &'o [Outlined], name: Name, path: &str) -> Option<&'o Outlined> {
+fn outline_at<'o>(outlined: &'o [Outlined], name: Name, path: &str) -> Option<&'o Outlined> {
     match outlined.binary_search_by(|one| one.name.cmp(&name)) {
         Ok(at) => Some(&outlined[at]),
         Err(_) => outlined.iter().find(|one| one.path.as_slice() == path.as_bytes()),
@@ -5099,7 +5099,7 @@ fn refusal(name: Name, what: &'static str) -> Failure {
 }
 
 /// The outline of the checkout file at `path`: by its name, else by the path it was read at.
-fn outline_of<'o, 'h>(outlined: &'o [Outlined], name: Name, path: &str) -> Option<&'o work::Record> {
+fn outline_of<'o>(outlined: &'o [Outlined], name: Name, path: &str) -> Option<&'o work::Record> {
     let one = match outlined.binary_search_by(|one| one.name.cmp(&name)) {
         Ok(at) => &outlined[at],
         Err(_) => outlined.iter().find(|one| one.path.as_slice() == path.as_bytes())?,
@@ -5110,7 +5110,7 @@ fn outline_of<'o, 'h>(outlined: &'o [Outlined], name: Name, path: &str) -> Optio
 /// The Rust (surface-bearing) outline entry and record of the checkout file at `path`: by its
 /// name if that record holds a `Surface`, else by its physical path (e.g. a `mod.rs` whose
 /// `Name::file` was also listed as a `DATA_FILE` beside the `mod x;` slot outline).
-fn surface_outlined<'o, 'h>(outlined: &'o [Outlined], name: Name, path: &str) -> Option<(&'o Outlined, &'o work::Record)> {
+fn surface_outlined<'o>(outlined: &'o [Outlined], name: Name, path: &str) -> Option<(&'o Outlined, &'o work::Record)> {
     if let Ok(at) = outlined.binary_search_by(|one| one.name.cmp(&name)) {
         if let Some(one) = outlined.get(at) {
             if let Ok(record) = &one.made {
@@ -5130,7 +5130,7 @@ fn surface_outlined<'o, 'h>(outlined: &'o [Outlined], name: Name, path: &str) ->
 }
 
 /// The Rust (surface-bearing) outline of the checkout file at `path`.
-fn surface_outline_of<'o, 'h>(outlined: &'o [Outlined], name: Name, path: &str) -> Option<&'o work::Record> {
+fn surface_outline_of<'o>(outlined: &'o [Outlined], name: Name, path: &str) -> Option<&'o work::Record> {
     surface_outlined(outlined, name, path).map(|(_, record)| record)
 }
 
@@ -5200,7 +5200,7 @@ struct WaveInputs<'w, 'm> {
 
 impl WaveInputs<'_, '_> {
     /// In world-index order, as the engine handed the old resolver its additional inputs.
-    fn dependencies<'d, 'a>(&self, at: usize, task: Name) -> Result<Vec<Dependency<'d>>, EngineCheckError> {
+    fn dependencies<'d>(&self, at: usize, task: Name) -> Result<Vec<Dependency<'d>>, EngineCheckError> {
         let mut deps = Vec::new();
         let invalid = || EngineCheckError::MissingEntry { task, table: Table::WorldCrates, key: task };
         let mut stack = Vec::from_iter(edges_of(self.crates.get(at).ok_or_else(invalid)?, self.all, at));

@@ -959,7 +959,7 @@ impl PageReuseOracle {
     }
 
     /// Sans-IO builder for flat roots (`!curr.is_radix()`).
-    fn from_flat_roots<'a>(
+    fn from_flat_roots(
         prev: &blaze_engine::pages::Root,
         curr: &blaze_engine::pages::Root,
         ug_row_unchanged: bool,
@@ -1001,7 +1001,7 @@ impl crate::run_ids::ReuseOracle for PageReuseOracle {
     }
 }
 
-fn decode_root_from_store<'a, 'm>(
+fn decode_root_from_store<'m>(
     store: &mut dyn crate::store::Store<'m>,
     key: Key,
 ) -> Result<Option<blaze_engine::pages::Root>, CliError> {
@@ -1026,7 +1026,7 @@ fn decode_root_from_store<'a, 'm>(
     Ok(decoded.ok())
 }
 
-fn decode_shard_from_store<'a, 'm>(
+fn decode_shard_from_store<'m>(
     store: &mut dyn crate::store::Store<'m>,
     key: Key,
     shard: u32,
@@ -1139,7 +1139,7 @@ fn unit_graph_row_unchanged<'m>(
     Ok(prev_sig == curr_sig)
 }
 
-fn build_page_reuse_oracle<'a, 'm>(
+fn build_page_reuse_oracle<'m>(
     store: &mut dyn crate::store::Store<'m>,
     prev_root_id: ContentId,
     curr_root_id: ContentId,
@@ -2312,7 +2312,6 @@ fn mount_lazy_run_ids<'a, 'r: 'a>(
 ) -> Result<ReadableRunIds<'a>, crate::run_parent::ParentError> {
     let parsed = RunIds::read_with_snapshot(table_bytes, lazy_snapshot, storage).map_err(|why| {
         let shown = std::boxed::Box::from(std::fmt::format(core::format_args!("{why}")).as_str());
-        drop(why);
         crate::run_parent::ParentError::BodyIds { shown }
     })?;
     if !parsed.matches_build(build.0, build.1) {
@@ -2323,7 +2322,6 @@ fn mount_lazy_run_ids<'a, 'r: 'a>(
     let from = crate::run_ids::ReadsFrom::new(lazy_rows, asked, crate::run_ids::Most::USUAL);
     parsed.reading::<crate::run_ids::Production>(from).map_err(|why| {
         let shown = std::boxed::Box::from(std::fmt::format(core::format_args!("{why}")).as_str());
-        drop(why);
         crate::run_parent::ParentError::BodyIds { shown }
     })
 }

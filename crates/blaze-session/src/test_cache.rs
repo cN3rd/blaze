@@ -744,7 +744,7 @@ impl<'a> VerifiedClosedContents {
 
 /// Typed store error from persisting or reading incremental test cache records (rule 19).
 #[derive(Debug)]
-pub(crate) enum CacheError {
+pub enum CacheError {
     Store(LentError),
     Root(RootError),
     Corrupt(&'static str),
@@ -3258,7 +3258,7 @@ fn build_item_to_fns_csr<'a>(mut edges: Vec<(ItemKey, u32)>) -> ItemToFnsCsr {
 ///
 /// Output layout: `[history_tail (oldest..newest)..., head_sorted...]`, zero duplicates,
 /// deterministic regardless of parallel test completion order (rule 25).
-fn prune_result_keys<'a>(
+fn prune_result_keys(
     prior: &[CasKey],
     newly_filed: &[CasKey],
     head_results: &[CasKey],

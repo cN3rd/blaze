@@ -1058,7 +1058,7 @@ pub(crate) fn analyze_adt_graph<'a>(
             }
             total_params = total_params.checked_add(a.param_count).ok_or(PolyError::TableFull)?;
         }
-        let total_params = (total_params as usize);
+        let total_params = total_params as usize;
         let mut uses = CapVec::new();
         uses.try_reserve_exact(total_params).map_err(|_| PolyError::TableFull)?;
         uses.resize(total_params, AdtParamUse::Unused);
@@ -1074,7 +1074,7 @@ pub(crate) fn analyze_adt_graph<'a>(
         for &(key, a) in sorted_order.iter() {
             keys.push((key, offset, a.param_count, a.has_drop_impl));
             if external_facts.non_null() == Some(key) && a.param_count > 0 {
-                *uses.get_mut((offset as usize)).ok_or(PolyError::TableFull)? = AdtParamUse::OpaquePtr;
+                *uses.get_mut(offset as usize).ok_or(PolyError::TableFull)? = AdtParamUse::OpaquePtr;
             }
             offset += a.param_count;
         }
@@ -1089,8 +1089,8 @@ pub(crate) fn analyze_adt_graph<'a>(
                     continue;
                 }
                 let (_, start, len, mut has_drop) = *keys.as_slice().get(pos).ok_or(PolyError::TableFull)?;
-                let start = (start as usize);
-                let len = (len as usize);
+                let start = start as usize;
+                let len = len as usize;
                 scratch_out.clear();
                 scratch_out.extend_from_slice(uses.as_slice().get(start..start + len).ok_or(PolyError::TableFull)?);
                 let graph_lookup = AdtGraphView { keys: keys.as_slice(), uses: uses.as_slice() };
@@ -1199,7 +1199,7 @@ fn walk_usage(
                 let constant = matches!(node, PNode::ConstParam(_));
                 match &mut target {
                     UsageTarget::Fields { out, .. } => {
-                        let Some(slot) = out.get_mut((index as usize)) else {
+                        let Some(slot) = out.get_mut(index as usize) else {
                             let param_count = u32::try_from(out.len()).map_err(|_| PolyError::TableFull)?;
                             return Err(PolyError::ParamOutOfRange { index, param_count });
                         };
@@ -1211,7 +1211,7 @@ fn walk_usage(
                         if constant && ctx == WalkCtx::Phantom {
                             continue;
                         }
-                        let Some(slot) = out.get_mut((index as usize)) else {
+                        let Some(slot) = out.get_mut(index as usize) else {
                             let param_count = u32::try_from(out.len()).map_err(|_| PolyError::TableFull)?;
                             return Err(PolyError::ParamOutOfRange { index, param_count });
                         };
@@ -1579,8 +1579,8 @@ impl<'a> FnAnalysis {
     /// Generic arguments passed on `edge`, empty for an invalid range.
     #[inline]
     pub(crate) fn edge_arg_slice(&self, edge: &CallEdge) -> &[PTy] {
-        let start = (edge.args_start as usize);
-        let end = start.saturating_add((edge.args_len as usize));
+        let start = edge.args_start as usize;
+        let end = start.saturating_add(edge.args_len as usize);
         self.edge_args.as_slice().get(start..end).unwrap_or_default()
     }
 }
@@ -1706,8 +1706,8 @@ pub(crate) fn propagate_call_graph<'a, 't>(
                     continue;
                 }
                 let (c_start, c_len) = *by_order.as_slice().get(caller_idx).ok_or(PolyError::TableFull)?;
-                let c_start = (c_start as usize);
-                let c_len = (c_len as usize);
+                let c_start = c_start as usize;
+                let c_len = c_len as usize;
                 next_caller.clear();
                 next_caller.extend_from_slice(usage.as_slice().get(c_start..c_start + c_len).ok_or(PolyError::TableFull)?);
                 let caller_tys = tys_of(caller_idx);
@@ -2085,7 +2085,7 @@ fn ground_args<'a, 's>(
             is_canonicalized |= ct.is_canonicalized();
             rep_changed |= rep != orig.ty;
             reps.push(rep);
-            {  canon.push(ct) }
+            canon.push(ct);
         }
         Ok(GroundArgs { canon, reps, is_canonicalized, lir_signature_invariant, rep_changed })
     }
@@ -2560,9 +2560,9 @@ fn witness_text_usage<'a>(
     if param_count_u32 > MAX_GENERIC_PARAMS {
         return Err(PolyError::TooManyParams { count: param_count_u32 });
     }
-    let param_count = (param_count_u32 as usize);
-    let parent_count = (sig.parent_count as usize);
-    let own_count = (sig.own_count as usize);
+    let param_count = param_count_u32 as usize;
+    let parent_count = sig.parent_count as usize;
+    let own_count = sig.own_count as usize;
 
     let mut usage = { CapVec::with_capacity(param_count) };
     let fill_concrete = |u: &mut CapVec<ParamUse>, flag: ParamUse| {
@@ -2936,9 +2936,9 @@ pub(crate) fn analyze_witness_free_plan<'a>(
     if param_count_u32 > MAX_GENERIC_PARAMS {
         return Err(PolyError::TooManyParams { count: param_count_u32 });
     }
-    let param_count = (param_count_u32 as usize);
-    let parent_count = (sig.parent_count as usize);
-    let own_count = (sig.own_count as usize);
+    let param_count = param_count_u32 as usize;
+    let parent_count = sig.parent_count as usize;
+    let own_count = sig.own_count as usize;
 
     let concrete_plan = |flag: ParamUse| -> WitnessFreePlan {
         let mut u = { CapVec::with_capacity(param_count) };
@@ -3359,8 +3359,8 @@ fn match_special_witness_free_plan<'a>(
     header_after_params: &[(&str, parser::SyntaxKind)],
     body: &[(&str, parser::SyntaxKind)],
 ) -> Result<Option<WitnessFreePlan>, PolyError> {
-    let parent_count = (sig.parent_count as usize);
-    let own_count = (sig.own_count as usize);
+    let parent_count = sig.parent_count as usize;
+    let own_count = sig.own_count as usize;
     let param_count = parent_count + own_count;
     let tys = sig.types;
     let inner = strip_unsafe_and_semi(body);
@@ -3792,8 +3792,8 @@ fn analyze_witness_free_pure_layout<'a>(
     body: &[(&str, parser::SyntaxKind)],
 ) -> Result<Option<CapVec<ParamUse>>, PolyError> {
 
-    let parent_count = (sig.parent_count as usize);
-    let own_count = (sig.own_count as usize);
+    let parent_count = sig.parent_count as usize;
+    let own_count = sig.own_count as usize;
     let param_count = parent_count + own_count;
 
     if !witness_body_allowed(body, is_impl_method) {
@@ -3852,7 +3852,7 @@ fn analyze_witness_free_pure_layout<'a>(
             node
         };
         if let PNode::Param(p) = target {
-            let pi = (p as usize);
+            let pi = p as usize;
             if pi >= parent_count {
                 if let Some(slot) = usage.get_mut(pi) {
                     *slot |= ParamUse::BY_VALUE | ParamUse::DROP_GLUE;
@@ -3865,7 +3865,7 @@ fn analyze_witness_free_pure_layout<'a>(
     };
     for &ty in sig.inputs {
         let kind = mark_layout(ty, tys.node(ty).map_err(|_| PolyError::Ty(ty))?, true)?;
-        {  input_param.push(kind) }
+        input_param.push(kind);
     }
     let output = tys.node(sig.output).map_err(|_| PolyError::Ty(sig.output))?;
     if let PNode::Tuple(l) = output {
@@ -4074,8 +4074,8 @@ fn analyze_witness_free_impl_and_adts<'a>(
     facts: &dyn AnalysisFacts,
 ) -> Result<Option<(CapVec<ParamUse>, CapVec<ItemKey>)>, PolyError> {
 
-    let parent_count = (sig.parent_count as usize);
-    let own_count = (sig.own_count as usize);
+    let parent_count = sig.parent_count as usize;
+    let own_count = sig.own_count as usize;
     let param_count = parent_count + own_count;
     if param_count == 0 {
         return Ok(None);
@@ -4098,7 +4098,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
         } else {
             (own_params.get(p - parent_count), gen_span, fn_toks, None)
         };
-        {  param_names.push(param.and_then(|param| param.name)) }
+        param_names.push(param.and_then(|param| param.name));
         let Some(param) = param else {
             usage.push(ParamUse::UNANALYZED_CALLEE);
             continue;
@@ -4138,7 +4138,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
         } else {
             None
         };
-        {  input_adts.push(adt_info) }
+        input_adts.push(adt_info);
         if matches!(param_pats.get(k), Some(WitnessParamPat::Complex)) {
             mark_all_params_in_ty(in_ty, sig.types, ParamUse::UNANALYZED_CALLEE, &mut usage)?;
         } else {
@@ -4228,7 +4228,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
 fn thin_param(tys: PTys<'_>, node: PNode, count: usize) -> Result<Option<(usize, bool)>, PolyError> {
     if let PNode::Ref(_, inner) | PNode::Ptr(_, inner) = node {
         if let PNode::Param(p) = tys.node(inner).map_err(|_| PolyError::Ty(inner))? {
-            let index = (p as usize);
+            let index = p as usize;
             if index < count {
                 return Ok(Some((index, matches!(node, PNode::Ptr(..)))));
             }
@@ -4287,7 +4287,7 @@ impl<'f, 's, 'a> WitnessWalk<'f> {
                 | PNode::Infer
                 | PNode::Error => {}
                 PNode::Param(i) | PNode::ConstParam(i) => {
-                    let Some(slot) = usage.get_mut((i as usize)) else {
+                    let Some(slot) = usage.get_mut(i as usize) else {
                         return Err(PolyError::ParamOutOfRange { index: i, param_count: param_count_u32 });
                     };
                     let layout = if strict {
@@ -4337,7 +4337,7 @@ impl<'f, 's, 'a> WitnessWalk<'f> {
                             WalkCtx::ByValue
                         } else if let Some((uses, has_drop)) = facts.adt_summary(k) {
                             if self.seen.insert(k.0) {
-                                {  self.adt_deps.push(k) }
+                                self.adt_deps.push(k);
                             }
                             if !(check_drop && has_drop) && uses.len() == args.len() {
                                 for (&arg, &pu) in args.iter().zip(uses.iter()) {
@@ -4519,7 +4519,7 @@ fn match_nonnull_transmute_as_ptr(
     let PNode::Param(out_p) = sig.types.node(out_inner).ok()? else {
         return None;
     };
-    let p_idx = (out_p as usize);
+    let p_idx = out_p as usize;
     let t_name = (*param_names.get(p_idx)?)?;
     // Input must be an `OpaquePtr` ADT (like `NonNull<T>`).
     let PNode::Adt(adt_k, args_l) = sig.types.node(*sig.inputs.first()?).ok()? else {
@@ -5055,7 +5055,7 @@ fn mark_all_params_in_ty(
             }
             let node = tys.node(ty).map_err(|_| PolyError::Ty(ty))?;
             if let PNode::Param(i) | PNode::ConstParam(i) = node {
-                let Some(slot) = usage.get_mut((i as usize)) else {
+                let Some(slot) = usage.get_mut(i as usize) else {
                     return Err(PolyError::ParamOutOfRange { index: i, param_count: param_count_u32 });
                 };
                 *slot |= if matches!(node, PNode::ConstParam(_)) { ParamUse::CONST_PARAM } else { flag };
@@ -5635,8 +5635,8 @@ pub(crate) fn analyze_checked_body<'a>(
     if param_count > MAX_GENERIC_PARAMS {
         return Err(PolyError::TooManyParams { count: param_count });
     }
-    let mut local_use = { CapVec::with_capacity((param_count as usize)) };
-    local_use.resize((param_count as usize), ParamUse::NONE);
+    let mut local_use = { CapVec::with_capacity(param_count as usize) };
+    local_use.resize(param_count as usize, ParamUse::NONE);
     let mut call_edges = CapVec::new();
     let mut edge_args = CapVec::new();
 
@@ -5984,7 +5984,7 @@ impl<'e> CheckedWalkCx<'_, '_, '_> {
     }
 
     fn mark_param(&mut self, index: u32, flag: ParamUse) -> Result<(), PolyError> {
-        let Some(slot) = self.local_use.get_mut((index as usize)) else {
+        let Some(slot) = self.local_use.get_mut(index as usize) else {
             return Err(PolyError::ParamOutOfRange { index, param_count: u32::try_from(self.local_use.len()).map_err(|_| PolyError::TableFull)? });
         };
         *slot |= flag;
@@ -6275,7 +6275,7 @@ impl WitnessPlan {
     /// A spec outside this plan's argument storage yields an empty slice.
     #[inline]
     pub(crate) fn bound_args(&self, bound: WitnessBoundSpec) -> &[PTy] {
-        let start = (bound.args_start as usize);
+        let start = bound.args_start as usize;
         self.bound_arg_tys.as_slice().get(start..)
             .and_then(|args| args.get(..(bound.args_len as usize)))
             .unwrap_or_default()
@@ -6360,7 +6360,7 @@ fn witness_enum_is_single_payload(
 ) -> bool {
     payloads.iter().filter(|&&payload| match payload {
         WitnessEnumPayload::Empty => true,
-        WitnessEnumPayload::Parameter(i) => args.get((i as usize)).is_some_and(|&arg| {
+        WitnessEnumPayload::Parameter(i) => args.get(i as usize).is_some_and(|&arg| {
             let node = tys.node(arg);
             matches!(node, Ok(PNode::Tuple(List::EMPTY)))
                 || matches!(node, Ok(PNode::Adt(k, List::EMPTY)) if facts.witness_trivial_zst(k))
@@ -6423,7 +6423,7 @@ fn mark_compound_embedded_params(
         match node {
             PNode::Param(p) => {
                 if embedded {
-                    if let Some(slot) = local_use.get_mut((p as usize)) {
+                    if let Some(slot) = local_use.get_mut(p as usize) {
                         slot.join_assign(ParamUse::COMPOUND_EMBED);
                     }
                 }
@@ -6465,7 +6465,7 @@ fn mark_compound_embedded_params(
                             let mut payloads_ok = true;
                             for &payload in payloads.iter() {
                                 if let WitnessEnumPayload::Parameter(idx) = payload {
-                                    let Some(&arg) = args.get((idx as usize)) else {
+                                    let Some(&arg) = args.get(idx as usize) else {
                                         payloads_ok = false;
                                         break;
                                     };
@@ -6482,7 +6482,7 @@ fn mark_compound_embedded_params(
                                 for (i, &arg) in args.iter().enumerate() {
                                     let index = u32::try_from(i).map_err(|_| PolyError::TyList(l))?;
                                     if payloads.contains(&WitnessEnumPayload::Parameter(index)) {
-                                        let param = if let Ok(PNode::Param(p)) = tys.node(arg) { local_use.get_mut((p as usize)) } else { None };
+                                        let param = if let Ok(PNode::Param(p)) = tys.node(arg) { local_use.get_mut(p as usize) } else { None };
                                         if let Some(slot) = param {
                                             slot.join_assign(ParamUse::WITNESS_REF | ParamUse::BY_VALUE);
                                         } else {
@@ -6604,8 +6604,8 @@ pub(crate) fn analyze_witness_plan<'a>(
         }
     }
 
-    let mut local_use = { CapVec::with_capacity((param_count as usize)) };
-    local_use.resize((param_count as usize), ParamUse::NONE);
+    let mut local_use = { CapVec::with_capacity(param_count as usize) };
+    local_use.resize(param_count as usize, ParamUse::NONE);
     let mut call_edges = CapVec::new();
     let mut edge_args = CapVec::new();
     let mut embed_stack = CapVec::new();
@@ -6865,7 +6865,7 @@ pub(crate) fn analyze_witness_plan<'a>(
     }
 
     // 8. Finalize per-parameter levels and retain witness bounds for `WitnessRef` and `WitnessByVal`.
-    let mut levels = { CapVec::with_capacity((param_count as usize)) };
+    let mut levels = { CapVec::with_capacity(param_count as usize) };
     let mut has_witness_param = false;
     for &u in local_use.iter() {
         let lvl = u.level();
@@ -6886,7 +6886,7 @@ pub(crate) fn analyze_witness_plan<'a>(
     let mut kept = 0;
     for read in 0..bounds.len() {
         let bound = *bounds.as_slice().get(read).ok_or(PolyError::TableFull)?;
-        let p = (bound.param_index as usize);
+        let p = bound.param_index as usize;
         let invalid = PolyError::ParamOutOfRange { index: bound.param_index, param_count };
         if matches!(levels.as_slice().get(p).ok_or(invalid)?, CanonLevel::WitnessRef | CanonLevel::WitnessByVal) {
             *has_bound.get_mut(p).ok_or(invalid)? = true;
@@ -7081,7 +7081,7 @@ fn encode_ground_forest(
     let mut frames = CapVec::new();
     let mut kids = CapVec::new();
     // Each completed subtree leaves one ID. Completed roots stay below the active frames.
-    let mut done = CapVec::<u32>::with_capacity(top.len().min((MAX_GENERIC_PARAMS as usize)));
+    let mut done = CapVec::<u32>::with_capacity(top.len().min(MAX_GENERIC_PARAMS as usize));
 
     for &root in top {
         if let Some(&existing) = memo.get(&root) {
@@ -7090,7 +7090,7 @@ fn encode_ground_forest(
         }
         open_forest_node(root, ground, &mut node_buf, &mut frames, &mut kids, &done)?;
         while let Some(&f) = frames.last() {
-            let have = done.len().checked_sub((f.done_at as usize)).ok_or(PolyError::Ty(f.ty))?;
+            let have = done.len().checked_sub(f.done_at as usize).ok_or(PolyError::Ty(f.ty))?;
             if have < (f.kids_len as usize) {
                 let at = (f.kids_at as usize).checked_add(have).ok_or(PolyError::Ty(f.ty))?;
                 let child = *kids.as_slice().get(at).ok_or(PolyError::Ty(f.ty))?;
@@ -7108,8 +7108,8 @@ fn encode_ground_forest(
             let id = write_forest_node(&mut spans, &mut by_bytes, bytes, out, base)?;
             memo.insert(f.ty, id);
             node_buf.truncate(f.head_at);
-            kids.truncate((f.kids_at as usize));
-            done.truncate((f.done_at as usize));
+            kids.truncate(f.kids_at as usize);
+            done.truncate(f.done_at as usize);
             done.push(id);
             frames.pop();
         }
@@ -7259,8 +7259,8 @@ fn write_forest_node(
     let mut link = *head;
     while link != 0 {
         let &(start, len, next) = spans.as_slice().get((link as usize) - 1).ok_or(PolyError::TableFull)?;
-        let at = base.checked_add((start as usize)).ok_or(PolyError::TableFull)?;
-        let end = at.checked_add((len as usize)).ok_or(PolyError::TableFull)?;
+        let at = base.checked_add(start as usize).ok_or(PolyError::TableFull)?;
+        let end = at.checked_add(len as usize).ok_or(PolyError::TableFull)?;
         if out.as_slice().get(at..end).ok_or(PolyError::TableFull)? == node_bytes {
             return Ok(link - 1);
         }
@@ -7380,7 +7380,7 @@ mod tests {
             }
         }
 
-        fn decide<'a>(
+        fn decide(
             item: ItemKey,
             args: &[ArgInfo],
             usage: &[ParamUse],

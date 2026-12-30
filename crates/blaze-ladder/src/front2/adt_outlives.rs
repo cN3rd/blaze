@@ -105,7 +105,7 @@ pub fn requirements_of(laid: &[LaidNode], col: &[Region], mode: Mode, req: &dyn 
     for (i, n) in laid.iter().enumerate() {
         match n.node {
             N::Ref(..) => {
-                let Some(&r) = col.get((n.start as usize)) else { continue };
+                let Some(&r) = col.get(n.start as usize) else { continue };
                 if let Some(c) = child_of(laid, i, 0) {
                     outlives(laid, col, c, r, mode, out);
                 }
@@ -144,7 +144,7 @@ fn apply(laid: &[LaidNode], col: &[Region], at: usize, adt: u128, mode: Mode, re
     let own = col.get(n.start as usize..(n.start + n.own) as usize).unwrap_or(&[]);
     let inst = |x: Region| -> Result<Region, OutlivesRefusal> {
         match x {
-            Region::Param(i) => own.get((i as usize)).copied().ok_or(OutlivesRefusal::ParamPast { adt, index: i, count: n.own }),
+            Region::Param(i) => own.get(i as usize).copied().ok_or(OutlivesRefusal::ParamPast { adt, index: i, count: n.own }),
             other => Ok(other),
         }
     };

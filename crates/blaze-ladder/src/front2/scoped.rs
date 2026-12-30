@@ -92,7 +92,7 @@ const UNFILED_BLOCK: &str = "the block declares items or holds statement calls, 
 /// of the crate `krate`: the same scan of the same text the library made its block modules
 /// from, so the same keys. A text whose scan does not end whole has none (`None`): its blocks
 /// are not the library's either.
-pub(crate) fn body_blocks<'a>(krate: blaze_ids::id::CrateItemKey, body: ItemKey, text: &str) -> Option<BodyBlocks> {
+pub(crate) fn body_blocks(krate: blaze_ids::id::CrateItemKey, body: ItemKey, text: &str) -> Option<BodyBlocks> {
     let nested = { blaze_zir::nested::scan(text) };
     if nested.end != blaze_zir::nested::NestedEnd::Whole {
         return None;
@@ -171,7 +171,7 @@ impl BlockModules for BodyBlocks {
         // Each step goes to an earlier expansion (a call is read before the expansion it
         // makes), so the walk takes at most one step per expansion.
         for _ in 0..=expansions.len() {
-            let one = read.made.get((e as usize)).and_then(|m| m.as_ref()).ok_or("an expansion of the chain was not read")?;
+            let one = read.made.get(e as usize).and_then(|m| m.as_ref()).ok_or("an expansion of the chain was not read")?;
             let nested = &one.blocks.nested;
             let pos = at.checked_add(blaze_scope::expanded_blocks::WRAP_OPEN).ok_or("an expansion position exceeds u32")?;
             // The innermost block holding the call: the last in text order of those holding it.
@@ -179,14 +179,14 @@ impl BlockModules for BodyBlocks {
             // Block 0 stands for the calling block (expanded_blocks.rs `wrapped`), whose names
             // are the writer's, read after this loop.
             while let Some(i) = b.filter(|i| *i != 0) {
-                if one.blocks.ordinals.get((i as usize)).copied().flatten().is_some() {
-                    match one.modules.as_slice().get((i as usize)).copied().flatten() {
+                if one.blocks.ordinals.get(i as usize).copied().flatten().is_some() {
+                    match one.modules.as_slice().get(i as usize).copied().flatten() {
                         Some(module) => return Ok(Some(module)),
                         None if binds(nested, i) => return Err(UNFILED_BLOCK),
                         None => {}
                     }
                 }
-                b = nested.blocks.get((i as usize)).and_then(|blk| blk.parent);
+                b = nested.blocks.get(i as usize).and_then(|blk| blk.parent);
             }
             match expansions.call_at(e).ok_or("an expansion's call is not in the body's text")? {
                 CallAt::Item { .. } => return Ok(None),
@@ -209,7 +209,7 @@ impl BodyBlocks {
     /// Reads the blocks of expansion `e` and of every expansion whose text holds a call of
     /// the chain to it, writers first, each once.
     fn read_chain(&self, read: &mut ReadExpansions, expansions: blaze_zir::body::Expansions<'_>, e: u32) -> Result<(), &'static str> {
-        let place = |j: u32| -> Option<(u32, u32)> { Some((*expansions.starts.get((j as usize))?, u32::try_from(expansions.text(j)?.len()).ok()?)) };
+        let place = |j: u32| -> Option<(u32, u32)> { Some((*expansions.starts.get(j as usize)?, u32::try_from(expansions.text(j)?.len()).ok()?)) };
         // An entry read from another lowering's expansions: read all again.
         let mut stale = false;
         for (j, p) in read.at.iter().enumerate() {
@@ -238,7 +238,7 @@ impl BodyBlocks {
         let mut chain = Vec::new();
         let mut j = e;
         for _ in 0..=expansions.len() {
-            if read.made.get((j as usize)).is_some_and(|m| m.is_some()) {
+            if read.made.get(j as usize).is_some_and(|m| m.is_some()) {
                 break;
             }
             { 
@@ -251,8 +251,8 @@ impl BodyBlocks {
         }
         for &j in chain.iter().rev() {
             let one = super::scope_table::expanded(self.krate, &self.nested, Some(self.hand.as_ref()), &expansions, j, read.made.as_slice()).map_err(|r| r.form())?;
-            let made = read.made.as_mut_slice().get_mut((j as usize)).ok_or("missing expansion block slot")?;
-            let at = read.at.as_mut_slice().get_mut((j as usize)).ok_or("missing expansion position slot")?;
+            let made = read.made.as_mut_slice().get_mut(j as usize).ok_or("missing expansion block slot")?;
+            let at = read.at.as_mut_slice().get_mut(j as usize).ok_or("missing expansion position slot")?;
             *made = Some(one);
             *at = place(j);
         }

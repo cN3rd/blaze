@@ -418,7 +418,7 @@ where
             uses.push(UseAt { depth, bound: None, start, written, item: row.key, range: row.range });
             has_glob_or_direct = true;
         }
-        at = b.parents.get((here as usize)).copied().flatten();
+        at = b.parents.get(here as usize).copied().flatten();
         depth += 1;
     }
     if !has_glob_or_direct {

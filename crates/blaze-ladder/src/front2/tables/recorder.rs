@@ -838,18 +838,17 @@ pub struct Recorder<'a> {
 
 impl<'a> Recorder<'a> {
     pub fn new(opts: RecorderOpts) -> Recorder<'a> {
-        Self::new_with_cache(opts, BindingCache::Owned(RefCell::new(BindingKeys::new())))
+        Self::new_with_cache(BindingCache::Owned(RefCell::new(BindingKeys::new())))
     }
 
     /// Creates a recorder sharing `shared`'s stretch-scoped `(ns, name) -> CellKey` BLAKE3 memo
     /// while keeping all read deduplication strictly per-recorder (rule 21).
     pub fn with_shared_bindings(opts: RecorderOpts, shared: &'a SharedBindingKeys) -> Recorder<'a> {
-        Self::new_with_cache(opts, BindingCache::Shared(shared))
+        Self::new_with_cache(BindingCache::Shared(shared))
     }
 
     /// Start a new entry with empty membership while retaining worker allocations.
     pub fn with_scratch(
-        opts: RecorderOpts,
         shared: &'a SharedBindingKeys,
         scratch: &'a mut BodyReadScratch,
     ) -> Recorder<'a> {
@@ -857,7 +856,7 @@ impl<'a> Recorder<'a> {
         Self::from_scratch(BindingCache::Shared(shared), Scratch::Worker(scratch))
     }
 
-    fn new_with_cache(opts: RecorderOpts, binding_keys: BindingCache<'a>) -> Recorder<'a> {
+    fn new_with_cache(binding_keys: BindingCache<'a>) -> Recorder<'a> {
         let scratch = {
             Box::new(BodyReadScratch::new())
         };

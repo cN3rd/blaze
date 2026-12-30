@@ -3438,7 +3438,6 @@ fn assert_partitioned_findings(text: &str, scope: Scope, template: Template, exp
 #[test]
 
 
-#[test]
 fn symbol_context_survives_item_holes_and_stops_at_branch_boundaries() {
     let template = Template::UncheckedSymbolUnderscoreStrip;
     for text in [
@@ -4323,7 +4322,6 @@ fn raw_sandbox_exec() {
 #[test]
 
 
-#[test]
 fn clone_handle_autofixes_only_capability_handles() {
     let only = RuleSet::only(&[Rule::Clones]);
     let src = "use blaze_own::cap::{Arc, Rc};\nfn f(a: &Arc<u8>, r: &Rc<u8>) using alloc: Alloc<'_> {\n    let a2 = a.clone();\n    let r2 = r.clone();\n    let r3 = Rc::new(1);\n    let r4 = r3.clone();\n}\n";
@@ -4542,10 +4540,8 @@ fn test_ambient_leak_catches_test_global_alloc_and_extern_std() {
 #[test]
 
 
-#[test]
 
 
-#[test]
 fn unused_import_minimizes_and_autofixes() {
     let rule = Rule::UnusedImport;
     let only = RuleSet::only(&[rule]);
@@ -4799,13 +4795,10 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
 #[test]
 
 
-#[test]
 
 
-#[test]
 
 
-#[test]
 fn seq_dfa_fits_l1_budget_and_swar_gap_skips_cleanly() {
     // Exercise SWAR 8-byte whitespace/comment gap skipping on inter-hole spans.
     let mut out = Findings::new();

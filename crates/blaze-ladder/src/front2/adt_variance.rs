@@ -275,7 +275,7 @@ pub(crate) fn constrain_field(
                 return Err(invalid);
             }
             if *current != Solving::Bi {
-                *ctx.as_mut_slice().get_mut((n.parent as usize)).ok_or(invalid)? = Solving::Co;
+                *ctx.as_mut_slice().get_mut(n.parent as usize).ok_or(invalid)? = Solving::Co;
             }
         }
     }
@@ -287,7 +287,7 @@ pub(crate) fn constrain_field(
         let v = if n.parent == NO_PARENT {
             Solving::Co
         } else {
-            let parent = (n.parent as usize);
+            let parent = n.parent as usize;
             child_variance(*laid.get(parent).ok_or(invalid)?, *ctx.as_slice().get(parent).ok_or(invalid)?, n.nth, of)?
         };
         *ctx.as_mut_slice().get_mut(i).ok_or(invalid)? = v;
@@ -296,7 +296,7 @@ pub(crate) fn constrain_field(
         }
         // Its own slots.
         for s in 0..n.own {
-            let Some(&r) = col.get((n.start as usize)..).and_then(|tail| tail.get((s as usize))) else {
+            let Some(&r) = col.get((n.start as usize)..).and_then(|tail| tail.get(s as usize)) else {
                 return Err(VarianceRefusal::ParamPast { index: n.start.saturating_add(s), count: u32::try_from(col.len()).unwrap_or(u32::MAX) });
             };
             let Region::Param(x) = r else { continue };
@@ -309,7 +309,7 @@ pub(crate) fn constrain_field(
                 | N::Uint(..) | N::Float(..) | N::Str | N::Never | N::Param(..) | N::Error | N::ConstValue { .. }
                 | N::ConstParam(..) | N::ExAuto(..) | N::Foreign(..) => v.then(Solving::In),
             };
-            let Some(slot) = out.get_mut((x as usize)).filter(|_| x < lifetimes) else {
+            let Some(slot) = out.get_mut(x as usize).filter(|_| x < lifetimes) else {
                 return Err(VarianceRefusal::ParamPast { index: x, count: lifetimes });
             };
             *slot = slot.meet(at);
@@ -318,7 +318,7 @@ pub(crate) fn constrain_field(
             if p >= generics {
                 return Err(VarianceRefusal::ParamPast { index: p, count: generics });
             }
-            (lifetimes as usize).checked_add((p as usize)).ok_or(VarianceRefusal::ParamPast { index: p, count: generics })
+            (lifetimes as usize).checked_add(p as usize).ok_or(VarianceRefusal::ParamPast { index: p, count: generics })
         };
         match n.node {
             N::Param(p) => {

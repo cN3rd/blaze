@@ -44,7 +44,7 @@ impl<'a> BodyFacts<'a> {
 
 /// Why the Bodies put could not make a task's facts: each names the body in the caller's error.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum MakeError {
+pub enum MakeError {
     /// The task was entered and the Bodies stage holds no result for it.
     NotRan,
     /// The merged answer holds no row for it.

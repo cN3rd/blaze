@@ -169,7 +169,7 @@ pub(super) fn direct_name_in<'a, 'n, S: super::source::NamesSource<'n>>(
     blocks: BlockNames<'_, '_>,
 ) -> Result<Option<super::glob_uses::UseAt<'a>>, super::locals::LocalGap> {
     use super::glob_uses::{Start, UseAt};
-    let Some(place) = body.scopes.get((scope as usize)) else { return Ok(None) };
+    let Some(place) = body.scopes.get(scope as usize) else { return Ok(None) };
     let Some(module) = place.own() else { return Ok(None) };
     let ns = match ns {
         crate::resolve::Ns::Type => blaze_surface::Namespace::Types,
@@ -471,7 +471,7 @@ pub(crate) struct ScopeTable {
 impl ScopeTable {
     /// Where the names of scope `s` are read; `None` for a scope the body does not have.
     pub(crate) fn at(&self, s: u32) -> Option<ScopeAt> {
-        self.scopes.as_slice().get((s as usize)).copied()
+        self.scopes.as_slice().get(s as usize).copied()
     }
 }
 
@@ -545,7 +545,7 @@ pub(crate) enum OwnedHandBlocks {
     },
 }
 
-impl<'a> OwnedHandBlocks {
+impl OwnedHandBlocks {
     /// Import the names library's block keys once, before any scope lookups.
     pub(super) fn library(krate: CrateItemKey, body: LibKey, nested: &Nested) -> Self {
         // Only nested items and statement calls can introduce a block module.
@@ -584,7 +584,7 @@ impl<'a> OwnedHandBlocks {
 /// are `hand`) or in its writer's expansion, which `made` holds at the writer's index (a
 /// writer's index is below its calls', so it is made first); then each written block's
 /// module under that key. The module doc's "The identities" states the keys.
-pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
+pub(super) fn expanded<E: ExpansionTexts + ?Sized>(
     krate: CrateItemKey,
     nested: &Nested,
     hand: Option<HandBlocks<'_>>,
@@ -600,19 +600,19 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
                 return Some(direct);
             }
             if let Some((block, n)) = statement_call(nested, start) {
-                let owner = h.modules.get((block as usize)).copied().flatten()?;
+                let owner = h.modules.get(block as usize).copied().flatten()?;
                 return Some(key_of(krate, owner, "MacroCall", "", n));
             }
             let head_mod = h.head_module?;
             let n = head_call(nested, start)?;
             Some(key_of(krate, head_mod, "MacroCall", "", n))
         }),
-        CallAt::Expansion { expansion: writer, start } => match made.get((writer as usize)).and_then(|w| w.as_ref()) {
+        CallAt::Expansion { expansion: writer, start } => match made.get(writer as usize).and_then(|w| w.as_ref()) {
             Some(w) => w.call.and_then(|k| {
                 let (block, n) = statement_call(&w.blocks.nested, start + WRAP_OPEN)?;
                 // A call at the writer's top level is a call of the writer's fragment,
                 // keyed under the writer's call; one in a block, under that block's module.
-                let owner = (if block == 0 { Some(k) } else { w.modules.as_slice().get((block as usize)).copied().flatten() })?;
+                let owner = (if block == 0 { Some(k) } else { w.modules.as_slice().get(block as usize).copied().flatten() })?;
                 Some(key_of(krate, owner, "MacroCall", "", n))
             }),
             None => None,

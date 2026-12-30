@@ -181,7 +181,7 @@ pub(crate) fn staged_functions<'a>(
 }
 
 /// Recover a cold edge only from the entry matching the certified row.
-pub(crate) fn admitted_functions<'a>(
+pub(crate) fn admitted_functions(
     row: Row, (front, store): (&impl Front, &dyn CodeStore)
 ) -> Result<Option<ByHashSet<[u8; 32], foldhash::fast::FixedState>>, ParentError> {
     let mut declared = None;
@@ -394,7 +394,7 @@ pub(crate) enum Chosen<'r> {
     Inline(RunBytes),
 }
 
-impl<'r, 'a> Chosen<'r> {
+impl<'r> Chosen<'r> {
     /// `delivery`'s folder: `files` (the records folder, opened by the caller either way, as
     /// the launcher's `BLAZE_LAUNCH_STORE` holds the program's native library), or the inline
     /// folder in `alloc`.

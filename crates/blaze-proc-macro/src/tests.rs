@@ -39,7 +39,7 @@ fn keep(store: &DirStore, base: blaze_ids::ContentId, package: &Package, produce
 fn find(store: &DirStore, base: &blaze_ids::ContentId, package: &Package, edition: Edition) -> Result<Option<Produced>, RecordError> {
     let results = table::open(store, table::crate_name(package))?;
     let verdicts = table::Verdicts::of(&results);
-    results.find(store, base, package, &verdicts, Some(CALL_FILE_SHOWN), edition)
+    results.find(base, package, &verdicts, Some(CALL_FILE_SHOWN), edition)
 }
 
 fn records_at(store: &Path) -> DirStore {
@@ -628,7 +628,7 @@ fn a_kept_answer_that_read_the_calls_file_is_found_only_in_that_file() {
 
     let results = table::open(&store, table::crate_name(&pkg)).required("the table opens");
     let verdicts = table::Verdicts::of(&results);
-    let found = |file: Option<&str>| results.find(&store, &base, &pkg, &verdicts, file, EDITION).required("read").is_some();
+    let found = |file: Option<&str>| results.find(&base, &pkg, &verdicts, file, EDITION).required("read").is_some();
     assert!(found(Some("crates/a/src/lib.rs")), "the real case: a call in the file the answer read");
     assert!(!found(Some("crates/b/src/lib.rs")), "the twin: the call moved to another file runs again");
     assert!(found(Some("crates/a/src/lib.rs")), "a's verdict again: b's was not kept as the package's");
@@ -648,7 +648,7 @@ fn a_kept_answer_that_read_the_calls_file_is_found_only_in_that_file() {
     let results = table::open(&plain_store, table::crate_name(&pkg)).required("the table opens");
     let verdicts = table::Verdicts::of(&results);
     for file in [Some("crates/a/src/lib.rs"), Some("crates/b/src/lib.rs")] {
-        assert!(results.find(&plain_store, &base, &pkg, &verdicts, file, EDITION).required("read").is_some(), "{file:?}");
+        assert!(results.find(&base, &pkg, &verdicts, file, EDITION).required("read").is_some(), "{file:?}");
     }
 }
 

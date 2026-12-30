@@ -2297,7 +2297,7 @@ pub(super) struct OwnedHead {
     count: usize,
 }
 
-impl<'a> OwnedHead {
+impl OwnedHead {
     fn read(want: Want, bytes: RecordBytes) -> Result<Self, FreezeError> {
         let frozen = FrozenHead::read(&bytes).map_err(|error| FreezeError::failed(FreezeFailure::Read { want, error }))?;
         if frozen.want != want {

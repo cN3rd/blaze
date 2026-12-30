@@ -274,7 +274,7 @@ impl SharedNativeCodeCache {
             Err(err) => return Err(cache_error(path, err)),
         };
         let mut bytes = std::vec::Vec::new();
-        let limit = (MAX_NATIVE_CODE_CACHE_FILE_BYTES as u64);
+        let limit = MAX_NATIVE_CODE_CACHE_FILE_BYTES as u64;
         file.take(limit + 1)
             .read_to_end(&mut bytes).map_err(|err| cache_error(path, err))?;
         let (entries, pointers) = decode_native_code_cache(path, &bytes)
@@ -8381,7 +8381,7 @@ use crate::own_process::TestValue;
         }
     }
 
-    fn host_graph<'a>(units: impl IntoIterator<Item = Unit>) -> UnitGraph {
+    fn host_graph(units: impl IntoIterator<Item = Unit>) -> UnitGraph {
         UnitGraph {
             units: units.into_iter().collect(),
             resolver: blaze_unit_graph::Resolver::V2,

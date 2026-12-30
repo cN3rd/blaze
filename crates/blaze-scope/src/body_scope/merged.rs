@@ -40,7 +40,7 @@ const KEY_DOMAIN: &str = "blaze-scope merged impl table 1";
 
 /// The impl rows of one body: each impl its blocks write, filed through the body's own blocks
 /// on top of the crate's finished names ([`BodyWorld`]), sorted by impl key.
-pub fn body_rows<'o>(c: &CrateNames<'_>, body: &BodyScope<'_>) -> Result<Vec<ImplRow>, ItemsRecordError> {
+pub fn body_rows(c: &CrateNames<'_>, body: &BodyScope<'_>) -> Result<Vec<ImplRow>, ItemsRecordError> {
     let world = BodyWorld { krate: c, body };
     let mut rows: Vec<ImplRow> = Vec::with_capacity(body.solved.tables.impls.len());
     for i in body.solved.tables.impls.iter() {
@@ -52,7 +52,7 @@ pub fn body_rows<'o>(c: &CrateNames<'_>, body: &BodyScope<'_>) -> Result<Vec<Imp
 
 /// Record-backed analogue of [`body_rows`]: files each impl the body's blocks write through
 /// [`super::RecordBodyWorld`] backed by persisted records (D189 Step 2).
-pub fn body_rows_from_records<'a, 'o>(
+pub fn body_rows_from_records<'a>(
     host: &crate::resolve::RecordHost<'a>,
     body: &BodyScope<'a>,
 ) -> Result<Vec<ImplRow>, ItemsRecordError> {

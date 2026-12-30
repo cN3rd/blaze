@@ -3315,7 +3315,7 @@ mod closure_param_regions_tests {
         region_rows(&body.typeck)
     }
 
-    fn lower_member_regions<'a>(source: &str, method_name: &str) -> CapVec<RegionRow> {
+    fn lower_member_regions(source: &str, method_name: &str) -> CapVec<RegionRow> {
 
         crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();

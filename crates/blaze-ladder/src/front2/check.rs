@@ -313,7 +313,7 @@ pub(super) fn visit_labels(
                 let label = zir.call_arg_label(node)?;
                 let at = zir.site(zir.name_range(label.name)?)?;
                 let invalid = Why::Unsupported("invalid named argument index", at);
-                let slot = (label.arg_index as usize);
+                let slot = label.arg_index as usize;
                 let Some(&expr) = typed.expr_lists.get(args.range()).and_then(|ids| ids.get(slot)) else {
                     return Err(invalid);
                 };

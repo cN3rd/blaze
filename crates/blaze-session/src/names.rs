@@ -648,7 +648,7 @@ impl core::fmt::Display for ListDiffers {
 
 /// Why a build-script module lookup's source could not be made ([`Names::script_module_source`]).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum ScriptClosure {
+pub enum ScriptClosure {
     /// The request's setup kept no lock-closure digests (engine_check.rs, after `discover`).
     NotKept,
     /// The digests were kept twice in one request.
@@ -784,7 +784,7 @@ impl NeededBy {
 /// Why the world a request's crate list stands for was not made by need (rule 19): what needed
 /// it, and why not.
 #[derive(Debug)]
-pub(crate) struct WorldRefused {
+pub struct WorldRefused {
     pub(crate) needed_by: NeededBy,
     pub(crate) why: WorldWhy,
 }
@@ -2175,7 +2175,7 @@ impl<'f> Names<'f> {
     /// it, its build-script unit, the side of the crates that read it), sorted by subject, each
     /// once: the list's runs table ([`NamesWorld::script_runs`] wrote it). The runs a `Script`
     /// part can name (scripts.rs `Scripts::open`), no unit of the graph walked beyond them.
-    pub(crate) fn script_runs<'s>(&self) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
+    pub(crate) fn script_runs(&self) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         {
             let mut runs = std::vec::Vec::new();
             runs.extend(self.list.runs().map(|run| (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)));

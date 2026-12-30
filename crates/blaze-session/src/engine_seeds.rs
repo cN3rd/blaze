@@ -633,7 +633,7 @@ impl Lack {
 /// Why a head record did not read (the request fails at the merge, rule 3, as
 /// `EngineCheckError::HeadRecord`). Plain data: it is a value of the request's shared maps.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum HeadReadFault {
+pub enum HeadReadFault {
     Missing { key: Key, snapshot_gen: u64, source: HeadSource },
     MissingShard { name: Name, record: Key, key: Key },
     /// The record is there and does not read as its form: the reader's own finding, said.

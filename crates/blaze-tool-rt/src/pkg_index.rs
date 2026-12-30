@@ -48,7 +48,6 @@ pub fn open_home_pkg_index(bytes: &[u8]) -> Option<PkgIndexView<'_>> {
     match PkgIndexView::open(bytes) {
         Ok(view) => Some(view),
         Err(err) => {
-            drop(err);
             None
         }
     }

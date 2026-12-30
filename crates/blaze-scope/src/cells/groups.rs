@@ -821,7 +821,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// reader of `m`'s sequence with the children's flattened in (write.rs, `textual_recorded`),
     /// so the cell moves when what it answers moves (rule 21). The recursion follows the module
     /// tree down, so it ends.
-    fn textual_digest<'o>(
+    fn textual_digest(
         &self,
         m: ModId,
         frags_of: &[Vec<FragId>],
@@ -947,7 +947,7 @@ fn seen_bytes(b: &mut Vec<u8>, seen: GroupSeen) {
 }
 
 /// The record of one group: its members (sorted), its reads (sorted) and each member's scope.
-fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[GroupRead], done: &HashMap<ItemKey, Resolved<N>, foldhash::fast::FixedState>) -> Result<Vec<u8>, GroupsError> {
+fn record<N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[GroupRead], done: &HashMap<ItemKey, Resolved<N>, foldhash::fast::FixedState>) -> Result<Vec<u8>, GroupsError> {
     let mut b: Vec<u8> = Vec::new();
     b.extend_from_slice(&MAGIC);
     b.extend_from_slice(&FORM.to_le_bytes());

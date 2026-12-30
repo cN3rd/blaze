@@ -475,7 +475,7 @@ struct Outside {
     waiting: HashMap<ItemKey, Vec<ItemKey>, foldhash::fast::FixedState>,
 }
 
-impl<'b> Outside {
+impl Outside {
     fn sees(&mut self, module: ItemKey, root: ItemKey, vis: Visibility) -> bool {
         let site = match vis {
             Visibility::Public => return true,
@@ -570,7 +570,7 @@ pub(crate) fn dep_may_shadow(built: &Built<'_, '_>, key: ItemKey, ns: Namespace,
 /// A glob source must be readable for lookup, but its own public bindings can
 /// be shadowed or ambiguous at every public path into it. Walk named modules
 /// separately, resolving each candidate at the actual point of re-export.
-fn public_targets<'a, 'b>(
+fn public_targets<'a>(
     names: &CrateNames<'a>,
     built: &Built<'_, 'a>,
     scratch: &mut blaze_surface::ThroughScratch,

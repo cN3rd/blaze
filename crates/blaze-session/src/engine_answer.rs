@@ -715,7 +715,7 @@ impl fmt::Display for MissingReachRoot {
 
 /// Why the stored answer is not read: the request answers in full and writes it anew.
 #[derive(Clone, Debug)]
-pub(crate) enum Unreadable {
+pub enum Unreadable {
     /// The root names other than one key (its pointer's).
     Names { bytes: usize },
     /// A record the root names is not in the store.
@@ -4622,7 +4622,7 @@ fn keys_equal_bytes(keys: &[blaze_cas::Key], bytes: &[u8]) -> bool {
 
 /// Merges sorted 32-byte keys from `carried` with sorted deduplicated `added` into one sorted
 /// deduplicated vector.
-fn merge_sorted_keys<'h>(carried: &[u8], added: &[blaze_cas::Key]) -> std::vec::Vec<blaze_cas::Key> {
+fn merge_sorted_keys(carried: &[u8], added: &[blaze_cas::Key]) -> std::vec::Vec<blaze_cas::Key> {
     let count = carried.len() / 32;
     let mut out = std::vec::Vec::with_capacity(count + added.len());
     let mut i = 0usize;

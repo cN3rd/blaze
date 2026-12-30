@@ -1181,7 +1181,6 @@ pub fn schedule_dag(
     };
 
     {
-        let allocator = alloc;
         (|| {
             // O(N) whole-function state packed into one single-slab SoA: use summary, global loop
             // parameter replacement heads, per-block liveness stamps, per-segment pressure tables,

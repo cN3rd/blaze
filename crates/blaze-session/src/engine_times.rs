@@ -204,7 +204,7 @@ pub(crate) struct Times {
     folded: u32,
 }
 
-impl<'a> Times {
+impl Times {
     pub(crate) fn new() -> Self {
         Self { workers: WorkerBounds { first: AtomicU64::new(u64::MAX), last: AtomicU64::new(0) },
             rows: SVec::new(), intervals: SVec::new(), queued: SVec::new(), scripts: SVec::new(),
@@ -468,7 +468,7 @@ impl<'a> Times {
             realized: Chain::default(),
             classes: [0; CLASSES],
             buckets: [[0; LANES]; BUCKETS],
-            bucket: ceil_ns(window.duration(), (BUCKETS as u64)).max(1),
+            bucket: ceil_ns(window.duration(), BUCKETS as u64).max(1),
         };
         path.critical = chain(&nodes, &via, &ready, end_at, window);
         path.critical.length = cp.get(end_at).copied().unwrap_or(0);

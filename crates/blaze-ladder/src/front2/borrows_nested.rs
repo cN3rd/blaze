@@ -188,13 +188,13 @@ fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)]) {
     // group so identical macro ranges never count each other as containers.
     rows.sort_unstable_by_key(|row| (row.0, row.1));
     let mut counts = Vec::new();
-    counts.resize((ranks as usize), 0u32);
+    counts.resize(ranks as usize, 0u32);
     let mut remaining = &mut *rows;
     while let Some(&(start, end_rank, _, _)) = remaining.first() {
         let len = remaining.iter().take_while(|row| (row.0, row.1) == (start, end_rank)).count();
         let (group, rest) = remaining.split_at_mut(len);
         remaining = rest;
-        let rank = (end_rank as usize);
+        let rank = end_rank as usize;
         let mut depth = 0;
         let mut i = rank;
         while i != 0 {
@@ -931,7 +931,7 @@ pub(crate) fn prepare_closure_env<'a>(
 /// borrowed from a `ByValue` capture owned by the closure (dangling even for `FnOnce`), or a
 /// `&mut` capture reborrowed through `&'env mut self` in a closure used as `Fn`/`FnMut`
 /// (rustc: "captured variable cannot escape `FnMut` closure body").
-pub(crate) fn env_escapes_closure<'a>(
+pub(crate) fn env_escapes_closure(
     externals: &[(Origin, External)],
     known: &[(Origin, Origin)],
     forbid_env_escape: &[Origin],

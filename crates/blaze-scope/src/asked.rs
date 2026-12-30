@@ -619,7 +619,7 @@ pub struct DepModuleRead {
 
 /// Summarizes a solve's recorded [`Question`]s into per-`(crate_prefix, module)` [`DepModuleRead`]
 /// entries, sorted deterministically by `(crate_prefix, module)`.
-pub(crate) fn summarize_dep_reads<'b>(questions: &[Question<'_>]) -> Vec<DepModuleRead> {
+pub(crate) fn summarize_dep_reads(questions: &[Question<'_>]) -> Vec<DepModuleRead> {
     let mut raw = Vec::with_capacity(questions.len());
     for q in questions.iter() {
         let crate_prefix = q.module.crate_prefix();

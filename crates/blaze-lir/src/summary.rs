@@ -161,7 +161,6 @@ fn is_int_const(view: &View<'_>, v: u32) -> bool {
 }
 
 fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
-    let alloc = &::alloc::alloc::Global;
 
     let len = view.len();
     let blocks = view.blocks();
@@ -555,7 +554,6 @@ fn is_acyclic_kahn(
     view: View<'_>,
     block_count: u32,
 ) -> Result<bool, SimplifyError> {
-    let alloc = &::alloc::alloc::Global;
 
     let blocks = view.blocks();
     let buffer = ({

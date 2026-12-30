@@ -1835,7 +1835,7 @@ struct Symbols {
 /// "invalid linkage specified"). Read once by [`linkage_of`], for fns ([`symbols_of`]) and
 /// statics (statics.rs `static_attrs_of`) alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Linkage {
+pub enum Linkage {
     AvailableExternally,
     Common,
     ExternWeak,

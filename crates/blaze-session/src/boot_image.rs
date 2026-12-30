@@ -426,7 +426,7 @@ pub(crate) struct BootImageBuild {
 
 /// Why a `WarmBootImage` could not be built, decoded, verified, or persisted.
 #[derive(Debug)]
-pub(crate) enum BootImageError {
+pub enum BootImageError {
     Oversized { len: usize },
     Short { len: usize, want: usize },
     Manifest(blaze_ids::extent::ManifestError),
@@ -2533,7 +2533,7 @@ mod tests {
     use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, seal};
     use crate::run_parent::{Gate, Publication, Start};
 
-    fn make_test_code_record<'a>(
+    fn make_test_code_record(
         callee_sym: [u8; 32],
         static_sym: [u8; 32],
         outside_name: &str,

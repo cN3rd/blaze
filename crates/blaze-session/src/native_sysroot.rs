@@ -150,7 +150,7 @@ fn bounded_deadline(clock: &WaitClock, limit: Duration) -> Deadline {
 // Expansions V2 (`BZNEXP02`) <-> Stage::Names (`Directory` + `Extras`) codecs
 // ============================================================================
 
-pub(crate) fn encode_expansions_v2<'a>(
+pub(crate) fn encode_expansions_v2(
     expansions: &std::collections::BTreeMap<LibKey, &str>,
     origins: &std::collections::BTreeMap<LibKey, &[u8]>,
 ) -> Option<std::vec::Vec<u8>> {
@@ -258,7 +258,7 @@ struct V2CallRow<'a> {
     dedup_key: ContentId,
 }
 
-fn parse_expansions_v2_rows<'a, 'b>(
+fn parse_expansions_v2_rows<'a>(
     bytes: &'a [u8],
 ) -> Option<std::vec::Vec<V2CallRow<'a>>> {
     {

@@ -299,7 +299,7 @@ fn items_cell(of: Name, prefix: [u8; 8]) -> CellId {
 /// `plan`, `wants`), and the ready setup reads back every file of a member it visits; so a gap is
 /// the reader's bug, named, never a file quietly left out of a crate (rule 3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Unoutlined {
+pub struct Unoutlined {
     /// The file no outline holds (the root itself, or a file part of a reached outline).
     pub(crate) file: Name,
     /// The crate root whose walk reached it.

@@ -285,7 +285,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// D116's equality check of this crate after the run (see the module docs). The check's
     /// work is in `alloc`; a disagreement is made in `report`, which may outlive the core (a
     /// solve's `Cells` borrow its locals, as `decide::check`'s report does).
-    pub(crate) fn links_agree<'o>(&self, ) -> Result<Agreed, Disagreement<N>> {
+    pub(crate) fn links_agree(&self, ) -> Result<Agreed, Disagreement<N>> {
         let mut totals = Agreed::default();
         let ix = self.write_index().map_err(|module| Disagreement::Unwritten(TablesError {
             module, error: blaze_surface::BuildError::TooLarge { table: "textual cut" },

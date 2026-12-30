@@ -42,11 +42,11 @@ use super::keys::Keys;
 use super::reach::Reached;
 use super::source::NamesSource;
 
-fn own_str<'a>(s: &str) -> String {
+fn own_str(s: &str) -> String {
     String::from(s)
 }
 
-fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey) -> String {
+fn shown_lib<'n, S: NamesSource<'n>>(names: S, key: LibKey) -> String {
     std::fmt::format(format_args!("{}", super::item_shown::ItemShown::of_lib(names, key)))
 }
 

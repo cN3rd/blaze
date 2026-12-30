@@ -151,7 +151,7 @@ pub fn block_modules<'a>(krate: CrateItemKey, body: ItemKey, nested: &Nested) ->
 /// hand-written and expansion-written blocks. `copied` is told each slice of `text` the module
 /// text copies (offsets in `text`): a body a macro wrote moves its marks' column with them
 /// (crate_roots `remapped`); a file's body passes `&mut |_| {}`.
-pub fn module_text<'a>(text: &str, nested: &Nested, copied: &mut dyn FnMut(crate::crate_roots::Copied)) -> String {
+pub fn module_text(text: &str, nested: &Nested, copied: &mut dyn FnMut(crate::crate_roots::Copied)) -> String {
     let mut synthetic_blocks = Vec::new();
     module_text_with_blocks(text, nested, copied, &mut synthetic_blocks)
 }

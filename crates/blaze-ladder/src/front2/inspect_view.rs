@@ -1287,7 +1287,7 @@ fn display_kind(kind: ItemKind, is_member: bool) -> &'static str {
     }
 }
 
-fn extract_clean_signature<'mem>(
+fn extract_clean_signature(
     source: &str,
     item: &Item,
     attrs: &[Attr],

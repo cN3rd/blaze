@@ -223,7 +223,7 @@ fn register_owner<'n, N: NamesSource<'n>>(names: N, keys: &Keys, key: ItemKey, o
 #[cfg(test)]
 /// Read all entries before publishing their opaque references to the consumer.
 /// References point at a definition. Only the defining cell supplies predicates.
-pub(crate) fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
+pub(crate) fn import_with_opaque_origins<'n, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>,
 ) -> Result<Vec<(HeadAt, Head<'n>)>, FreezeError> {
@@ -239,7 +239,7 @@ pub(crate) fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
 
 /// As [`import_with_opaque_origins`], keeping each decoded [`Head`] boxed in `alloc` so importing
 /// a frozen head uses minimal stack space.
-pub(crate) fn import_with_opaque_origins_boxed<'n, 'a, N: NamesSource<'n>>(
+pub(crate) fn import_with_opaque_origins_boxed<'n, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>,
 ) -> Result<Vec<(HeadAt, std::boxed::Box<Head<'n>>)>, FreezeError> {
@@ -256,7 +256,7 @@ pub(crate) fn import_with_opaque_origins_boxed<'n, 'a, N: NamesSource<'n>>(
 /// As [`import_with_opaque_origins_boxed`], delegating fn-text verification to `verify_text` so a
 /// stretch can verify each immutable `(key, prefix, want, text)` once (rule 74).
 #[expect(clippy::too_many_arguments, reason = "verified variant of import_with_opaque_origins_boxed")]
-pub(crate) fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
+pub(crate) fn import_with_opaque_origins_boxed_verified<'n, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>,
     verify_text: &mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool,

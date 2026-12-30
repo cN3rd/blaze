@@ -161,7 +161,7 @@ fn view_words(view: &RowView<'_>, held: &[bool], into: &mut String) {
 
 /// Why a lines record was refused, at which byte (rule 19).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct LinesError {
+pub struct LinesError {
     pub(crate) at: usize,
     pub(crate) what: &'static str,
     pub(crate) codec: Option<crate::store::record_codec::RecordCodecError>,
@@ -1716,7 +1716,7 @@ impl<'m> Rendered<'m> {
 
     /// The rows by key, every length, flag and id checked here once (an edit's read; the
     /// certificate never parses the index).
-    fn previous<'a>(&self) -> Result<Previous<'m>, LinesError> {
+    fn previous(&self) -> Result<Previous<'m>, LinesError> {
         let mut previous = Previous::none();
         let mut index = Reader { bytes: self.index, at: 0 };
         let mut stream = Reader { bytes: self.stream, at: 0 };

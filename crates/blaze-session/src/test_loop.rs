@@ -48,7 +48,7 @@ use blaze_scope::tests_record::{self, TestsRecord, TestsRecordError};
 
 /// A suite, by its place in the request's list of test units (the driver's order).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(crate) struct SuiteId(pub(crate) u32);
+pub struct SuiteId(pub(crate) u32);
 
 /// The request's settings.
 #[derive(Clone, Copy, Debug)]
@@ -221,7 +221,7 @@ impl Status {
 
 /// A protocol or record error: the loop stops. Each names the suite or the test.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum LoopError {
+pub enum LoopError {
     /// An event that does not answer what the loop waits for.
     OutOfTurn { got: &'static str, waiting: &'static str },
     Tests { suite: SuiteId, error: TestsRecordError },
@@ -1241,7 +1241,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         let mut last = {  pop_last_line(text)? };
         let trailing_note = if !json && is_not_kept_note(last.as_slice()) {
             let note = last;
-            last = {  pop_last_line(text)? };
+            last = pop_last_line(text)?;
             Some(note)
         } else {
             None
@@ -1555,7 +1555,7 @@ fn failed_of<'e>(ended: &TestEnded<'e>, why: Failure, run: CheckoutKey) -> Resul
 
 /// Files `verdict` at `address` by result.rs's rule; a new `Flaky` finding is kept and filed.
 #[expect(clippy::too_many_arguments, reason = "the filing's parts, each read once")]
-fn file<'a>(
+fn file(
     suite: SuiteId,
     test: TestId,
     address: Address,

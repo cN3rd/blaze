@@ -1491,7 +1491,7 @@ fn growth_skips_are_local_and_appended_calls_still_run() {
     };
     c.run(&w, &expand, &[]).expect("run");
     assert!(w.expanded.borrow().contains(&nested));
-    assert!(c.modules[(c.root as usize)].growth_candidates().is_empty());
+    assert!(c.modules[c.root as usize].growth_candidates().is_empty());
 }
 
 /// Expansion depth is tracked as `u32` (never saturating at `u16::MAX` = 65,535), so limits
@@ -1507,7 +1507,7 @@ fn u32_depth_does_not_saturate_at_u16_max() {
     // 65,536 `deep = true` under limit 65,536 and `deep = false` under limit 65,537.
     let mut c = Cells::load_planted(&w, root, None, CellPlant::None).expect("load");
     let mut parent = c.modules[c.root as usize].text;
-    assert_eq!(c.frags[(parent as usize)].depth, 0);
+    assert_eq!(c.frags[parent as usize].depth, 0);
     for depth in 1..=65_535u32 {
         let fid = c.frags.len() as super::FragId;
         c.frags.push(super::Frag {
@@ -1522,7 +1522,7 @@ fn u32_depth_does_not_saturate_at_u16_max() {
         });
         parent = fid;
     }
-    assert_eq!(c.frags[(parent as usize)].depth, 65_535);
+    assert_eq!(c.frags[parent as usize].depth, 65_535);
 
     let mut decls = crate::DeclsBuilder::new();
     let call_key = ItemKey(blaze_ids::id::ContentId([9; 32]));
@@ -1537,13 +1537,13 @@ fn u32_depth_does_not_saturate_at_u16_max() {
 
     // At parent depth 65_535, the new fragment's depth is 65_536 -> deep under limit 65_536.
     let deep_frag = c.read_fragment(c.root, &decls, Some((parent, 0))).expect("read_fragment at 65536");
-    assert_eq!(c.frags[(deep_frag as usize)].depth, 65_536);
+    assert_eq!(c.frags[deep_frag as usize].depth, 65_536);
     assert!(c.items.last().expect("call pushed").deep, "depth 65_536 must be TooDeep under limit 65_536");
 
     // Under limit 65_537, the exact same depth 65_536 is allowed (`deep == false`).
     c.recursion_limit = 65_537;
     let ok_frag = c.read_fragment(c.root, &decls, Some((parent, 0))).expect("read_fragment allowed at 65536");
-    assert_eq!(c.frags[(ok_frag as usize)].depth, 65_536);
+    assert_eq!(c.frags[ok_frag as usize].depth, 65_536);
     assert!(!c.items.last().expect("call pushed").deep, "depth 65_536 must be allowed under limit 65_537");
 }
 

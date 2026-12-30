@@ -144,7 +144,7 @@ pub(super) fn first_token(text: &str, byte: u32) -> Option<u32> {
 
 /// Collects every written local declaration inside `top`'s `text` into `out`, marking a key
 /// `None` on collision so [`in_source`] preserves exact ambiguity refusal.
-fn collect_all<'n>(
+fn collect_all(
     krate: CrateItemKey,
     top: LibKey,
     text: &str,

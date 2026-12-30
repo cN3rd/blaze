@@ -819,7 +819,7 @@ struct FileText<'p> {
 /// the request keeps of it: the one conversion from a worker's [`FileLinted`] to the engine's
 /// `Done`, for the phase path's join and the `Ready` driver's [`LintsStage::lint_one`] alike
 /// (rule 30).
-fn file_done<'a>(task: &Task, linted: FileLinted) -> Result<(Done, Made), Why> {
+fn file_done(task: &Task, linted: FileLinted) -> Result<(Done, Made), Why> {
     let FileLinted { record, placed, relinted, units, cost } = linted;
     let name = task.planned.name;
     let mut defines = SVec::with_capacity(1);

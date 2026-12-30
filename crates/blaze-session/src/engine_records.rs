@@ -55,7 +55,7 @@ pub(crate) struct ReadCounts {
 
 /// Why a crate's record could not be read in place: the request stops on it, naming it.
 #[derive(Debug)]
-pub(crate) enum ReadError {
+pub enum ReadError {
     /// Not in the store, not a whole record, its sections or their checks (front_load.rs).
     Load(LoadError),
     /// The store lent it from this command's arena, or its bytes do not start aligned.
@@ -124,7 +124,7 @@ pub(crate) struct Copying<'a, 'n>(pub(crate) &'a blaze_scope::resolve::ScopeStor
 #[cfg(test)]
 impl<'r> Route<'r> for Copying<'r, '_> {
     fn section(&self, _name: Name, _which: &'static str, bytes: &'r [u8], counts: &mut ReadCounts) -> Result<&'r [u8], ReadError> {
-        counts.copied += (bytes.len() as u64);
+        counts.copied += bytes.len() as u64;
         Ok(blaze_scope::resolve::aligned(bytes, self.0))
     }
 
@@ -164,8 +164,8 @@ pub(crate) fn open_record<'r>(
 ) -> Result<CrateRecords<'r>, ReadError> {
     let (_, parts) = payload_of(name, record)?;
     counts.records += 1;
-    counts.bytes += (record.len() as u64);
-    counts.sections += ((parts.names.len() + parts.items.len() + parts.expansions.len()) as u64);
+    counts.bytes += record.len() as u64;
+    counts.sections += (parts.names.len() + parts.items.len() + parts.expansions.len()) as u64;
     let exports = Aligned16::new(parts.exports)
         .map(Aligned16::bytes)
         .map_err(|why| ReadError::Misaligned { name, which: "exports section", why })?;
@@ -337,8 +337,8 @@ impl<'r> EngineRecords<'r> {
         let record = held.place.map_err(|why| ReadError::NotInPlace { name: input.name, why })?;
         let (payload, parts) = payload_of(input.name, record)?;
         self.counts.records += 1;
-        self.counts.bytes += (record.len() as u64);
-        self.counts.sections += (parts.exports.len() as u64);
+        self.counts.bytes += record.len() as u64;
+        self.counts.sections += parts.exports.len() as u64;
         let exports = route.exports(input.name, parts.exports, &mut self.counts)?;
         if let Ok(aligned) = Aligned16::new(parts.exports) {
             self.exports_cache.insert((input.name, input.at), Exports { payload: payload.bytes(), exports: aligned.bytes() });
@@ -357,8 +357,8 @@ impl<'r> EngineRecords<'r> {
         let record = held.place.map_err(|why| ReadError::NotInPlace { name: input.name, why })?;
         let (_, parts) = payload_of(input.name, record)?;
         self.counts.records += 1;
-        self.counts.bytes += (record.len() as u64);
-        self.counts.sections += (parts.tests.len() as u64);
+        self.counts.bytes += record.len() as u64;
+        self.counts.sections += parts.tests.len() as u64;
         Ok(parts.tests)
     }
 

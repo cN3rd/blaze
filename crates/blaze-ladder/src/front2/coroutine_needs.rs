@@ -142,7 +142,7 @@ fn adt_field_mentions_opaque_or_coro(types: blaze_typeck::PTys<'_>, ty: PTy) -> 
     false
 }
 
-fn collect_coroutines<'a>(
+fn collect_coroutines(
     ground: &mut PortableTys<'_>,
     roots: &[PTy],
     facts: &dyn LayoutFacts,

@@ -283,7 +283,7 @@ struct Found {
 /// one whose path is the bare name (rustc_builtin_macros `warn_on_duplicate_attribute`, by
 /// `attr::find_by_name`): so a bare `test` after an earlier test marker is
 /// [`TestsSection::duplicated`], and `#[test] #[::core::prelude::v1::test]` is silent.
-pub fn encode<'b>(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordError> {
+pub fn encode(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordError> {
     encode_in(names)
 }
 

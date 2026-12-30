@@ -1319,7 +1319,6 @@ fn fold_value_info_facts(
     }
 
     {
-        let allocator = alloc;
         (|| {
             let vi = ValueInfo::analyze(*view);
             #[cfg(test)]

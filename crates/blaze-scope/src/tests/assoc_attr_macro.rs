@@ -49,7 +49,7 @@ const RUNNER: CrateItemKey = CrateItemKey(ContentId([13; 32]));
 static NEVER_CALLED_COUNT: AtomicUsize = AtomicUsize::new(0);
 static COND_CALLED_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-fn run_assoc_proc<'b>(def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+fn run_assoc_proc(def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
     let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
     let has_ident = |needle: &str| (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle);
     let text = match (call.kind, def.proc_name()) {

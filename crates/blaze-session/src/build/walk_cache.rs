@@ -968,7 +968,7 @@ impl core::fmt::Debug for WalkEdgeRecorder {
     }
 }
 
-impl<'a> WalkEdgeRecorder {
+impl WalkEdgeRecorder {
     #[expect(
         clippy::too_many_arguments,
         reason = "loads prior BLZCEG01 edge cache scoped by exact cert or closed crates digest"

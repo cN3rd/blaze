@@ -63,7 +63,7 @@ pub(crate) fn of_alias(index: u32) -> bool {
 /// alias's own generic parameters (`generics` of them, the const ones `consts` by index, as
 /// heads.rs `own_generics` lists them). Empty for an alias that writes no `impl`. The list is
 /// the `Env::anon` the alias's type is built with, so each `impl` is its opaque.
-pub(super) fn alias_opaques<'a>(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, t: lf::TypeId, alias: ItemKey, generics: u32, consts: &[(u32, PTy)]) -> Result<Vec<(lf::TypeId, PTy)>, Why> {
+pub(super) fn alias_opaques(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, t: lf::TypeId, alias: ItemKey, generics: u32, consts: &[(u32, PTy)]) -> Result<Vec<(lf::TypeId, PTy)>, Why> {
     let mut written: Vec<lf::TypeId> = Vec::new();
     // A type macro in the alias's type is expanded by its own reader (pattern_ty.rs
     // `macro_ty`), which refuses an `impl` its expansion writes by name: only the `impl`s
@@ -107,7 +107,7 @@ pub(super) struct AliasOpaque {
 /// an opaque's bounds (preds.rs `impl_bounds`), as a fn's return opaques' are read. `scope`
 /// names the alias's lifetimes (heads_regions.rs `Scope::item` over the alias's text).
 #[expect(clippy::too_many_arguments, reason = "the alias's parts, each read once by the caller")]
-pub(super) fn alias_opaque_preds<'n, 'a, H: Heads, S: NamesSource<'n>>(
+pub(super) fn alias_opaque_preds<'n, H: Heads, S: NamesSource<'n>>(
     b: &Builder<'_, H, S>,
     tys: &mut PortableTys<'_>,
     env: &Env<'_>,

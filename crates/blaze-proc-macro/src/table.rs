@@ -914,7 +914,6 @@ impl CrateResults {
     /// hold in `package` and `file`.
     pub fn find(
         &self,
-        store: &DirStore,
         base: &ContentId,
         package: &Package,
         verdicts: &Verdicts,
@@ -967,7 +966,7 @@ impl CrateResults {
         answer_pieces(produced, |piece| {
             answer.extend_from_slice(piece)
         });
-        self.insert_bytes(store, base, list, answer)
+        self.insert_bytes(base, list, answer)
     }
 
     /// An empty buffer with room for exactly `len` bytes of `base`'s row.
@@ -978,7 +977,7 @@ impl CrateResults {
     }
 
     /// [`CrateResults::insert`] of a read list and an answer already in canonical bytes.
-    fn insert_bytes(&self, store: &DirStore, base: ContentId, list: Bytes, answer: Bytes) -> Result<(), RecordError> {
+    fn insert_bytes(&self, base: ContentId, list: Bytes, answer: Bytes) -> Result<(), RecordError> {
         for at in self.table.rows_of(&base) {
             let row = self.table.row(at).checked().map_err(|what| what.for_row(base))?;
             let held_list = self.table.list(row.list);

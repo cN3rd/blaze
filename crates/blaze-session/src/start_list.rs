@@ -617,7 +617,7 @@ fn put_head(certificate: &[u8; 32], head: StartHead, rows: usize, out: &mut impl
 
 /// Why bytes are not a start list, by name. Each is checked before any row is trusted.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum ReadError {
+pub enum ReadError {
     /// Longer than the longest list ([`LONGEST`]): refused before a byte is read.
     Oversized { len: usize },
     /// Shorter than the head.
@@ -1027,7 +1027,7 @@ impl<'b> Symbols<'b> {
 
 /// Why the list could not be read from or written to the store, by name.
 #[derive(Debug)]
-pub(crate) enum ListError {
+pub enum ListError {
     /// The list's bytes are over the cap (never: the parent records at most [`MOST_ROWS`]).
     Cap(CapError),
     /// The store refused the read or the write.

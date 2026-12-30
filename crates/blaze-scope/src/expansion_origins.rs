@@ -105,7 +105,7 @@ impl core::fmt::Display for OriginsError {
 const FIXED: usize = 4 + 4 + 32 + 4 * 6;
 
 /// The origins' bytes for `call`'s expansion, in `alloc`.
-pub fn write_bytes<'a>(
+pub fn write_bytes(
     call: ItemKey,
     place: Option<CallInText>,
     shape: InputShape,

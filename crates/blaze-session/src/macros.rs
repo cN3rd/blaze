@@ -287,7 +287,7 @@ pub(crate) fn plan_elision(
     let mut bytes = std::vec::Vec::new();
     compute_elided_proc_macros(mode, names.graph(), lock, |at, unit, check_source| {
         let Some(Some(krate)) = world.crate_of_unit.get(at) else { return false };
-        let Some(krate) = world.crates.get((*krate as usize)) else { return false };
+        let Some(krate) = world.crates.get(*krate as usize) else { return false };
         if unit.for_host || world.corrections.iter().any(|correction| {
             correction.package == unit.name.as_str() && correction.version == unit.version.as_str()
         }) {
@@ -454,7 +454,7 @@ pub(crate) fn seal_part_source_with_dep_probes<'s>(
 /// `graph_source`: [`parts`] without the graph, for a reader of the crate list's macro table
 /// (crate_list.rs version 6, engine_units.rs `read_back`: no graph decoded under a standing
 /// graph). Sorted by subject, each once.
-pub(crate) fn parts_of_subjects<'s>(graph_source: ContentId, subjects: impl Iterator<Item = ContentId>) -> std::vec::Vec<(Name, ContentId)> {
+pub(crate) fn parts_of_subjects(graph_source: ContentId, subjects: impl Iterator<Item = ContentId>) -> std::vec::Vec<(Name, ContentId)> {
     let coarse_graph = CoarseDigest::new(graph_source);
     let mut parts = { std::vec::Vec::new() };
     scope(|snap| {

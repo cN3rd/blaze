@@ -13,7 +13,7 @@ use super::{
 
 /// Construct fields for the public records shared with the proc-macro executor.
 pub(super) fn s(text: &str) -> String {
-    {  String::from(text) }
+    String::from(text)
 }
 
 fn named(prefix: &str, n: u32) -> String {
@@ -28,7 +28,7 @@ fn id(n: u64) -> ContentId {
 
 fn tool(name: &str) -> Tool {
     let mut guest_path = s("/t/");
-    {  guest_path.push_str(name) }
+    guest_path.push_str(name);
     let len = u64::try_from(name.len()).expect("tool name length fits in u64");
     Tool { name: s(name), digest: id(len).0, guest_path }
 }
@@ -111,7 +111,7 @@ fn draw_text(tape: &Tape) -> String {
     const LETTERS: [char; 7] = ['a', 'z', '=', ' ', '/', 'é', '\u{1F600}'];
     let mut text = s("");
     for _ in 0..tape.int_in(0u32..=6, "text length") {
-        {  text.push(LETTERS[tape.index(LETTERS.len(), "letter")]) }
+        text.push(LETTERS[tape.index(LETTERS.len(), "letter")]);
     }
     text
 }
@@ -120,7 +120,7 @@ fn draw_text(tape: &Tape) -> String {
 fn draw_env(tape: &Tape) -> Vec<(String, String)> {
     let mut env = list((0..tape.int_in(0u32..=6, "env length")).map(|n| (named("V", n), draw_text(tape))));
     if tape.coin("restate TZ") {
-        {  env.push((s("TZ"), s("UTC0"))) }
+        env.push((s("TZ"), s("UTC0")));
     }
     tape.shuffle(&mut env, "env order");
     env
@@ -177,7 +177,7 @@ fn encoded_request(request: &SpawnRequest) -> Vec<u8> {
 
 fn encoded_answer(answer: &SpawnAnswer) -> Vec<u8> {
     let mut out = Vec::new();
-    {  answer.encode(&mut out) }
+    answer.encode(&mut out);
     out
 }
 
@@ -230,7 +230,7 @@ fn exec_strings_preserve_guest_argument_and_environment_boundaries() {
         drop(invalid);
 
         let mut request = request_with(list([]), list([])).expect("fixed environment");
-        {  request.env.insert(0, (s(name), s(value))) }
+        request.env.insert(0, (s(name), s(value)));
         let err = {  SpawnRequest::decode(encoded_request(&request).as_slice()) }
             .expect_err("ambiguous environment entry");
         assert_eq!(err, Malformed::NotCanonical { field: "env" });
@@ -238,7 +238,7 @@ fn exec_strings_preserve_guest_argument_and_environment_boundaries() {
     }
 
     let mut request = base(None);
-    {  request.args.push(s("x\0y")) }
+    request.args.push(s("x\0y"));
     let err = {  SpawnRequest::decode(encoded_request(&request).as_slice()) }
         .expect_err("an argument cannot contain an interior NUL");
     assert_eq!(err, Malformed::NotCanonical { field: "args" });

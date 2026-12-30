@@ -162,7 +162,7 @@ impl Inputs {
         Ok(n)
     }
 
-    fn outline<'a>(
+    fn outline(
         &self,
         text: &str,
         edition: crate::work::FileEdition,

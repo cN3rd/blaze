@@ -1024,7 +1024,6 @@ fn block_shapes(view: &View<'_>) -> Result {
 
 /// Checks what `view`, whose [`structure`] holds, means.
 fn semantics(view: &View<'_>) -> Result {
-    let alloc = &::alloc::alloc::Global;
 
     let own = view.sig(SigId(view.head.sig));
     let cfg = CfgAnalysis::build(view);
@@ -1143,7 +1142,6 @@ pub(crate) fn verify_gpu_function(
     of: &[u32],
     skip_convergence_plant: bool,
 ) -> Result {
-    let alloc = &::alloc::alloc::Global;
 
     if !cfg.dom_settled || of.len() != view.len() {
         return Err(func("incomplete GPU control-flow analysis"));
@@ -1457,7 +1455,6 @@ fn verify_gpu_convergence(
     val_level: &mut [u8],
     blk_level: &mut [u8],
 ) -> Result {
-    let alloc = &::alloc::alloc::Global;
 
     let mut first =
         guard_vec({ Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) });
@@ -1815,7 +1812,6 @@ fn types(
     ty: Ty,
     own: &crate::func::Sig<'_>,
 ) -> core::result::Result<(), &'static str> {
-    let alloc = &::alloc::alloc::Global;
 
     let t = |v: Value| view.ty(v);
     let need = |ok: bool, rule: &'static str| if ok { Ok(()) } else { Err(rule) };

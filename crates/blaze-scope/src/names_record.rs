@@ -292,7 +292,7 @@ pub(crate) mod plant {
 }
 
 #[cfg(test)]
-fn write_planted<'a>(
+fn write_planted(
     module: ItemKey,
     scope: &ScopeBuilder<&str>,
     done: &mut bool,
@@ -1483,7 +1483,7 @@ mod sizing_tests {
         assert_eq!(record_end(1, usize::MAX, 1), None);
         assert_eq!(record_end(0, usize::MAX, ROW), None);
         assert_eq!(aligned_end(HEADER, 1, ENUM_ROW).unwrap(), HEADER + 48);
-        assert!(aligned_end(0, (u32::MAX as usize), 1).is_err());
+        assert!(aligned_end(0, u32::MAX as usize, 1).is_err());
     }
 
     #[test]

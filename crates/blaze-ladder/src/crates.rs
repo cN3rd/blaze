@@ -214,7 +214,7 @@ impl Toolchain {
             // name), but what it is built from is the host's: not followed.
             let row = all.get(u).ok_or_else(bad_unit)?;
             if row.kind != UnitKind::ProcMacro {
-                todo.extend(row.deps().map(|(_, d)| (d as usize)));
+                todo.extend(row.deps().map(|(_, d)| d as usize));
             }
         }
         let mut cfg: Vec<(String, Option<String>)> = view

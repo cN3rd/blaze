@@ -228,7 +228,7 @@ fn storage_tuple<'a>(
     }
     for l in w.args().checked_add(1).ok_or(invalid)?..w.locals() {
         let source = if saved.is_saved(blaze_flow::Local(l)) {
-            match w.identity().get((l as usize)).ok_or(invalid)? {
+            match w.identity().get(l as usize).ok_or(invalid)? {
                 Identity::Binding(p) => Storage::Binding(*p),
                 Identity::Temp(e, Role::Awaitee) => Storage::Awaitee(*e),
                 Identity::Temp(e, Role::Value | Role::Borrow | Role::Pin | Role::Result) => Storage::Temporary(*e),
@@ -237,9 +237,9 @@ fn storage_tuple<'a>(
         } else {
             continue;
         };
-        let ty = *w.local_ty().get((l as usize)).ok_or(invalid)?;
+        let ty = *w.local_ty().get(l as usize).ok_or(invalid)?;
         done.types.view().node(ty)?;
-        let ty = match *w.local_wrap().get((l as usize)).ok_or(invalid)? {
+        let ty = match *w.local_wrap().get(l as usize).ok_or(invalid)? {
             Some(m) => out.intern(tc::PNode::Ref(m, ty))?,
             None => ty,
         };
@@ -383,7 +383,7 @@ pub(crate) fn decide_stalled_goals<'n, S: NamesSource<'n>>(
                     questions.push(q);
                     return Decision::Refused(Refused::Check(CheckFail::NothingToFill { owner, questions }));
                 }
-                made += ((fills.len()) as u64);
+                made += (fills.len()) as u64;
                 if let Err(fail) = make_all(r, fills, owner) {
                     return Decision::Refused(Refused::Check(fail));
                 }
@@ -473,7 +473,7 @@ pub(crate) fn decide_stalled_goals<'n, S: NamesSource<'n>>(
             let mut text = { str::to_owned(&about) };
             let mut notes = CapVec::new();
             // The places the chain's held values name, as data (rule 19: which value, where).
-            let steps = d.why.and_then(|w| why.get((w.start as usize)..(w.start as usize).saturating_add((w.len as usize)))).unwrap_or(&[]);
+            let steps = d.why.and_then(|w| why.get((w.start as usize)..(w.start as usize).saturating_add(w.len as usize))).unwrap_or(&[]);
             for step in steps {
                 let tc::WhyReached::CoroutineSlot { coroutine, slot } = step.reached else { continue };
                 let Some(h) = held.iter().find(|h| h.coroutine == coroutine && h.slot == slot) else { continue };

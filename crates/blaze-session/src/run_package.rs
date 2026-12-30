@@ -537,7 +537,7 @@ enum DefaultPaths {
 fn root_dir_of<'a>(units: &'a Units) -> &'a str {
     units
         .manifests
-        .get((units.root.0 as usize))
+        .get(units.root.0 as usize)
         .and_then(|m| m.as_str().strip_suffix(MANIFEST))
         .map(|dir| dir.strip_suffix('/').unwrap_or(dir))
         .unwrap_or("")
@@ -673,7 +673,7 @@ fn locate_at(
         let is_root = with_layout(&anchor_dir, start, |units, _| {
             let root_manifest = units
                 .manifests
-                .get((units.root.0 as usize))
+                .get(units.root.0 as usize)
                 .ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
             Ok(root_manifest.as_str() == manifest.as_ref())
         })?;
@@ -756,7 +756,7 @@ fn locate_at(
         }
     }
     let laid = with_layout(&here, package, |units, root_text| {
-        let root_manifest = units.manifests.get((units.root.0 as usize)).ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
+        let root_manifest = units.manifests.get(units.root.0 as usize).ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
         let root = match root_manifest.as_str().strip_suffix(MANIFEST) {
             Some("") => String::new(),
             Some(dir) => match dir.strip_suffix('/') {
@@ -2030,14 +2030,14 @@ fn push_stamp(out: &mut CapVec<u8>, stamp: Stamp) {
 }
 
 fn u32_to_usize(value: u32) -> Option<usize> {
-    Some((value as usize))
+    Some(value as usize)
 }
 
 fn usize_to_u32(value: usize) -> Option<u32> {
     if value > (u32::MAX as usize) {
         return None;
     }
-    Some((value as u32))
+    Some(value as u32)
 }
 
 fn slice_str<'a>(strings: &'a str, off: u32, len: u32) -> Option<&'a str> {
@@ -2472,7 +2472,7 @@ fn with_layout_inner<T>(
         let needs = match layout.pass().map_err(|e| refused(&e))? {
             Pass::Need(needs) => needs,
             Pass::Done(units) => {
-                let root_path = units.manifests.get((units.root.0 as usize)).ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
+                let root_path = units.manifests.get(units.root.0 as usize).ok_or_else(|| CliError::Text { what: "the layout names no root manifest (run_package.rs)" })?;
                 let (_, text) = read.iter().find(|(path, _)| path == root_path.as_str())
                     .ok_or_else(|| CliError::Text { what: "the root manifest is absent from the layout's reads (run_package.rs)" })?;
                 return select(&units, text, recorded);

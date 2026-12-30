@@ -10453,7 +10453,7 @@ mod ask_progress_tests {
         MakerState::new(program, main, TEST_ISA, OverflowChecks::Off, blaze_build::UbChecks::Off, panic)
     }
 
-    fn instance_name<'a>(item: ItemKey, args: List, ground: PTys<'_>) -> CapVec<u8> {
+    fn instance_name(item: ItemKey, args: List, ground: PTys<'_>) -> CapVec<u8> {
         let mut name = CapVec::new();
         crate::must_ok(encode_instance_into(item, args, ground, &mut name), "encode instance");
         name

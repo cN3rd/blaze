@@ -164,7 +164,7 @@ fn count(r: &mut Reader<'_>) -> Result<usize, TreeRecordError> {
 
 /// Reject impossible counts before allocating. The in-memory row can be
 /// larger than its wire form, so even a plausible count needs a layout check.
-fn table<'a, T>(
+fn table<T>(
     r: &mut Reader<'_>,
     min_bytes: usize,
     what: &'static str,

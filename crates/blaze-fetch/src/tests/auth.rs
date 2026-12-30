@@ -153,7 +153,7 @@ impl EnvLookup for DeniedEnv {
 
 #[test]
 fn token_redaction_and_store_key_invariance() {
-    let a = alloc();
+    alloc();
     let token = AuthToken::new_in(SECRET_TOKEN).expect("valid token");
     assert_eq!(token.as_header_value(), SECRET_TOKEN);
     assert_eq!(token.len(), SECRET_TOKEN.len());

@@ -407,7 +407,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Keep the selected autoderef step. The operand itself may still have a
     /// reference type when the effect pass runs after inference.
     fn record_indirect_call(
-        &mut self, call: ExprId, callee: ExprId, args: List, ty: Ty,
+        &mut self, call: ExprId, args: List,
     ) -> Result<(), Stop> {
         self.reject_arg_labels(call, args)?;
         self.check_call_mode(call, FnMode::Exec);
@@ -468,7 +468,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         // with one fresh variable per extra argument; `check_c_variadic_args` enforces
                         // C's default argument promotions (E0617) after all arguments are typed.
                         TyView::FnPtr(l, h) => {
-                            self.record_indirect_call(e, callee, args, step.ty)?;
+                            self.record_indirect_call(e, args)?;
                             let (inputs, output) = self.fn_ptr_sig(l)?;
                             let inputs = if h.c_variadic {
                                 self.c_variadic_extra_inputs(inputs, arg_ids.len())?
@@ -479,7 +479,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         }
                         TyView::Closure(_, sig) | TyView::ClosureOf { sig, .. } => {
                             if let TyView::FnPtr(l, _) = self.view(sig) {
-                                self.record_indirect_call(e, callee, args, step.ty)?;
+                                self.record_indirect_call(e, args)?;
                                 let (inputs, output) = self.fn_ptr_sig(l)?;
                                 // A closure is called through its `Fn*` impl (the Reference,
                                 // "Call expressions": a closure operand's call is

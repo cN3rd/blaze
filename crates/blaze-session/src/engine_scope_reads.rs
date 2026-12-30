@@ -371,7 +371,7 @@ fn stored_facts<'g>(from: &GrainsIn<'g>, crates: usize) -> Result<(bool, &'g [u8
     Ok((crate_cells, facts))
 }
 
-impl<'a> ReadGrains {
+impl ReadGrains {
     /// The grains of `list`'s crates, their facts taken from `from`'s record where it is valid
     /// and read from `view` for every crate it does not cover ([`GrainsIn`]); with the record
     /// this request puts for the next. `view` is today's digests and rows through the engine's

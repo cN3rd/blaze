@@ -151,7 +151,7 @@ pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, 
                 let input_at = origin.entry.0.saturating_add(origin.view.input_start);
                 let input = origin.text.get((input_at as usize)..(input_at.saturating_add(origin.view.input_len) as usize));
                 let places = input.and_then(|input| input_places(input, origin.view.shape, origin.edition).ok());
-                let bytes = places.as_ref().and_then(|p| Some((p.get((first as usize))?.0, p.get((last as usize))?.1)));
+                let bytes = places.as_ref().and_then(|p| Some((p.get(first as usize)?.0, p.get(last as usize)?.1)));
                 match bytes {
                     Some((a, b)) => (input_at + a, input_at + b),
                     None => return Filed::Unmapped(Unmapped::Input { call }),

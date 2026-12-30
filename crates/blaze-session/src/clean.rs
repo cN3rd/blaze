@@ -175,7 +175,7 @@ pub enum CleanError {
 
 /// Which tree a path is beneath.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Place {
+pub enum Place {
     /// The checkout (the folder `blaze clean` was given, or the one it started in).
     Checkout,
     /// blaze's folder in the home, `<HOME>/.blaze`.

@@ -114,8 +114,8 @@ const EXPORT_LTO_INLINE_ONLY_KEY_DOMAIN: &str = "blaze v2 export lto inline only
 /// Absent or out-of-bounds rows have no edges.
 #[inline]
 fn csr_row<'a>(offsets: &[u32], nodes: &'a [u32], row: usize) -> &'a [u32] {
-    let start = (offsets.get(row).copied().unwrap_or(0) as usize);
-    let end = (offsets.get(row.saturating_add(1)).copied().unwrap_or(0) as usize);
+    let start = offsets.get(row).copied().unwrap_or(0) as usize;
+    let end = offsets.get(row.saturating_add(1)).copied().unwrap_or(0) as usize;
     nodes.get(start..end).unwrap_or(&[])
 }
 
@@ -2489,7 +2489,7 @@ fn absorb_vtable(
             continue;
         }
         // DatumView has checked every non-self target index.
-        let target = datum.target((word.target as usize));
+        let target = datum.target(word.target as usize);
         if target.space == Space::Func {
             if let Some(slot) = VtableSlotOffset::from_u64_ptr_bits(ptr_bits, u64::from(word.at)) {
                 exact.push((vsym, slot, target.symbol));
@@ -2698,7 +2698,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 if RefKind::from_word(vrec.kind) != Some(RefKind::Vtable) {
                     continue;
                 }
-                let Some(&vsym) = orig.vtables.get((vrec.place as usize)) else { continue };
+                let Some(&vsym) = orig.vtables.get(vrec.place as usize) else { continue };
                 let start = exact_vt_slots.partition_point(|e| (e.0.0, e.1) < (vsym.0, slot));
                 if let Some(&(ev_sym, ev_slot, callee_sym)) = exact_vt_slots.get(start) {
                     if ev_sym == vsym && ev_slot == slot {
@@ -3598,7 +3598,7 @@ fn compute_scc_lpt_critical_path_priorities<'a>(
         let (out_deg, comp_len) = scc_lpt_weight(scc_idx, sccs, adj_offsets);
         let mut body_est = 0u64;
         for &node_u32 in comp {
-            let u = (node_u32 as usize);
+            let u = node_u32 as usize;
             body_est = body_est.saturating_add(node_body_bytes_est.get(u).copied().unwrap_or(0));
         }
         let deg_bonus = u64::try_from(out_deg).unwrap_or(u64::MAX).saturating_mul(32);
@@ -3609,7 +3609,7 @@ fn compute_scc_lpt_critical_path_priorities<'a>(
         let end = scc_callers_offsets.get(scc_idx.saturating_add(1)).copied().unwrap_or(start);
         let mut max_parent = 0u64;
         for &caller_u32 in scc_callers.get(start..end).unwrap_or(&[]) {
-            let caller = (caller_u32 as usize);
+            let caller = caller_u32 as usize;
             let pw = weights.get(caller).copied().unwrap_or(0);
             if pw > max_parent {
                 max_parent = pw;
@@ -3776,7 +3776,7 @@ fn par_probe_ready_wave<R: LtoRunner>(
             let comp = csr_row(scc_offsets, scc_nodes, idx);
             let mut members = Vec::new();
             for &node in comp {
-                let u = (node as usize);
+                let u = node as usize;
                 let (Some(&Some(key)), Some(&row), Some(&sym)) =
                     (lto_keys.get(u), eligible_rows.get(u), node_syms.get(u))
                 else {
@@ -4877,7 +4877,7 @@ struct CachedHitSink<'w, 'm> {
 fn mark_adj_live(nodes: &mut NodeTable, adj_offsets: &[u32], adj: &[u32], u: usize) {
     let flags = nodes.flags_mut();
     for &callee in csr_row(adj_offsets, adj, u) {
-        if let Some(slot) = flags.get_mut((callee as usize)) {
+        if let Some(slot) = flags.get_mut(callee as usize) {
             slot.set(NodeFlags::LIVE_AFTER_INLINE);
         }
     }
@@ -4913,7 +4913,7 @@ impl CachedHitSink<'_, '_> {
             slot.set(NodeFlags::EMITTED);
         }
         *self.optimized_bodies = self.optimized_bodies.saturating_add(1);
-        let inlined = (member.inlined_bodies as usize);
+        let inlined = member.inlined_bodies as usize;
         *self.total_inlined = self.total_inlined.saturating_add(inlined);
         let symbol = member.heat.symbol;
         self.pgo.record_body(member.heat, member.pgo_body_weight);
@@ -5682,7 +5682,7 @@ where
             let singleton = comp.len() == 1;
             cycle_hits.clear();
             for &node in comp {
-                let u = (node as usize);
+                let u = node as usize;
                 let (Some(&Some(key)), Some(&row), Some(&sym)) =
                     (node_lto_keys.get(u), eligible_rows.get(u), hit_sink.nodes.symbols().get(u))
                 else {
@@ -5734,10 +5734,10 @@ where
         }
         let (node_sccs, remaining_callers) = (&hit_sink.nodes.sccs, &mut hit_sink.nodes.remaining_callers);
         for &node_u32 in comp {
-            let u = (node_u32 as usize);
+            let u = node_u32 as usize;
             for &callee_u32 in csr_row(adj_offsets, adj, u) {
-                let v = (callee_u32 as usize);
-                if node_sccs.get(v).map(|&s| (s as usize)) != Some(scc_idx) {
+                let v = callee_u32 as usize;
+                if node_sccs.get(v).map(|&s| s as usize) != Some(scc_idx) {
                     if let Some(rc) = remaining_callers.get_mut(v) {
                         *rc = rc.saturating_sub(1);
                     }
@@ -5917,7 +5917,7 @@ fn compute_scc_depths<'a>(
         let c_start = scc_callers_offsets.get(scc_idx).copied().unwrap_or(0);
         let c_end = scc_callers_offsets.get(scc_idx.saturating_add(1)).copied().unwrap_or(c_start);
         for &caller_u32 in scc_callers.get(c_start..c_end).unwrap_or(&[]) {
-            if let Some(slot) = depths.get_mut((caller_u32 as usize)) {
+            if let Some(slot) = depths.get_mut(caller_u32 as usize) {
                 if next_depth > *slot {
                     *slot = next_depth;
                 }
@@ -6117,7 +6117,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
             // General transitive ICF requires Full's SCC depths.
             continue;
         }
-        if sccs.component((scc as usize)).len() != 1
+        if sccs.component(scc as usize).len() != 1
             || node_has_pgo_data(symbol, persisted_pgo)
             || matches!(source, MissedLirSource::SyncInMemory | MissedLirSource::None)
         {
@@ -6134,7 +6134,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
     let node_sccs = nodes.sccs();
     let node_flags = nodes.flags();
     let node_lir_keys = nodes.lir_keys();
-    let depth = |u: usize| scc_depths?.get((node_sccs.get(u).copied().unwrap_or(0) as usize));
+    let depth = |u: usize| scc_depths?.get(node_sccs.get(u).copied().unwrap_or(0) as usize);
 
     // Fold direct matches first. Only surviving non-leaves can gain matches from those aliases.
     for rehash in [false, true] {
@@ -6181,7 +6181,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
                     CapVec::with_capacity(edges.len())
                 };
                 for &callee_u32 in edges {
-                    let &csym = node_symbols.get((callee_u32 as usize))?;
+                    let &csym = node_symbols.get(callee_u32 as usize)?;
                     { 
                         adj_syms.push(csym);
                     }
@@ -6303,8 +6303,8 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
             if let Some(slot) = rep_has_dups.get_mut(cur) {
                 *slot = true;
             }
-            let u_scc = (nodes.sccs().get(u).copied().unwrap_or(0) as usize);
-            let r_scc = (nodes.sccs().get(cur).copied().unwrap_or(0) as usize);
+            let u_scc = nodes.sccs().get(u).copied().unwrap_or(0) as usize;
+            let r_scc = nodes.sccs().get(cur).copied().unwrap_or(0) as usize;
             if let Some(slot) = scc_rep.get_mut(u_scc) {
                 *slot = Some(r_scc);
             }
@@ -6523,12 +6523,12 @@ impl DagFrontierView<'_> {
 
     #[inline]
     fn completed(&self, node: usize) -> Option<&SccCompleted> {
-        let scc_idx = (*self.node_sccs.get(node)? as usize);
+        let scc_idx = *self.node_sccs.get(node)? as usize;
         let active_id = *self.scc_to_active.get(scc_idx)?;
         if active_id == u32::MAX {
             return None;
         }
-        match self.dag_outputs.get((active_id as usize))? {
+        match self.dag_outputs.get(active_id as usize)? {
             SccDagOutput::Ok(done) => Some(done),
             SccDagOutput::Relay | SccDagOutput::Err(_) => None,
         }
@@ -6697,7 +6697,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
         Map::with_capacity_and_hasher_in(comp_len, FixedState::default(), shared);
 
     for &node_u32 in comp {
-        let u = (node_u32 as usize);
+        let u = node_u32 as usize;
         let Some(&row) = eligible_rows.get(u) else { continue };
         let Some(&sym) = node_symbols.get(u) else { continue };
         let flags = node_flags.get(u).copied().unwrap_or(NodeFlags::EMPTY);
@@ -7503,7 +7503,7 @@ fn compute_thin_lto_keys<'a>(
 
         direct_callees.clear();
         for &callee_u32 in csr_row(adj_offsets, adj, u) {
-            let v = (callee_u32 as usize);
+            let v = callee_u32 as usize;
             if v == u {
                 continue;
             }
@@ -7698,7 +7698,7 @@ impl<'a> SccCallers {
         let mut acc = 0usize;
         for &deg in degrees.iter() {
             scc_callers_offsets.push(acc);
-            acc = acc.saturating_add((deg as usize));
+            acc = acc.saturating_add(deg as usize);
         }
         {
             scc_callers_offsets.push(acc);
@@ -7713,7 +7713,7 @@ impl<'a> SccCallers {
             CapVec::<u32>::from_iter(core::iter::repeat_n(0, acc))
         };
         for &(callee_scc, caller_scc) in edges.iter() {
-            let cs = (callee_scc as usize);
+            let cs = callee_scc as usize;
             if let Some(cur) = caller_cursor.get_mut(cs) {
                 if let Some(dst) = scc_callers.get_mut(*cur) {
                     *dst = caller_scc;
@@ -7725,7 +7725,7 @@ impl<'a> SccCallers {
     }
 }
 
-fn mark_address_uses<'a>(
+fn mark_address_uses(
     walk: &Walk,
     eligible_rows: &[usize],
     nodes: &mut NodeTable,
@@ -7757,10 +7757,10 @@ fn mark_address_uses<'a>(
                 .map(|row| row as usize);
             let src_scc = src_node.and_then(|u| node_sccs.get(u).copied());
             for &target_row_u32 in walk.declared(r) {
-                let target_row = (target_row_u32 as usize);
+                let target_row = target_row_u32 as usize;
                 if let Some(&target_node_u32) = row_to_node.get(target_row) {
                     if target_node_u32 != u32::MAX {
-                        let target_u = (target_node_u32 as usize);
+                        let target_u = target_node_u32 as usize;
                         if let Some(slot) = node_flags.get_mut(target_u) {
                             if src_scc != node_sccs.get(target_u).copied() {
                                 slot.set(NodeFlags::EXTERNAL_REF);
@@ -7806,10 +7806,10 @@ fn full_scc_callers(
         for scc_idx in 0..num_sccs {
             let scc_u32 = u32::try_from(scc_idx).unwrap_or(u32::MAX);
             for &node_u32 in sccs.component(scc_idx) {
-                let u = (node_u32 as usize);
+                let u = node_u32 as usize;
                 for &callee_u32 in csr_row(adj_offsets, adj, u) {
-                    let v = (callee_u32 as usize);
-                    let cs = (node_sccs.get(v).copied().unwrap_or(0) as usize);
+                    let v = callee_u32 as usize;
+                    let cs = node_sccs.get(v).copied().unwrap_or(0) as usize;
                     if cs != scc_idx {
                         if let Some(rc) = remaining_callers.get_mut(v) {
                             *rc = rc.saturating_add(1);
@@ -8135,7 +8135,7 @@ where
         for scc_idx in 0..num_sccs {
             let scc_u32 = u32::try_from(scc_idx).unwrap_or(u32::MAX);
             for &node_u32 in sccs.component(scc_idx) {
-                let u = (node_u32 as usize);
+                let u = node_u32 as usize;
                 if let Some(slot) = node_sccs.get_mut(u) {
                     *slot = scc_u32;
                 }
@@ -8277,7 +8277,7 @@ where
         for scc_idx in 0..num_sccs {
             if !scc_cached.get(scc_idx).copied().unwrap_or(false) {
                 for &node_u32 in sccs.component(scc_idx) {
-                    missed_nodes.push((node_u32 as usize));
+                    missed_nodes.push(node_u32 as usize);
                 }
             }
         }
@@ -8304,7 +8304,7 @@ where
                 let mut needed_callees = CapVec::<usize>::new();
                 for &u in missed_nodes.iter() {
                     for &callee_u32 in csr_row(adj_offsets, adj, u) {
-                        let v = (callee_u32 as usize);
+                        let v = callee_u32 as usize;
                         if v != u && summaries.get(v).copied().flatten().is_some_and(|s| s.is_inline_candidate) {
                             if let Some(mark) = needed_callee_mark.get_mut(v) {
                                 if !*mark {
@@ -8531,7 +8531,7 @@ where
                             let start = reverse.offsets.get(cs).copied().unwrap_or(0);
                             let end = reverse.offsets.get(cs.saturating_add(1)).copied().unwrap_or(start);
                             for &caller_u32 in reverse.callers.get(start..end).unwrap_or(&[]) {
-                                let caller = (caller_u32 as usize);
+                                let caller = caller_u32 as usize;
                                 // Folded duplicates are removed from the active DAG (never run).
                                 if plan.scc_rep.get(caller).copied().flatten().is_some() {
                                     continue;
@@ -8547,7 +8547,7 @@ where
                             CapVec::<u32>::from_iter(core::iter::repeat_n(0, num_sccs))
                         };
                         for &(callee_u32, _) in rev_pairs.iter() {
-                            if let Some(d) = deg.get_mut((callee_u32 as usize)) {
+                            if let Some(d) = deg.get_mut(callee_u32 as usize) {
                                 *d = d.saturating_add(1);
                             }
                         }
@@ -8570,7 +8570,7 @@ where
                         let start = eff_callers_offsets.get(cs).copied().unwrap_or(0);
                         let end = eff_callers_offsets.get(cs.saturating_add(1)).copied().unwrap_or(start);
                         for &caller_u32 in eff_callers.get(start..end).unwrap_or(&[]) {
-                            if let Some(slot) = has_missed_descendant.get_mut((caller_u32 as usize)) {
+                            if let Some(slot) = has_missed_descendant.get_mut(caller_u32 as usize) {
                                 *slot = true;
                             }
                         }
@@ -8584,7 +8584,7 @@ where
                     let end = eff_callers_offsets.get(cs.saturating_add(1)).copied().unwrap_or(start);
                     let mut any_anc = false;
                     for &caller_u32 in eff_callers.get(start..end).unwrap_or(&[]) {
-                        let caller = (caller_u32 as usize);
+                        let caller = caller_u32 as usize;
                         if is_active_miss(caller)
                             || has_missed_ancestor.get(caller).copied().unwrap_or(false)
                         {
@@ -8621,10 +8621,10 @@ where
                     }
                     if active_miss {
                         for &node_u32 in sccs.component(scc_idx) {
-                            let u = (node_u32 as usize);
+                            let u = node_u32 as usize;
                             for &callee_u32 in csr_row(adj_offsets.as_slice(), adj.as_slice(), u) {
-                                let callee_idx = (callee_u32 as usize);
-                                let callee_scc = (nodes.sccs().get(callee_idx).copied().unwrap_or(0) as usize);
+                                let callee_idx = callee_u32 as usize;
+                                let callee_scc = nodes.sccs().get(callee_idx).copied().unwrap_or(0) as usize;
                                 if callee_scc != scc_idx
                                     && scc_cached.get(callee_scc).copied().unwrap_or(false)
                                     && nodes.flags().get(callee_idx).is_some_and(|f| f.has(NodeFlags::HAS_INLINE_BODY))
@@ -8703,10 +8703,10 @@ where
                     let c_start = eff_callers_offsets.get(scc_idx).copied().unwrap_or(0);
                     let c_end = eff_callers_offsets.get(scc_idx.saturating_add(1)).copied().unwrap_or(c_start);
                     for &caller_u32 in eff_callers.get(c_start..c_end).unwrap_or(&[]) {
-                        let caller_active = scc_to_active.get((caller_u32 as usize)).copied().unwrap_or(u32::MAX);
+                        let caller_active = scc_to_active.get(caller_u32 as usize).copied().unwrap_or(u32::MAX);
                         if caller_active != u32::MAX {
                             dag_dependents.push(caller_active);
-                            if let Some(dep_slot) = dag_deps_count.get_mut((caller_active as usize)) {
+                            if let Some(dep_slot) = dag_deps_count.get_mut(caller_active as usize) {
                                 *dep_slot = dep_slot.saturating_add(1);
                             }
                         }
@@ -8838,7 +8838,7 @@ where
                 // `rep` was Skipped (baseline record retained): `u`'s direct `adj` callees remain live.
                 let nflags = nodes.flags_mut();
                 for &callee_u32 in csr_row(adj_offsets.as_slice(), adj.as_slice(), u) {
-                    let c = (callee_u32 as usize);
+                    let c = callee_u32 as usize;
                     if let Some(slot) = nflags.get_mut(c) {
                         slot.set(NodeFlags::LIVE_AFTER_INLINE);
                     }
@@ -9461,7 +9461,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let mut node_scc = [0u32; 3];
         for scc_idx in 0..sccs.len() {
             for &n in sccs.component(scc_idx) {
-                node_scc[(n as usize)] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
+                node_scc[n as usize] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
             }
         }
         let make_nodes = |lirs: [Option<[u8; 32]>; 3], ext: [bool; 3]| {
@@ -10368,7 +10368,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let mut node_scc = [0u32; 2];
         for scc_idx in 0..sccs.len() {
             for &n in sccs.component(scc_idx) {
-                node_scc[(n as usize)] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
+                node_scc[n as usize] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
             }
         }
         let mut nodes = { NodeTable::with_capacity(2) };
@@ -11014,7 +11014,7 @@ use super::{AotTierPolicy, Arch, BZCODE10_MAGIC, BatchOrigin, BlockKind, Bodies,
         let mut scc_of = [0usize; 5];
         for s in 0..sccs.len() {
             for &n in sccs.component(s) {
-                scc_of[(n as usize)] = s;
+                scc_of[n as usize] = s;
             }
         }
         // Build reverse CSR scc_callers: scc(0) -> [scc(1)], scc(1) -> [scc(2)].

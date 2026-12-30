@@ -681,7 +681,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// the goal decided on the exact interior (borrows.rs `witness_and_decide`). A harness on
     /// another path than the command's is how "works in a harness" and "the command does it"
     /// came apart before.
-    pub fn check<'a>(&mut self, body: BodyRef<'n>) -> BodyVerdict {
+    pub fn check(&mut self, body: BodyRef<'n>) -> BodyVerdict {
         let mut reads = Vec::new();
         let mut decision: Option<super::stalled_goals::Decision> = None;
         let mut verdict = self.check_then(body, super::stalled_goals::Stalls::Decide, |r, lowered, done| {
@@ -702,7 +702,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// `stalls`: what the check does with an auto-trait goal of an async block's future that
     /// fails only on its superset interior (front2 stalled_goals.rs): `Decide` only for a `then`
     /// that decides every stalled row (`check_borrows`).
-    pub(super) fn check_then<'a, F>(&mut self, body: BodyRef<'n>, stalls: super::stalled_goals::Stalls, then: F) -> BodyVerdict
+    pub(super) fn check_then<F>(&mut self, body: BodyRef<'n>, stalls: super::stalled_goals::Stalls, then: F) -> BodyVerdict
     where
         F: FnOnce(&mut Records<'_, 'n, S>, &Body<'n>, &blaze_typeck::Checked<'static>),
     {
@@ -919,7 +919,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Rebuilds the lowering and the store facts a clean checked record's consumers need,
     /// without running the root body's type check. The caller has verified the record's
     /// identity and type-read certificate against this world's inputs.
-    pub(super) fn check_from_checked_then<'a, F>(&mut self, body: BodyRef<'n>, checked: &blaze_typeck::Checked<'_>, then: F) -> Option<BodyVerdict>
+    pub(super) fn check_from_checked_then<F>(&mut self, body: BodyRef<'n>, checked: &blaze_typeck::Checked<'_>, then: F) -> Option<BodyVerdict>
     where
         F: FnOnce(&mut Records<'_, 'n, S>, &Body<'n>, &blaze_typeck::Checked<'_>),
     {
@@ -1033,7 +1033,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 /// A bodyless method's defaults can fail while checking another item. Its
 /// ranges belong to the declaration. Anchor the verdict at the caller's
 /// start and keep the declaration and expansion location in the message.
-fn check_diagnostics<'a, 'n, S: NamesSource<'n>>(
+fn check_diagnostics<'n, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>, body: &Body<'_>, owner: Ck,
     diags: &[(blaze_typeck::DiagCode, blaze_typeck::Range, std::boxed::Box<str>)],
     filed: &[super::expansion_origin::Filed], verdict: &mut BodyVerdict,
@@ -1076,7 +1076,7 @@ fn check_diagnostics<'a, 'n, S: NamesSource<'n>>(
 }
 
 /// A typed lint's finding with its words, each item named by its path (rule 19).
-fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck::TypedFinding) -> BodyLintFinding {
+fn lint_finding<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck::TypedFinding) -> BodyLintFinding {
     let at = f.at();
     let mut text = String::new();
     let show_item = |text: &mut String, k: blaze_typeck::ItemKey| {
@@ -1217,7 +1217,7 @@ fn local_non_exhaustive_enum_requires_named_variants() {
 /// [`lower`], boxed in `alloc` in a frame of its own ([`ProjectWorld::check_then`]'s frame
 /// holds the box's two words, not the body).
 #[inline(never)]
-fn lower_boxed<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: &Prepares, body: BodyRef<'n>) -> Result<CapBox<Body<'n>>, Refused> {
+fn lower_boxed<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: &Prepares, body: BodyRef<'n>) -> Result<CapBox<Body<'n>>, Refused> {
     let body = lower(r, prepared, body)?;
     Ok({ CapBox::new(body) })
 }

@@ -304,7 +304,7 @@ impl<'s, 'a> AdtFactsInput<'s> {
                                 let h = &mut current.input;
                                 h.tag(0xfa);
                                 hash_failed_type(h, tys, c.ty());
-                                h.u64(((c.as_slice().len()) as u64));
+                                h.u64((c.as_slice().len()) as u64);
                                 for &r in c.as_slice() {
                                     hash_region(h, r);
                                 }
@@ -883,7 +883,7 @@ pub(crate) const IMPLIED_DETAIL: u64 = 8;
 
 const IMPLIED_DOMAIN: &str = "blaze-ladder front2 implied v1";
 
-impl<'a> ImpliedInput {
+impl ImpliedInput {
     pub(crate) fn new() -> Self {
         ImpliedInput {
             laid: Vec::new(),
@@ -1061,14 +1061,14 @@ fn lay_hashed<F: Arity + ?Sized>(
     h: &mut StableHasher, tys: tc::PTys<'_>, ty: tc::PTy, arity: &F,
     col: &[Region], laid: &mut Vec<LaidNode>
 ) -> Result<(), LaidError> {
-    h.u64(((col.len()) as u64));
+    h.u64((col.len()) as u64);
     for &r in col {
         hash_region(h, r);
     }
     let lo = laid.len();
     let len = u32::try_from(col.len()).unwrap_or(u32::MAX);
     let result = { lay_out(tys, ty, arity, len, laid) };
-    h.u64(((laid.len() - lo) as u64));
+    h.u64((laid.len() - lo) as u64);
     for node in laid.as_slice().get(lo..).ok_or(LaidError::Bound { ty })? {
         hash_node(h, node);
     }
@@ -1096,7 +1096,7 @@ fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy) {
             h.u64(ordinal);
         } else if let Some(&node) = tys.get(ty) {
             h.tag(1);
-            let ordinal = ((seen.len()) as u64);
+            let ordinal = (seen.len()) as u64;
             seen.insert(ty.0, ordinal);
             tc::PTys::flat(&[tc::node_shape(node)], &[]).hash_into(h);
             if matches!(node, tc::PNode::Record(..)) {
@@ -1110,7 +1110,7 @@ fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy) {
                     hash_table_error(h, error);
                 }
             }
-            h.u64(((stack.len() - start) as u64));
+            h.u64((stack.len() - start) as u64);
             if let Some(children) = stack.as_mut_slice().get_mut(start..) {
                 children.reverse();
             }

@@ -33,7 +33,7 @@ use crate::engine_answer::Stored;
 ///
 /// [`OpenRefusal`]: blaze_scope::items_record::OpenRefusal
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum ShelfFault {
+pub enum ShelfFault {
     /// The stored answer's page holding the crate's `ImplBucket` row could not be read.
     RowPage { krate: CrateItemKey, why: blaze_engine::pages::PagesError },
     /// A standing `ImplBucket` row has no record key (pages.rs `records`).
@@ -112,7 +112,6 @@ impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
     /// crate, and the first is the one returned (`PublishOnce::set` gives it back).
     fn faulted(&self, fault: ShelfFault) -> Found {
         if let Err(later) = self.fault.set(fault) {
-            drop(later);
         }
         Found::None
     }

@@ -18,7 +18,7 @@ use crate::engine_tasks::Outlined;
 /// Search the planner's outlines, sorted by slot name (engine_tasks::Tasks).
 /// A physical x/mod.rs may have a literal DATA_FILE and a Rust module slot x.rs.
 /// Names and the FileItems loader must agree on which outline supplies its bytes.
-pub(crate) fn checkout_outline<'a, 'h>(
+pub(crate) fn checkout_outline<'a>(
     outlines: &'a [Outlined], real: &str, edition: Option<u8>,
 ) -> Option<&'a Outlined> {
     use blaze_drive::Name;

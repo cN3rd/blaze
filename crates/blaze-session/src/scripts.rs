@@ -1314,7 +1314,6 @@ pub(crate) fn clang_shelf_dir_present(store_dir: &Path, host: &str) -> bool {
     let hex_str = match core::str::from_utf8(&hex) {
         Ok(s) => s,
         Err(err) => {
-            drop(err);
             return false;
         }
     };
@@ -2448,7 +2447,7 @@ fn run(job: &ScriptJob<'_>, checkout: &mut crate::engine_script_reads::ReadList,
 /// Rebases a package-relative sandbox read subject (`file:`, `stat:`, `dir:`, `git:`) under
 /// `prefix` (checkout-relative external package dir) so `collect_reads` tracks the real checkout
 /// leaf path.
-fn rebase_read_subject<'a>(prefix: &str, subject: &str) -> Option<std::string::String> {
+fn rebase_read_subject(prefix: &str, subject: &str) -> Option<std::string::String> {
     let mut out = std::string::String::new();
     if let Some((tag, rel)) = subject.split_once(':') {
         match tag {
