@@ -1,0 +1,5 @@
+disallowed-types = [
+    { path = "std::collections::hash_map::RandomState", reason = "persisted keys must not depend on process-random state" },
+    { path = "std::collections::HashMap", reason = "persisted keys must not depend on randomized map iteration order; use BTreeMap or a fixed-state map" },
+    { path = "std::collections::HashSet", reason = "persisted keys must not depend on randomized set iteration order; use BTreeSet or a fixed-state set" },
+]
