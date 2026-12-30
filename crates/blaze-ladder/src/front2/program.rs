@@ -2500,7 +2500,7 @@ impl FrontEnd for Front2Program<'_> {
         self.store.tys.view()
     }
 
-    fn drop_with_impls<'a>(
+    fn drop_with_impls(
         &self,
         i: usize,
         drop_with_trait: ItemKey,

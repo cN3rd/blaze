@@ -201,7 +201,7 @@ pub enum TableError {
     Twice { cell: Want },
 }
 
-impl<'a> FrozenTable {
+impl FrozenTable {
     /// Every cell `freezing` froze, copied into `alloc`.
     pub fn of<'n, N: NamesSource<'n>>(freezing: &Freezing<'n, '_, N>) -> Result<FrozenTable, TableError> {
         let mut heads = freezing.heads.borrow_mut();

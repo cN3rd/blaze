@@ -297,7 +297,7 @@ pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarat
     assemble(parts, |i| blooms[i], declarations)
 }
 
-fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>) -> Result<RecordBytes, BuildError> {
+fn assemble(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>) -> Result<RecordBytes, BuildError> {
     let inner = declarations.is_none();
     let declarations = declarations.unwrap_or(&[]);
     let mut reaches = <[_]>::to_vec(parts.reaches);

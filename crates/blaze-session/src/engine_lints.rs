@@ -840,7 +840,7 @@ pub(crate) enum UnitKept {
 impl LintsStage {
     /// One file's entered `Lint` task for the `Ready` driver (D187), run directly on a `Ready`
     /// worker concurrently with `BodyCheck`: returns the engine row and what the request keeps.
-    pub(crate) fn lint_one<'a>(&self, root: &Path, one: &Outlined, task: &Task) -> (Done, UnitKept) {
+    pub(crate) fn lint_one(&self, root: &Path, one: &Outlined, task: &Task) -> (Done, UnitKept) {
         let outlined = core::slice::from_ref(one);
         let mut local_counts = LintCounts::default();
         let ran = self.job_of(outlined, task).and_then(|job| {

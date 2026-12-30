@@ -1586,7 +1586,7 @@ fn direct_call_source<'r>(
     clippy::too_many_arguments,
     reason = "export LTO phase borrows command-scoped build tables and consumes walk-only state before assembly"
 )]
-pub(super) fn run_export_lto_phase<'a, 'n>(
+pub(super) fn run_export_lto_phase<'n>(
     workers: core::num::NonZeroU32,
     root: &std::path::Path,
     crates: run_names::RunCrates<'_>,

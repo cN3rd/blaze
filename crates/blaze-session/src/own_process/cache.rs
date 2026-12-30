@@ -310,7 +310,7 @@ pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep]) -> Option<s
     }
 }
 
-pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8]) -> Option<std::vec::Vec<OptInlinedDep>> {
+pub(super) fn decode_opt_inlined_deps_in(bytes: &[u8]) -> Option<std::vec::Vec<OptInlinedDep>> {
     if bytes.len() < 8 || bytes[0..4] != OPT_INLINED_DEPS_MAGIC {
         return None;
     }
@@ -675,7 +675,7 @@ pub(super) struct ImageOptScan<'s, 'f> {
 
 /// Start with actual first answers. Resolve the selected optimized records
 /// before freezing the list so it also carries their baseline proofs.
-pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, F: Front>(
+pub(crate) fn scan_exit_image<'f, 'r, 'm: 'f, F: Front>(
     lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     needs: &mut Needs<'_>,
     storage: &'f ImageOptStorage,
@@ -696,7 +696,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, F: Front>(
 
 /// Malformed opt records prevent checkpointing the scan. Storage errors propagate.
 /// Only resolved overrides contribute code roots.
-pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front>(
+pub(super) fn resolve_image_opt_override<'f, 'r, 'm: 'f, F: Front>(
     lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     probes: impl Iterator<Item = [u8; 32]>,
     rows: &mut ByHash<[u8; 32], start_list::Row, foldhash::fast::FixedState>,

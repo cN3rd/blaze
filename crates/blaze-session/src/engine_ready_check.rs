@@ -58,7 +58,7 @@ enum Standing {
 /// then a refused read ending the run in `Need`, then its defines checked sorted and once (K3).
 /// Its findings count goes on `out`, the one place the engine's row takes it from (a row's
 /// count is the phase path's `Done::findings`: one number, both drivers).
-fn ran_of<'a>(src: &Recorded<'_>, done: Done, standing: Standing, out: &mut Out) -> Ran {
+fn ran_of(src: &Recorded<'_>, done: Done, standing: Standing, out: &mut Out) -> Ran {
     if let Err(refusal) = src.placed(&done.reads) {
         return Ran::Failed(refusal);
     }
@@ -117,7 +117,7 @@ struct SinkLane<'f> {
     chunks: [PublishOnce<SVec<PublishOnce<SunkItem<'f>>>>; SINK_CHUNKS],
 }
 
-impl<'a, 'f> SinkLane<'f> {
+impl<'f> SinkLane<'f> {
     fn new() -> Self {
         Self {
             len: AtomicUsize::new(0),
@@ -224,7 +224,7 @@ impl From<KindError> for EngineCheckError {
     }
 }
 
-impl<'a, 'f> Sink<'f> {
+impl<'f> Sink<'f> {
     /// A request's sink over the body rows `prepare` decided.
     pub(crate) fn new(mut decided: blaze_engine::Buffer) -> Sink<'f> {
 
@@ -302,7 +302,7 @@ impl<'a, 'f> Sink<'f> {
     }
 }
 
-impl<'a, 'f> Sunk<'f> {
+impl<'f> Sunk<'f> {
     /// The typed error a run kept for `name`, taken.
     pub(crate) fn failure(&mut self, name: Name) -> Option<KindError> {
         let at = self.failed.iter().position(|(one, _)| *one == name)?;

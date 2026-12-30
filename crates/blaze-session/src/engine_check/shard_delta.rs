@@ -10,7 +10,7 @@ use crate::CliError;
 
 /// `updated` includes standing rows. An omitted item is a deletion. Keep the original
 /// partition even when a small edit crosses a cold-build sizing boundary.
-pub(super) fn build<'a>(
+pub(super) fn build(
     old: &[&[u8]],
     updated: &[(ItemKey, u128, &[u8])],
     mut enqueue: impl FnMut(ShardId, &[u8]) -> Result<(), CliError>,

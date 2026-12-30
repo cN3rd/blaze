@@ -159,7 +159,7 @@ pub fn module_text<'a>(text: &str, nested: &Nested, copied: &mut dyn FnMut(crate
 /// As [`module_text`], also recording the sorted byte offsets of every synthetic block module
 /// name written into the returned text so `task::lower` can distinguish synthetic blocks
 /// from user-written modules whose names happen to start with [`BLOCK_MODULE`].
-pub(crate) fn module_text_with_blocks<'a>(
+pub(crate) fn module_text_with_blocks(
     text: &str,
     nested: &Nested,
     copied: &mut dyn FnMut(crate::crate_roots::Copied),

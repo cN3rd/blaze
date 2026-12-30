@@ -1283,7 +1283,7 @@ pub const SYNTAX_CODE: &str = "syntax";
 /// diagnostic after a parse error is the recovery's, not the program's). Without one, each
 /// diagnostic is its own error, with rustc's code where rustc has one and its words. Every
 /// kind is named here (no `_`), so a new kind of the lowering is decided, never swept in.
-fn lowering_errors<'a>(findings: &[super::body::BodyFinding], verdict: &mut BodyVerdict) {
+fn lowering_errors(findings: &[super::body::BodyFinding], verdict: &mut BodyVerdict) {
     use blaze_zir::body::form::DiagKind as K;
     use super::body::BodyFinding;
     let diags = || findings.iter().filter_map(|f| match f {

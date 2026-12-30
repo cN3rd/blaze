@@ -6304,7 +6304,7 @@ fn check_embedded_head(bytes: &[u8], key: ItemKey, kind: HeadViewKind, facts: Op
 
 #[cfg(test)]
 /// Encodes one extended zero-copy `BZHV` head record into `alloc`.
-pub(crate) fn encode_extended_head<'a>(input: &ExtendedHeadInput<'_>) -> Result<RecordBytes, HeadRecordError> {
+pub(crate) fn encode_extended_head(input: &ExtendedHeadInput<'_>) -> Result<RecordBytes, HeadRecordError> {
     let alloc = std::alloc::Global;
 
     check_embedded_head(input.raw_bzhd, input.key, input.kind, input.fn_facts)?;

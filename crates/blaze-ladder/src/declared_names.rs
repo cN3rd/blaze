@@ -54,7 +54,7 @@ pub(crate) struct DeclaredNames {
     sorted: bool,
 }
 
-impl<'a> DeclaredNames {
+impl DeclaredNames {
     pub(crate) fn new() -> DeclaredNames {
         DeclaredNames { rows: Vec::new(), text: Vec::new(), sorted: true }
     }

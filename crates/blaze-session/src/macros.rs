@@ -958,7 +958,7 @@ mod elision_tests {
     use super::{ComptimePatch, Edition, Lock, LockId, compute_elided_proc_macros, has_source_indirection};
     use blaze_unit_graph::{HostFeatureSide, Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
 
-    fn unit<'a>(at: u32, name: &str, kind: UnitKind) -> Unit {
+    fn unit(at: u32, name: &str, kind: UnitKind) -> Unit {
         let for_host = matches!(kind, UnitKind::ProcMacro);
         Unit {
             package: LockId(at),

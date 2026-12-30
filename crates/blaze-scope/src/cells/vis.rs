@@ -154,7 +154,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// The module's `RestrictedNotAncestor` errors, ordered by the call each was written by
     /// (`call_of`: each fragment's, `None` for a module's text) and then by their place in its
     /// declarations: the same on every schedule.
-    pub(super) fn vis_errors<'o>(
+    pub(super) fn vis_errors(
         &self,
         bad_vis: &[usize],
         call_of: &[Option<ItemKey>],

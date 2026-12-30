@@ -242,7 +242,7 @@ fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display) -> fmt::Result {
 }
 
 /// Count each class once, retaining the first example and its encounter order.
-fn classes_of<'a, 's, T: Copy>(
+fn classes_of<'s, T: Copy>(
     examples: impl Iterator<Item = (&'s str, T)>,
 ) -> Result<Vec<(&'s str, usize, T)>, fmt::Error> {
     let mut by_class = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));

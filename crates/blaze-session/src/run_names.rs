@@ -1997,7 +1997,7 @@ mod delta_tests {
 
     /// Builds a valid 67-byte `BZTS` record (64-byte header + 3-byte strings tail, intentionally
     /// non-16-byte-multiple so inter-entry 16-byte padding in `BZTI` is exercised).
-    fn make_bzts<'a>(ck: CrateItemKey) -> Vec<u8> {
+    fn make_bzts(ck: CrateItemKey) -> Vec<u8> {
         let mut out = Vec::with_capacity(67);
         out.extend_from_slice(b"BZTS");
         out.extend_from_slice(&1u32.to_le_bytes());

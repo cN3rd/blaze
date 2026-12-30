@@ -21,7 +21,7 @@ impl From<CutError> for crate::engine_check::EngineCheckError {
 
 /// A data file or failed outline has no parts to plan. A planned file must
 /// supply both a verified items record and a recognized edition.
-pub(crate) fn file_cuts<'g>(one: &Outlined) -> Result<Option<FileCuts>, CutError> {
+pub(crate) fn file_cuts(one: &Outlined) -> Result<Option<FileCuts>, CutError> {
     let Ok(record) = &one.made else { return Ok(None) };
     let planned = record.parts.iter().any(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)) | (_, Locate::File { .. })));
     if !planned {
@@ -58,7 +58,7 @@ pub(crate) struct PlanCuts<'o> {
 
 }
 
-impl<'o, 'h, 'g> PlanCuts<'o> {
+impl<'o> PlanCuts<'o> {
     /// A lazy cut table over `outlined`, in `g`: allocates only empty slots until a file is asked.
     pub(crate) fn of(outlined: &'o [Outlined]) -> PlanCuts<'o> {
 

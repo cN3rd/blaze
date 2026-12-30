@@ -251,7 +251,7 @@ pub struct CrateGraph<N> {
     built_from: Vec<u8>,
 }
 
-impl<'a, N: Name> CrateGraph<N> {
+impl<N: Name> CrateGraph<N> {
     /// The graph of `crates` (each dependency an index into it), ordered.
     pub fn new_in(crates: Vec<GraphCrate<N>>, sysroot: Sysroot) -> Result<CrateGraph<N>, GraphError<N>> {
         Self::build(crates, sysroot)
@@ -507,7 +507,7 @@ impl<'n> NameOf for &'n str {
 /// Start in the earliest unfinished sysroot group. An implicit edge always waits on
 /// an earlier group, and an explicit dependency belongs to this group or an earlier
 /// one. Thus every unfinished node we visit has an unfinished explicit dependency.
-fn cycle_of<'a, N: Name>(crates: &[GraphCrate<N>], left: &[usize], built_from: &[u8]) -> Vec<N> {
+fn cycle_of<N: Name>(crates: &[GraphCrate<N>], left: &[usize], built_from: &[u8]) -> Vec<N> {
     let mut path = Vec::new();
     let mut visited = Vec::from_iter(core::iter::repeat_n(usize::MAX, crates.len()));
     let mut out: Vec<N> = Vec::new();

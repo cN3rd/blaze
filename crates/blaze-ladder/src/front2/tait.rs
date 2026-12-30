@@ -201,7 +201,7 @@ pub(crate) struct Definers {
 
 }
 
-impl<'a> Definers {
+impl Definers {
     /// No crate read yet.
     pub(crate) fn new() -> Definers {
 
@@ -215,7 +215,7 @@ impl<'a> Definers {
 
 /// Every fn of crate `krate` (in key order, `each_item`) with each type its `#[define_opaque]`
 /// paths name; a type named by two fns keeps the first.
-fn crate_definers<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize) -> Result<Vec<(LibKey, LibKey)>, DefinerMiss> {
+fn crate_definers<'n, S: NamesSource<'n>>(names: S, krate: usize) -> Result<Vec<(LibKey, LibKey)>, DefinerMiss> {
     let mut rows: Vec<(LibKey, LibKey)> = Vec::new();
     let read = names.each_item(krate, &mut |key, module| {
         if names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function) {

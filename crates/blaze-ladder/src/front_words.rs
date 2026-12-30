@@ -115,7 +115,7 @@ fn strip_raw_quotes(raw: &str) -> Option<&str> {
 /// continuations, `<CR><LF>` normalized to `<LF>` in quoted and raw literals, bare `<CR>` and
 /// invalid escapes refused; continuation whitespace warnings are not fatal. The bytes are in
 /// `alloc`.
-pub(crate) fn string_bytes<'a>(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn string_bytes(text: &str) -> Option<Vec<u8>> {
 
     use parser::unescape::{
         MixedUnit, check_raw_byte_str, check_raw_c_str, check_raw_str, unescape_byte_str,

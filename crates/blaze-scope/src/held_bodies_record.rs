@@ -283,7 +283,7 @@ fn subslice_span(whole: &str, sub: &str) -> Option<(u32, u32)> {
 }
 
 /// Encodes all held bodies of a solved crate (`CrateNames::bodies`) into a `BZHB` v2 record.
-pub fn write<'b>(names: &CrateNames<'_>) -> Result<RecordBytes, HeldBodiesError> {
+pub fn write(names: &CrateNames<'_>) -> Result<RecordBytes, HeldBodiesError> {
     let mut rows: Vec<HeldBodyRow<'_>> = Vec::with_capacity(names.bodies.len());
     for body in names.bodies.iter() {
         let src = &body.src;

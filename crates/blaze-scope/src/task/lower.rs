@@ -2423,7 +2423,7 @@ pub(crate) fn joined<'a>(dir: &str, parts: &[&str]) -> String {
     out
 }
 
-pub(crate) fn module_candidates<'a>(dir: &str, name: &str) -> [String; 4] {
+pub(crate) fn module_candidates(dir: &str, name: &str) -> [String; 4] {
     let mut bl = joined(dir, &[name]);
     let mut rs = bl.clone();
     bl.push_str(".bl");
@@ -3306,18 +3306,18 @@ pub fn lower<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, W>, fra
 /// outer output lists of [`Lowered`] in `scratch` (while long-lived `decls`, `use_locs`,
 /// `prelude`, `macro_use`, and moved member/enum lists stay in `bump`) so dropping `Lowered` after
 /// `Tables::add` leaves zero dead vectors in the crate frame (rule 11).
-pub fn lower_in<'p: 't, 't, 's, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, W>, fragment: Fragment<'_, 't>, bump: &'a ScopeStorage<'a>) -> Lowered<'t> {
+pub fn lower_in<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, W>, fragment: Fragment<'_, 't>, bump: &'a ScopeStorage<'a>) -> Lowered<'t> {
     lower_in_out(cx, fragment, bump)
 }
 
 /// Like [`lower_in`], with distinct allocators for the returned transient [`Lowered`] vectors
 /// (`out_alloc`) and per-call temporaries (`scratch`).
-pub fn lower_in_out<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, W>, fragment: Fragment<'_, 't>, bump: &'a ScopeStorage<'a>) -> Lowered<'t> {
+pub fn lower_in_out<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, W>, fragment: Fragment<'_, 't>, bump: &'a ScopeStorage<'a>) -> Lowered<'t> {
     lower_with_copies(cx, fragment, None, bump)
 }
 
 /// A rewritten block retains file positions for the source slices copied into it.
-pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
+pub(crate) fn lower_with_copies<'p: 't, 't, 's, 'a: 't, W: Walked + ?Sized>(
     cx: LowerCx<'_, 'p, W>,
     fragment: Fragment<'_, 't>,
     copies: Option<(u32, &[crate::crate_roots::Copied])>,
@@ -4425,7 +4425,7 @@ impl fmt::Display for RootNote<'_> {
 
 /// The crate root of the lowered crate `input` under the graph's `plan`; what it could not
 /// make is pushed to `notes`.
-pub fn crate_root<'t, 'a>(
+pub fn crate_root<'t>(
     input: &RootInput<'_, 't>,
     plan: &RootPlan<'t>,
     notes: &mut Vec<RootNote<'t>>,
@@ -4569,7 +4569,7 @@ pub fn crate_root<'t, 'a>(
 /// The crate's tool namespaces: `TOOLS` (`blaze` among them) and the root's
 /// `#![register_tool(..)]`s (`root` is the root file's attributes), sorted, each once. What every
 /// module's lowering reads ([`LowerCx::tools`]) and the root record holds (the cells' tools).
-pub fn crate_tools<'t, 'a>(root: &Attrs<'t>) -> Vec<&'t str> {
+pub fn crate_tools<'t>(root: &Attrs<'t>) -> Vec<&'t str> {
     let mut tools: Vec<&'t str> = <[_]>::to_vec(&TOOLS);
     tools.extend_from_slice(&root.tools);
     tools.sort_unstable();

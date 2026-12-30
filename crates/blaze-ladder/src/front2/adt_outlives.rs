@@ -66,7 +66,7 @@ pub struct OutlivesBuf {
     pub regions: Vec<(Region, Region)>,
 }
 
-impl<'a> OutlivesBuf {
+impl OutlivesBuf {
     pub fn new() -> Self {
         OutlivesBuf { params: Vec::new(), regions: Vec::new() }
     }

@@ -540,7 +540,7 @@ pub(crate) struct Runner<Z: Zygotes> {
     pub(crate) plant: RunPlant,
 }
 
-impl<'b, Z: Zygotes> Runner<Z> {
+impl<Z: Zygotes> Runner<Z> {
     pub(crate) fn new(zygotes: Z, plan: &Config<'_>, host: Host) -> Runner<Z> {
 
         Runner {

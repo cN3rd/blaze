@@ -116,7 +116,7 @@ impl<'m> Standing<'m> {
 /// Paged saves carry the preceding beside indexes. If the overlay did not
 /// touch this partition (including removals), retain it without reading any
 /// task pages, reconstructing the manifest or copying shard payloads.
-pub(super) fn unchanged<'a>(
+pub(super) fn unchanged(
     answer: &Answer<'_>, records: &RecordKeys<'_>, old: &[&[u8]]
 ) -> Result<bool, CliError> {
     let Some(work) = answer.work() else { return Ok(false) };
@@ -270,7 +270,7 @@ pub(super) fn frame_index_key(root: Key) -> Key {
 /// partition to its answer. A projected
 /// answer or another checkout can have a different directory under the same name.
 /// The answer retains the frames independently, including when pinned by JIT.
-pub(super) fn reopen<'a, 'm>(
+pub(super) fn reopen<'m>(
     store: &mut CommandStore<'m, '_>,
     directory: &str,
     base: Option<Key>,

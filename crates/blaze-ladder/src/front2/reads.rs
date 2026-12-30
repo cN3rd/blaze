@@ -458,7 +458,7 @@ pub(crate) fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, modu
 /// sees, so a body of crate A does not read the impl buckets of a crate downstream of A,
 /// whose impls its answer never takes (lane RF13). An inherent question's crate is the self
 /// type's, which the body names, so it is seen: its rows are kept whole.
-pub(crate) fn facts_with_buckets<'a>(
+pub(crate) fn facts_with_buckets(
     questions: &[Question],
     answers: Option<&[u64]>,
     module: tc::ItemKey,

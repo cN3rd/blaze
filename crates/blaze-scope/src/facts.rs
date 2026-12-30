@@ -95,7 +95,7 @@ pub struct RecordFacts<'a, I: Items> {
     pub items: &'a I,
 }
 
-impl<'a, 'b, I: Items> RecordFacts<'a, I> {
+impl<'a, I: Items> RecordFacts<'a, I> {
     pub fn new_in(items: &'a I) -> RecordFacts<'a, I> {
         RecordFacts { items }
     }

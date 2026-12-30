@@ -1348,7 +1348,7 @@ fn extract_clean_signature<'mem>(
     out
 }
 
-fn extract_doc_from_slice<'mem>(
+fn extract_doc_from_slice(
     source: &str,
     item: Option<&Item>,
     attrs: &[Attr],
@@ -1473,7 +1473,7 @@ struct UseTreeEntry<'src> {
 }
 
 /// Iteratively expands a Rust `use` tree (`foo::{a, b::{c as d, self}}`) into `(path, alias)`.
-fn expand_use_tree<'src, 'mem>(
+fn expand_use_tree<'src>(
     tree: &'src str,
     out: &mut Vec<UseBinding<'src>>,
 ) {

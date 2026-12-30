@@ -9852,7 +9852,7 @@ impl<'p> BodyDemand {
     }
 }
 
-impl<'p> RunQueues {
+impl RunQueues {
     fn new(
         runs: &mut [RunPriority],
     ) -> Result<Self, CliError> {
@@ -9954,7 +9954,7 @@ enum StretchDriver<'d, 'f> {
     },
 }
 
-impl<'d, 'a, 'b, 'f> StretchDriver<'d, 'f> {
+impl<'d, 'f> StretchDriver<'d, 'f> {
     fn queues(&self) -> Option<&'d RunQueues> {
         match self {
             StretchDriver::Fixed { .. } => None,
@@ -10117,7 +10117,7 @@ impl WorkerReads {
 
 /// Long-lived Bodies worker. Reuse a member's opened records until it changes or unwinds.
 #[expect(clippy::too_many_arguments, reason = "a stealing worker's edge: each argument one handle of it")]
-fn run_worker_stealing<'s, 'a, 'b, 'f, R: ?Sized + CellDigests>(
+fn run_worker_stealing<'s, 'f, R: ?Sized + CellDigests>(
     shared: &Shared<'s, '_, 'f, '_, R>,
     runs: &[&[One<'f>]],
     queues: &RunQueues,
@@ -10194,7 +10194,7 @@ const fn should_run_inline(run_count: usize) -> bool {
 
 /// Fixed run on the calling thread, shared by Ready and single-run phases.
 #[expect(clippy::too_many_arguments, reason = "a run's edge: each argument one handle of it")]
-fn run_bodies<'s, 'a, 'b, 'f, R: ?Sized + CellDigests>(
+fn run_bodies<'s, 'f, R: ?Sized + CellDigests>(
     shared: &Shared<'s, '_, 'f, '_, R>,
     run: &[One<'f>],
     clock: &Clock,
@@ -10236,7 +10236,7 @@ fn run_bodies<'s, 'a, 'b, 'f, R: ?Sized + CellDigests>(
 }
 
 /// Every body of `rest` refused for one reason, each named (rule 3): how many it took (all).
-fn refuse<'s, 'a, 'b, 'f, R: ?Sized + CellDigests>(
+fn refuse<'s, 'f, R: ?Sized + CellDigests>(
     rest: &[One<'f>],
     why: &'static str,
     scope: Option<(&Shared<'s, '_, 'f, '_, R>, &Group<'_, '_>, &mut LocalBodyMem<'s, 'f>)>,
@@ -10352,7 +10352,7 @@ fn joined_impl_reads_widen_at_the_entry_boundary() {
 /// entry's are). The first slice that was not checked (a refusal, a panic, a frame used up)
 /// decides as the first body that stopped decides an entry: its result and note, the reads of
 /// the slices before it beside its own, none of their findings.
-fn join_slices<'a, 'b, 'f>(
+fn join_slices<'f>(
     entry: &One<'f>,
     slices: &mut SVec<(Buffer, SVec<Ran<'f>>, RunOut)>,
     widening: Option<SliceWidening<'_>>,
@@ -10774,7 +10774,7 @@ impl<'n> HeadSeed<'n> for LazyBodySeed<'_, '_, '_, 'n, '_> {
 /// signal, or unwind). Returns how many bodies it checked (or refused for a fixed slice).
 /// Select staging once per stretch so check-only workers skip both hooks in the body loop.
 #[expect(clippy::too_many_arguments, reason = "a stretch's edge: each argument one handle of it")]
-fn run_stretch_with<'n, 'd, 's, 'a, 'b, 'f, 'r, R: ?Sized + CellDigests, const STAGE: bool>(
+fn run_stretch_with<'n, 'd, 's, 'f, 'r, R: ?Sized + CellDigests, const STAGE: bool>(
     shared: &'n Shared<'s, '_, 'f, 'r, R>,
     driver: &mut StretchDriver<'d, 'f>,
     worker_reads: &mut WorkerReads,
@@ -12512,7 +12512,7 @@ fn widen<'w, 'n, 's: 'n, S: crate::engine_scope_reads::ScopeReads, R: ?Sized + C
     (wide, unfrozen)
 }
 
-fn row_of<'a, R: ?Sized + CellDigests>(mut wide: DistinctIds<'_>, held: &[CellId], data: &[CellId], shared: &Shared<'_, '_, '_, '_, R>, mem: &mut BodyMem) -> SVec<(CellId, ContentId)> {
+fn row_of<R: ?Sized + CellDigests>(mut wide: DistinctIds<'_>, held: &[CellId], data: &[CellId], shared: &Shared<'_, '_, '_, '_, R>, mem: &mut BodyMem) -> SVec<(CellId, ContentId)> {
     mem.allocating = "the row's cell ID hash table";
     for &id in held.iter().chain(data) {
         mem.place(&mut wide, id);
@@ -12624,7 +12624,7 @@ fn add_work(into: &mut WorkBytes, more: &WorkBytes) {
 /// belongs to `own_prefix`, or `InterfaceCell::ModExports` for foreign crates, sorted strictly
 /// ascending by `CellId` with duplicates coalesced via bitwise OR (rule 25). Modules belonging to
 /// crates covered by graph or whole-scope dependencies have no interface cell to filter.
-fn collect_mod_blooms<'n, 's, S: NamesSource<'n>>(
+fn collect_mod_blooms<'n, S: NamesSource<'n>>(
     records: S,
     own_prefix: [u8; 8],
     blooms: &[(ItemKey, u128)],

@@ -2188,7 +2188,7 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
     clippy::too_many_arguments,
     reason = "parallel reachability walk borrows every phase state directly"
 )]
-pub(super) fn walk_remaining_parallel<'a, 'n>(
+pub(super) fn walk_remaining_parallel<'n>(
     root: &std::path::Path,
     crates: run_names::RunCrates<'_>,
     sync_typed: crate::engine_body_record::SyncTypedFrom<'_>,

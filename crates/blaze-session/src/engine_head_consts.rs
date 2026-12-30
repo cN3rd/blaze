@@ -94,7 +94,7 @@ pub(crate) struct EvalSink {
     binding_keys: core::cell::RefCell<blaze_scope::cell_key::BindingKeys>,
 }
 
-impl<'a> EvalSink {
+impl EvalSink {
 }
 
 impl ReadSink for EvalSink {

@@ -339,7 +339,7 @@ pub fn expansion_blocks<'a>(text: &str) -> Result<ExpansionBlocks, StatementsRef
 ///
 /// With the slices of `text` it copied (offsets in `text`, not in the wrapped scan text) and the
 /// sorted byte offsets of every synthetic block module name emitted in the rendered output.
-pub(crate) fn statements_as_items<'a>(
+pub(crate) fn statements_as_items(
     text: &str,
     call: ItemKey,
 ) -> Result<Option<(String, Vec<crate::crate_roots::Copied>, Vec<u32>)>, StatementsRefused> {

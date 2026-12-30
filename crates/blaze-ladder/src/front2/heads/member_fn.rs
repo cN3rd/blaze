@@ -246,7 +246,7 @@ fn push_usize(out: &mut std::string::String, mut n: usize) {
 /// Preserves the receiver (`&self`, `&mut self`, `self`, ...), generic parameters, return type,
 /// `using` capability clauses, `where` clauses, `unsafe`/`async`/`const`/`pure` qualifiers,
 /// and forwards all non-receiver arguments cleanly to `(<delegate_expr>).<method_name>(...)`.
-pub(crate) fn synthesize_delegated_method<'a>(
+pub(crate) fn synthesize_delegated_method(
     trait_fn_text: &str,
     method_name: &str,
     delegate_expr: &str,

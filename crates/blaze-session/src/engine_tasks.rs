@@ -339,7 +339,7 @@ pub(crate) fn failed<'a>(task: &Task) -> Done {
 /// read list names each cell once (rules 21, 25). The row stands until one of them moves, and is
 /// then entered again once (invariant 7); with no read it is [`failed`]'s, owed. No cell, one
 /// finding (the failure itself), the failure's out.
-pub(crate) fn failed_with<'a>(task: &Task, reads: SVec<(CellId, ContentId)>) -> Done {
+pub(crate) fn failed_with(task: &Task, reads: SVec<(CellId, ContentId)>) -> Done {
     let mut reads = reads;
     if reads.len() > 1 {
         reads.sort_unstable_by_key(|(id, _)| *id);

@@ -3589,7 +3589,7 @@ fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink, sig: &FnSig<'_>) -> Result
 /// The own lifetimes (by index in `own`) that a bound or where clause of `v` names: a
 /// lifetime's own bounds (`'a: 'b` names both), a where clause `'a: 'b`, and a type
 /// parameter's bound or a type's where clause whose text writes `'a`.
-fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)]) -> Result<CapVec<bool>, Why>
+fn bounded_lifetimes(v: &ZirBodyView<'_>, own: &[(Name, &str)]) -> Result<CapVec<bool>, Why>
 {
     let mut out = CapVec::with_capacity(own.len());
     out.resize(own.len(), false);
@@ -4405,7 +4405,7 @@ pub(super) fn lower_alloc<'n, S: super::source::NamesSource<'n>>(names: S, key: 
     })()
 }
 
-fn lower_in_with_scratch<'a, 's, 'n, S: super::source::NamesSource<'n>>(
+fn lower_in_with_scratch<'n, S: super::source::NamesSource<'n>>(
     names: S,
     key: LibKey,
     text: &'n str,
@@ -4509,7 +4509,7 @@ impl Member<'_> {
 
 /// The members of trait or impl `key` from `Names::members`: those written in its body and
 /// those a macro call there expands to (core's `impl u32 { uint_impl! { .. } }`), one list.
-fn members<'a, 'n, S: super::source::NamesSource<'n>>(names: S, key: LibKey) -> Result<CapVec<Member<'n>>, HeadError>
+fn members<'n, S: super::source::NamesSource<'n>>(names: S, key: LibKey) -> Result<CapVec<Member<'n>>, HeadError>
 {
     names.crate_of(key).ok_or(HeadError::NoText(key))?;
     if !names.has_text(key) {

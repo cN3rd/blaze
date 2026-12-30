@@ -287,7 +287,7 @@ pub fn encode<'b>(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordErr
     encode_in(names)
 }
 
-fn encode_in<'b>(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordError> {
+fn encode_in(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordError> {
     if names.cfg.eval("test") != Some(true) {
         return Err(TestsRecordError::NotATestUnit { krate: names.key });
     }

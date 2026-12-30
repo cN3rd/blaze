@@ -103,7 +103,7 @@ pub(crate) fn body_blocks<'a>(krate: blaze_ids::id::CrateItemKey, body: ItemKey,
 
 /// [`body_blocks`] from an already-scanned `nested` and mapped `hand` block modules (used for both
 /// direct library bodies and head-level anonymous constants mapped onto their enclosing item).
-pub(crate) fn body_blocks_from<'a>(
+pub(crate) fn body_blocks_from(
     krate: blaze_ids::id::CrateItemKey,
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,

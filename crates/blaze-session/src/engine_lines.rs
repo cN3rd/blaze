@@ -1800,7 +1800,7 @@ struct Drawn {
     reused: usize,
 }
 
-impl<'a> Drawn {
+impl Drawn {
     fn new() -> Self {
         Drawn { index: SVec::new(), stream: SVec::new(), rows: 0, section_ids: 0, reused: 0 }
     }
@@ -2164,7 +2164,7 @@ struct Sectioned<'p, 'm> {
 impl<'m> Sectioned<'_, 'm> {
     /// The run `which` of `path` drawn as one section and stored under `key`.
     #[expect(clippy::too_many_arguments, reason = "one section's inputs, each a different one")]
-    fn draw_section<'a, 'f>(&mut self, root: &Path, key: ContentId, path: &'f str, which: core::ops::Range<usize>, scratch: &mut print::Placing, shown: &mut print::Shown<'f>, out: &Capture<'m, '_>) -> Result<(), CliError> {
+    fn draw_section<'f>(&mut self, root: &Path, key: ContentId, path: &'f str, which: core::ops::Range<usize>, scratch: &mut print::Placing, shown: &mut print::Shown<'f>, out: &Capture<'m, '_>) -> Result<(), CliError> {
         let before = Before::of(shown);
         let gap = print::frame_gap(shown);
         out.open_section();
@@ -2199,7 +2199,7 @@ impl<'m> Sectioned<'_, 'm> {
     }
 }
 
-impl<'p, 'm, 'a, 's, 'f> Files<'f, Capture<'m, 's>> for Sectioned<'p, 'm> {
+impl<'p, 'm, 's, 'f> Files<'f, Capture<'m, 's>> for Sectioned<'p, 'm> {
     fn print(&mut self, root: &Path, found: &Found<'_, 'f>, scratch: &mut print::Placing, shown: &mut print::Shown<'f>, out: &Capture<'m, 's>) -> Result<(), CliError> {
         let Found { prints, wanted, runs } = *found;
         // Each run's plan, and the paths read now: each a file a run of which is not stored.
@@ -2503,7 +2503,7 @@ impl<'m> ViewSlot<'m> {
 
     /// Prepare the current answer's immutable rendering. The fresh printer
     /// owns ordering, grouping, fix-id widths and counts, including when a drawing stands.
-    fn draw<'a, 'b>(
+    fn draw<'b>(
         &self, root: &Path, blocks: impl Iterator<Item = (Name, &'b [u8])> + Clone,
         sources: &Sources, shown: &mut print::Shown<'_>
     ) -> Result<(Tally, PendingRender), CliError> {
@@ -2513,7 +2513,7 @@ impl<'m> ViewSlot<'m> {
     /// [`ViewSlot::draw`] with each file's text digest (`texts`, [`texts_of`]): a stored file
     /// section whose key stands is written out with its file not read ([`Sectioned`]).
     #[expect(clippy::too_many_arguments, reason = "draw's inputs and the sweep's digests")]
-    fn draw_with<'a, 'b>(
+    fn draw_with<'b>(
         &self, root: &Path, blocks: impl Iterator<Item = (Name, &'b [u8])> + Clone,
         sources: &Sources, shown: &mut print::Shown<'_>,
         texts: Option<&Texts>,

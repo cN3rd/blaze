@@ -9761,7 +9761,7 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
             fn cfg(&self, _: &blaze_expand::TokenStream) -> Result<bool, blaze_expand::HostError> { Ok(false) }
             fn include(&self, _: &str, _: blaze_expand::IncludeAs) -> Result<blaze_expand::Included<'_>, blaze_expand::HostError> { Ok(blaze_expand::Included::Missing) }
             fn place(&self, _: blaze_expand::PlaceOf) -> Result<blaze_expand::Place<'_>, blaze_expand::HostError> { Ok(blaze_expand::Place::Number(1)) }
-            fn run_proc_macro<'a>(&self, _: &MacroDefinition, _: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
+            fn run_proc_macro(&self, _: &MacroDefinition, _: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
                 Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused })
             }
         }

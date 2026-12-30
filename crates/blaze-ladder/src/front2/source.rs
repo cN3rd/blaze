@@ -2665,7 +2665,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         names::traits_in_scope::<&'n str, _>(self, module)
     }
 
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
         names::traits_exported_for::<&'n str, _>(self, target, caller)
     }
 

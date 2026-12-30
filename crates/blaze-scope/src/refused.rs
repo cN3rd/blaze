@@ -130,7 +130,7 @@ impl<C: ExpandCx> ExpandCx for Watched<'_, '_, C> {
         self.inner.place_of_call(what, call)
     }
 
-    fn run_proc_macro<'b>(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         self.inner.run_proc_macro(def, call)
     }
 }

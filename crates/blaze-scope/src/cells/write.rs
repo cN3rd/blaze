@@ -219,7 +219,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// The whole scope of `module` as the record holds it, and how many of its imports and
     /// calls the core left outside what it follows or undecided (with one, the scope is not
     /// the answer); `None` for a key that is no module of this crate.
-    pub(crate) fn scope<'o>(&self, ix: &WriteIndex<N>, module: ItemKey) -> Option<(ScopeBuilder<N>, u32)> {
+    pub(crate) fn scope(&self, ix: &WriteIndex<N>, module: ItemKey) -> Option<(ScopeBuilder<N>, u32)> {
         let mut storage = ScopeBuilder::<N>::new(module);
         let out = &mut storage;
         let (m, mut unknown) = self.written(out)?;

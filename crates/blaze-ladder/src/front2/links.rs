@@ -1794,7 +1794,7 @@ pub fn own() {}
             fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
                 (krate == 1).then_some(RUNNER)
             }
-            fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+            fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
                 let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
                 let has_ident = |needle: &str| (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle);
                 let text = match (call.kind, def.proc_name()) {

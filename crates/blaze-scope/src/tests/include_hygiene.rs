@@ -112,7 +112,7 @@ impl SourceTexts<'static> for WorldSources {
         (krate == self.1).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(
+    fn run_proc_macro(
         &self,
         _: usize,
         def: &MacroDefinition,

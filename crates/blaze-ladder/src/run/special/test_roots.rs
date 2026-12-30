@@ -81,7 +81,7 @@ fn has_termination<'n, S: NamesSource<'n>>(names: S, lang_crates: &[usize]) -> b
 /// `#[lang = "start"]` item. `exports`: the Rust fns the test binary's C calls, each a root row
 /// before the personality's, as a program's ([`super::run_roots`]).
 #[expect(clippy::too_many_arguments, reason = "each is one input of the test's roots, named at the call")]
-pub fn test_roots<'n, 'a, S: NamesSource<'n>>(
+pub fn test_roots<'n, S: NamesSource<'n>>(
     names: S,
     test: LibKey,
     lang_crates: &[usize],

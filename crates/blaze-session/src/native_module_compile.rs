@@ -8391,7 +8391,7 @@ use crate::own_process::TestValue;
     }
 
     // mac (0) -> reader (1, build.rs 2) -> meta (3, build.rs 4, links="meta").
-    fn script_links_graph<'a>() -> UnitGraph {
+    fn script_links_graph() -> UnitGraph {
         let edition = edition::PackageEdition::of_manifest("2021").must("2021");
         let unit = |pkg, name: &str, kind, deps: &[(&str, u32)]| {
             host_unit(edition, LockId(pkg), name, "0.1.0", kind, deps)

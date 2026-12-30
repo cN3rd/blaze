@@ -264,16 +264,16 @@ pub const MAX_USE_DEPTH: u32 = 16;
 /// The surface record of `text` holding `bodies`, its names read through `names`; `root` the
 /// root module of the text's crate (what a body `macro_rules!`'s `$crate` names). Scratch and
 /// the record are in `alloc`.
-pub fn file_surface<'a, 'o, N: BodyNames<'a>>(names: &N, root: ItemKey, text: &'a str, bodies: &[BodyAt], plant: Plant) -> FileSurface {
+pub fn file_surface<'a, N: BodyNames<'a>>(names: &N, root: ItemKey, text: &'a str, bodies: &[BodyAt], plant: Plant) -> FileSurface {
     walk_surface(names, root, text, bodies, plant)
 }
 
 /// Like [`file_surface`], using the caller's owner or textual prefix when available.
-pub fn file_surface_placed<'a, 'o, N: BodyNames<'a>>(names: &N, root: ItemKey, text: &'a str, bodies: &[PlacedBodyAt], plant: Plant) -> FileSurface {
+pub fn file_surface_placed<'a, N: BodyNames<'a>>(names: &N, root: ItemKey, text: &'a str, bodies: &[PlacedBodyAt], plant: Plant) -> FileSurface {
     walk_surface(names, root, text, bodies, plant)
 }
 
-fn walk_surface<'a, 'o, N: BodyNames<'a>, B: Copy + Into<PlacedBodyAt>>(names: &N, root: ItemKey, text: &'a str, bodies: &[B], plant: Plant) -> FileSurface {
+fn walk_surface<'a, N: BodyNames<'a>, B: Copy + Into<PlacedBodyAt>>(names: &N, root: ItemKey, text: &'a str, bodies: &[B], plant: Plant) -> FileSurface {
     let logged = Logged {
         names,
         reads: RefCell::new(Vec::new()),
@@ -372,7 +372,7 @@ fn source_bytes(src: Option<MacroSrc<'_>>) -> [u8; 32] {
 
 const SURFACE_READ_DOMAIN: &str = "blaze-scope surface read 1";
 
-impl<'o, N> Logged<'_, N> {
+impl<N> Logged<'_, N> {
     /// Keep each body's prefix distinct when sorting and deduplicating reads.
     fn note_cut(&self, module: ItemKey, owner: Option<ItemKey>, body: u32, cut: Option<u32>) -> Option<u32> {
         let mut h = Hasher::new(SURFACE_READ_DOMAIN);
@@ -532,7 +532,7 @@ enum Local {
     Import(usize),
 }
 
-impl<'t, 's> Locals<'t> {
+impl<'t> Locals<'t> {
     fn index(text: &'t str, nested: &Nested) -> Self {
         let mut out = Self {
             rules: Vec::new(),
@@ -643,7 +643,7 @@ struct Pass<'p, 'r, N> {
     cut: Option<u32>,
 }
 
-impl<'a, 'p, 'r, 'o, N: BodyNames<'a>> Pass<'p, 'r, N> {
+impl<'a, 'p, 'r, N: BodyNames<'a>> Pass<'p, 'r, N> {
     /// Why the body `text` is a surface body, or `None`.
     fn body(&mut self, text: &'a str) -> Option<SurfaceWhy> {
         let nested = {  scan(text) };

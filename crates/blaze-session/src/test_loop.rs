@@ -1583,7 +1583,7 @@ fn file<'a>(
 
 /// Writes the suite's new head and postings: every old row that did not move, every row that
 /// did, and the reads they ask (a read's newest digest wins).
-fn write_records<'a>(current: &mut Current<'_, '_>, out: &mut Vec<Effect>) -> Result<(), LoopError> {
+fn write_records(current: &mut Current<'_, '_>, out: &mut Vec<Effect>) -> Result<(), LoopError> {
     {
         let suite = current.suite;
         current.changes.sort_by_key(|change| change.test);

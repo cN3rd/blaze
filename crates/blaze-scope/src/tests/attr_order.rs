@@ -125,7 +125,7 @@ impl<'a> SourceTexts<'a> for World {
         self.order
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let bump = |n: &AtomicU32, yes: bool| {
             if yes {

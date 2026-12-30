@@ -488,7 +488,7 @@ impl<'a> BodyScope<'a> {
     /// list's digest, the impl rows' digest (version 3), the blocks (module, origin byte, ordinal or `u32::MAX`, parent or zeros, the declared
     /// names, the scope's own record bytes), the impls (key, module, header), the locals (key,
     /// module, name), the outermost blocks and their cut (`u32::MAX` for absent).
-    pub fn write<'o>(&self) -> Result<Vec<u8>, BuildError> {
+    pub fn write(&self) -> Result<Vec<u8>, BuildError> {
         let mut out: Vec<u8> = Vec::new();
         out.extend_from_slice(&MAGIC);
         out.extend_from_slice(&BODY_SCOPE_VERSION.to_le_bytes());

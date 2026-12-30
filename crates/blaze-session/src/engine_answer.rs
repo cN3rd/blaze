@@ -6356,7 +6356,7 @@ mod reach_shard_tests {
 
     /// Minimal valid `CrateScope` whole drive record listing `expansions` in its expansion
     /// directory for the bottom-up Merkle test.
-    pub(super) fn test_scope_record<'a>(krate: Name, expansions: &[Key]) -> std::vec::Vec<u8> {
+    pub(super) fn test_scope_record(krate: Name, expansions: &[Key]) -> std::vec::Vec<u8> {
         use blaze_scope::expansion_records::{DIRECTORY_FORM, DIRECTORY_ROW};
         let count = u32::try_from(expansions.len()).expect("a u32 of calls");
         let mut dir = std::vec::Vec::new();

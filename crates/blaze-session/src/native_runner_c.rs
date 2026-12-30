@@ -1460,7 +1460,7 @@ impl<'b> CheckoutHasher<'b> {
 /// `target`, and `.blaze`, refusing symlinks that escape `pkg_dir`, directory cycles, and
 /// invalid path components), sorts relative file paths, and computes a content-addressed BLAKE3
 /// digest over `(rel_path, executable, len, file_bytes)`.
-fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s CTaskStorage) -> Result<CheckoutWalk, CTaskWhy<'s>>
+fn walk_checkout_pkg<'s>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s CTaskStorage) -> Result<CheckoutWalk, CTaskWhy<'s>>
 {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     let real_pkg = std::fs::canonicalize(pkg_dir).map_err(|e| lay(format_args!("{pkg_dir}: {e}")))?;

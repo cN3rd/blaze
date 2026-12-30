@@ -890,7 +890,7 @@ impl<'n> LazyProgram<'n, &'n crate::front2::source::Records<'n>> {
 /// Both lazy constructors place the program owner at crate zero. The lang-item index
 /// can also see unlinked sysroot crates, including bstd for a `#![no_std]` dependency.
 /// Only the owner and the sorted, unique explicit shims seed the link walk.
-fn export_roots<'a>(crate_count: usize, shims: &[usize]) -> CapVec<usize> {
+fn export_roots(crate_count: usize, shims: &[usize]) -> CapVec<usize> {
     {
         let mut roots = CapVec::with_capacity(1 + shims.len());
         if crate_count != 0 && shims.first() != Some(&0) {

@@ -261,7 +261,7 @@ impl<'t> InputTokens<'t> {
     /// input's first word) of its first word: the origin column's input indexes
     /// ([`blaze_expand::origin_column::InputIndex::Aligned`]). An invisible delimiter, which
     /// writes nothing, is `None`. A range outside the stream has no written tokens.
-    pub fn written<'b>(&self) -> Vec<Option<u32>> {
+    pub fn written(&self) -> Vec<Option<u32>> {
         let Some(range) = self.range() else { return Vec::new() };
         let mut out = Vec::with_capacity(range.len());
         for token in self.start..self.end {

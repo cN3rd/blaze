@@ -1151,7 +1151,7 @@ pub(crate) fn forward(stored: &Stored<'_>, moved: &[Moved], woken: &[(Name, Woke
 /// Second-wave forward wake from cells moved by freshly executed `Signature` / `ImplBucket`
 /// tasks: collects readers of `moved` (sorted by `CellId`), filters by each reader's stored read
 /// list ([`forward`]), and returns the deduplicated sorted entering reader names.
-pub(crate) fn wake_from_moved<'a>(
+pub(crate) fn wake_from_moved(
     stored: &Stored<'_>,
     moved: &[Moved],
 ) -> Result<SVec<Name>, CliError> {

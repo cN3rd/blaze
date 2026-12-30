@@ -3749,7 +3749,7 @@ impl<'a> ItemsRecord<'a> {
 
     /// Read the reusable portion of [`CrateNames::code_unit`].
     /// Check all counts before allocating, even on the header-only open path.
-    pub fn code_inventory_checked<'b>(&self) -> Result<CodeInventory<'a>, IncompleteReason> {
+    pub fn code_inventory_checked(&self) -> Result<CodeInventory<'a>, IncompleteReason> {
         use IncompleteReason::InvalidInventory;
         let bytes = self.bytes.get(HEADER..self.offsets[T_FILES]).ok_or(InvalidInventory)?;
         if bytes.is_empty() {

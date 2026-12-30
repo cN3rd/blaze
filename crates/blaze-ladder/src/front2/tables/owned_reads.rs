@@ -134,7 +134,7 @@ pub struct OwnedRecorder {
     bloom_buf: RefCell<Vec<(ItemKey, u128)>>,
 }
 
-impl<'a> OwnedRecorder {
+impl OwnedRecorder {
     pub fn new(o: OwnedRecorderOpts) -> OwnedRecorder {
         OwnedRecorder {
             owning: o.owning,

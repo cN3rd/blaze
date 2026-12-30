@@ -31,7 +31,7 @@ pub(crate) struct SurfaceNames<'n, S> {
     sources: RefCell<Map<ItemKey, MacroSrc<'n>, foldhash::fast::FixedState>>,
 }
 
-impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, S> {
+impl<'n, S: NamesSource<'n>> SurfaceNames<'n, S> {
     pub(crate) fn new(names: S) -> SurfaceNames<'n, S> {
         SurfaceNames { names, sources: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))) }
     }
@@ -145,7 +145,7 @@ impl core::fmt::Display for SurfaceError {
 /// body's range, module and placement) and the record (its surface bodies and its read list). `text` is
 /// the file's text in crate `krate`; `bodies` the bodies in it the caller lowers, each with its
 /// module. Scratch and the record are in `alloc`.
-pub fn surface_of<'n, 'o, S: NamesSource<'n>>(names: S, krate: usize, text: &'n str, bodies: &[PlacedBodyAt], plant: Plant) -> Result<(ContentId, FileSurface), SurfaceError> {
+pub fn surface_of<'n, S: NamesSource<'n>>(names: S, krate: usize, text: &'n str, bodies: &[PlacedBodyAt], plant: Plant) -> Result<(ContentId, FileSurface), SurfaceError> {
     let root = names.root_module(krate).ok_or(SurfaceError::NoRoot { krate })?;
     let read = SurfaceNames::new(names);
     let record = file_surface_placed(&read, root, text, bodies, plant);

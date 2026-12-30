@@ -113,7 +113,7 @@ impl<'a> PackagePath<'a> {
     /// world placed the crate's package at. `None` when its `..`s climb above the root of that
     /// space: no file of it is meant (except under the checkout tree `/0`, where leading `..`
     /// segments above the workspace root are preserved as `/0/../../<tail>`).
-    pub fn in_package<'b>(self, package: &str) -> Option<String> {
+    pub fn in_package(self, package: &str) -> Option<String> {
         if let Some(pkg_rest) = strip_checkout_tree(package) {
             let (mut up, mut at) = { segments_with_up(pkg_rest) };
             for segment in self.0.split('/').filter(|s| !s.is_empty()) {
@@ -170,7 +170,7 @@ fn strip_checkout_tree(path: &str) -> Option<&str> {
 }
 
 /// Normalizes a relative path, preserving any leading `..` count that climbs above its root.
-fn segments_with_up<'p, 'b>(path: &'p str) -> (usize, Vec<&'p str>) {
+fn segments_with_up<'p>(path: &'p str) -> (usize, Vec<&'p str>) {
     let mut up = 0usize;
     let mut out = Vec::new();
     for segment in path.split('/') {

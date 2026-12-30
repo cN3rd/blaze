@@ -99,7 +99,7 @@ pub struct Demanded {
 pub struct DemandedOpts {
 }
 
-impl<'a> Demanded {
+impl Demanded {
     pub fn new(opts: DemandedOpts) -> Demanded {
         Demanded { groups: Vec::new(), by_module: HashMap::with_hasher(foldhash::fast::FixedState::default()), solves: 0, deepest: 0 }
     }
@@ -201,7 +201,7 @@ where
 }
 
 /// Keeps a solved group; one already held must be the same record.
-fn keep<'a, R>(into: &mut Demanded, g: NameGroup) -> Result<(), DemandError<R>> {
+fn keep<R>(into: &mut Demanded, g: NameGroup) -> Result<(), DemandError<R>> {
     let Some(&first) = g.members.first() else { return Ok(()) };
     if let Some(&i) = into.by_module.get(&first) {
         let held = into.groups.get(i).ok_or(DemandError::Recut { module: first })?;

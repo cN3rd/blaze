@@ -2786,7 +2786,7 @@ struct ComputedScript<'w> {
 /// Collects `(subject, build_script_unit, side)` for every directly-read script run plus every
 /// transitive `links_closure` producer script on the reader's `Side` (Issue #2894), sorted by
 /// `(subject, script)` and deduplicated by `subject`.
-fn collect_script_runs_with_links<'s>(
+fn collect_script_runs_with_links(
     graph: &blaze_unit_graph::UnitGraph,
     initial: impl IntoIterator<Item = (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)>,
 ) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {

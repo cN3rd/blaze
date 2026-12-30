@@ -95,7 +95,7 @@ impl core::fmt::Display for RecordsError {
 /// Runs the cell core on one crate's module tree under `root`. As in [`crate::cells_count`],
 /// `expand` makes each expansion and [`ScopeFacts::with_expansion`] lends it to the solver.
 /// Then `visit` receives each module's records in module key order.
-pub fn module_records<'a, F: ScopeFacts>(
+pub fn module_records<F: ScopeFacts>(
     facts: &F,
     root: ItemKey,
     expand: &dyn Fn(ItemKey, Def),

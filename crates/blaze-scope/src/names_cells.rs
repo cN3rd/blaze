@@ -3269,7 +3269,7 @@ const LEAF_SIZE: usize = 1 + TABLE_ROW;
 const BRANCH_HEAD: usize = 1 + 2 + 16;
 
 impl CellDirectory {
-    pub fn encode_at<'b>(&self, root: DirectoryRoot) -> Result<Vec<u8>, CellsError> {
+    pub fn encode_at(&self, root: DirectoryRoot) -> Result<Vec<u8>, CellsError> {
         self.check_root(root)?;
         let mut out = Vec::with_capacity(DIRECTORY_HEADER + (root.rows as usize) * LEAF_SIZE);
         out.extend_from_slice(&DIRECTORY_MAGIC);

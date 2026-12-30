@@ -225,7 +225,7 @@ fn text(out: &mut Vec<u8>, s: &str) -> Result<(), BuildError> {
     Ok(())
 }
 
-fn encode<'b>(row: Declaration<'_>, members: &[MemberView<'_>]) -> Result<Vec<u8>, BuildError> {
+fn encode(row: Declaration<'_>, members: &[MemberView<'_>]) -> Result<Vec<u8>, BuildError> {
     let mut out = Vec::new();
     out.push(row.kind.byte());
     out.push(u8::from(row.self_key.is_some()) * SELF | u8::from(row.trait_key.is_some()) * TRAIT | u8::from(row.blanket) * BLANKET);
@@ -286,7 +286,7 @@ fn members<'a>(
     Ok(())
 }
 
-pub(crate) fn project<'a, 'b>(
+pub(crate) fn project<'a>(
     names: &CrateNames<'a>,
     built: &Built<'_, 'a>,
     public: &HashSet<ItemKey, foldhash::fast::FixedState>,

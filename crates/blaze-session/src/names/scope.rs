@@ -277,7 +277,7 @@ impl<'t, 'n> SourceTexts<'n> for ParTexts<'t, 'n> {
         }
     }
 
-    fn par_proc_macro<'b>(
+    fn par_proc_macro(
         &self,
         krate: usize,
         def: &blaze_expand::MacroDefinition,

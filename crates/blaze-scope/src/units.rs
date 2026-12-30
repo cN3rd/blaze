@@ -719,7 +719,7 @@ fn numbered<'a>(prefix: &str, n: u32) -> String {
 
 /// `base` (ending in `/`) joined with `root`, its `.` and `..` taken out by text; `None` when a
 /// `..` leaves `base`.
-fn joined_root<'a>(base: &str, root: &str) -> Option<String> {
+fn joined_root(base: &str, root: &str) -> Option<String> {
     let mut parts = Vec::new();
     for part in root.split('/') {
         match part {

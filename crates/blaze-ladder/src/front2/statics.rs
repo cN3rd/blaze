@@ -171,7 +171,7 @@ enum StaticHeadError {
 ///   evaluated as a Rust constant body).
 /// - `Ok(None)`: `k` is a Rust static (`out` untouched).
 /// - `Err(())`: `k`'s head or attributes were refused; the refusal words are written into `out`.
-pub(crate) fn foreign_static_of<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn foreign_static_of<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     k: ItemKey,
     out: &mut std::string::String,

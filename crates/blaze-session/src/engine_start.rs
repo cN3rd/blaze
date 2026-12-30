@@ -2689,7 +2689,7 @@ fn run_program_with(
 /// dependencies from it (native_image.rs `closure`, link order its own), so a crate the test
 /// does not reach is never read; the run's closure (run_names.rs `closure_in`) is a body walk's,
 /// which a test program has none of before its tests start. COST: O(crates) keys, per suite.
-fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize) -> std::vec::Vec<crate::engine_seeds::CrateAt> {
+fn suite_closure(list: &blaze_world::crate_list::CrateList<'_>, test: usize) -> std::vec::Vec<crate::engine_seeds::CrateAt> {
     // Only `key` is read (`image_for` checks the walk's crates against the keys handed).
     let at_of = |at: usize| {
         let key = list.key(at);

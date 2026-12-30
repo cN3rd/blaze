@@ -766,7 +766,7 @@ pub fn prepare<'n, 'a>(names: &'n CrateNames<'n>) -> Result<Prepared<'n>, Expans
 /// and its record's column are empty, and its reader answers "no origins kept". Any other
 /// origins error (a column that could not be made) refuses the write
 /// ([`ExpansionRecordsError::Origins`], from [`prepare`]).
-pub fn write<'a>(names: &CrateNames<'_>) -> Result<Split, ExpansionRecordsError> {
+pub fn write(names: &CrateNames<'_>) -> Result<Split, ExpansionRecordsError> {
     let prepared = prepare(names)?;
     let n_rec = prepared.unique.len();
     let mut stored_keys: Vec<ContentId> = Vec::with_capacity(n_rec);

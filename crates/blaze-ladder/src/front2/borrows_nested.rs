@@ -1173,7 +1173,7 @@ fn non_local_bound(
 /// - Late -> Owner / Late -> Late: propagates `from` downward to its loosest owner-side lower
 ///   bound `L` in `known` (`from: L`), returning `None` when none exists (so `escapes_closure`
 ///   reports E0521 for `Late -> Owner`, and unpropagatable `Late -> Late` stays `NestedOutlives`).
-pub(crate) fn propagate_nested_requirement<'a>(
+pub(crate) fn propagate_nested_requirement(
     externals: &[(Origin, External)],
     known: &[(Origin, Origin)],
     from: Origin,

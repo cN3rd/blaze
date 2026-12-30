@@ -338,7 +338,7 @@ pub(crate) struct ConstTable {
 
 }
 
-impl<'a> ConstTable {
+impl ConstTable {
     pub(crate) fn new() -> ConstTable {
         ConstTable {
             rows: Map::with_hasher(FixedState::default()),

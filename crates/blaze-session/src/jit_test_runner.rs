@@ -545,7 +545,7 @@ pub(crate) trait RowSfiProbe {
     /// Returns the isolation classification for flat row `row`.
     fn classify_row(&self, row: u32) -> IsolationRoute;
     /// Executes flat row `row` in-process when classified as `IsolationRoute::InProcessJitSfi`.
-    fn run_in_process_row<'a>(
+    fn run_in_process_row(
         &self,
         row: u32,
         budget: Nanos,
@@ -569,7 +569,7 @@ pub(crate) struct HybridJitZygotes<'p, Z: Zygotes, P: RowSfiProbe> {
 
 }
 
-impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'p, Z, P> {
+impl<'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'p, Z, P> {
     pub(crate) fn new(inner: Z, probe: &'p P, width: usize) -> Self {
 
         Self {

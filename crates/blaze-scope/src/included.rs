@@ -26,7 +26,7 @@ use alloc::string::String;
 /// [`crate::include_place::served_tree`] anchors paths at the package for registry crates,
 /// the repository for Git dependencies, and the workspace for members. Only members can
 /// climb above that tree with relative paths (#1638). A refused path gives `None`.
-pub fn included_file<'a>(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, written: &str) -> Option<String> {
+pub fn included_file(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, written: &str) -> Option<String> {
     crate::include_place::include_place(package, seen, calling, written).map(|place| place.path)
 }
 

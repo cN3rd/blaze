@@ -1052,7 +1052,7 @@ impl<'n> Locals<'n> {
     /// (`"const _: TY = { <expr> };"`), maps each block back to the enclosing library item's
     /// `blaze-scope` block modules (`self.head_anons`).
     #[expect(clippy::too_many_arguments, reason = "one shared lookup of a body's block modules across keep, body_blocks, and PatternBlocks")]
-    pub(super) fn body_block_modules<'a, S: NamesSource<'n>>(
+    pub(super) fn body_block_modules<S: NamesSource<'n>>(
         &self,
         names: S,
         keys: &Keys,

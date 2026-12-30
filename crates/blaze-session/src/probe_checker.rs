@@ -1585,7 +1585,7 @@ impl BodySources for ProbeBodySources<'_> {
         None
     }
 
-    fn run_proc_macro<'b>(
+    fn run_proc_macro(
         &self,
         _krate: usize,
         _def: &blaze_expand::MacroDefinition,

@@ -505,7 +505,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 
     /// Counts one lookup, or stops with the disagreement.
     #[expect(clippy::too_many_arguments, reason = "one lookup's facts, each named at the call")]
-    fn judge<'o>(
+    fn judge(
         &self,
         totals: &mut Agreed,
         module: ItemKey,

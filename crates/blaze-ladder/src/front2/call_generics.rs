@@ -87,7 +87,7 @@ pub(crate) struct CallBoundsTable {
     reads: Vec<Read>,
 }
 
-impl<'a> CallBoundsTable {
+impl CallBoundsTable {
     pub(crate) fn new() -> CallBoundsTable {
         CallBoundsTable {
             rows: Vec::new(),

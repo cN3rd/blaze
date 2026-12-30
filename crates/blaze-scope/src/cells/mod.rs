@@ -1525,7 +1525,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// referenced by this crate's resolved `extern crate` declarations (including `as _`),
     /// `#[macro_use]` imports, `use` imports (including `as _` and globs), and resolved macro,
     /// attribute, and derive calls.
-    pub(crate) fn used_dep_prefixes<'o>(&self) -> Vec<[u8; 8]> {
+    pub(crate) fn used_dep_prefixes(&self) -> Vec<[u8; 8]> {
         let own = self.krate.prefix();
         let mut out: Vec<[u8; 8]> = Vec::new();
         let mut push = |prefix: [u8; 8]| {

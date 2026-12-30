@@ -487,7 +487,7 @@ pub(crate) fn given_done<'a>(task: &Task, answer: ContentId) -> Done {
 
 /// The record a script makes of a read no task of today's plan defines (new this request): wave
 /// 0, keyed as the planned task of the next request will be, so that task stands by it.
-pub(crate) fn made<'a>(
+pub(crate) fn made(
     kind: ReadKind,
     path: &str,
     answer: ContentId,

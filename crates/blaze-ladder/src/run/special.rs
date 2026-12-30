@@ -395,7 +395,7 @@ struct RootTable {
 
 }
 
-impl<'a> RootTable {
+impl RootTable {
     fn new() -> Self {
 
         Self {

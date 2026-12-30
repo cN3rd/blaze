@@ -352,7 +352,7 @@ pub(crate) struct StageBProgram {
     functions: Vec<blaze_lir::Func>,
 }
 
-impl<'a> StageBProgram {
+impl StageBProgram {
     /// Preserve lowering errors while widening local failures into the caller's error type.
     pub(crate) fn collect<E: From<FastRunError>>(
         root: blaze_ladder::run::special::RootRow<'_>,

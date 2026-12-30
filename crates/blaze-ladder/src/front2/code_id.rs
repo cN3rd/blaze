@@ -273,7 +273,7 @@ fn tokens<'t>(lexed: &'t parser::LexedStr<'t>) -> impl Iterator<Item = &'t str> 
     (0..lexed.len()).filter(move |&i| !lexed.kind(i).is_trivia()).map(move |i| lexed.text(i))
 }
 
-fn macro_inputs<'a>(
+fn macro_inputs(
     text: &str,
     syntax: parser::Edition,
     environment: Option<blaze_consteval::code_id::HashedEnvironment>,

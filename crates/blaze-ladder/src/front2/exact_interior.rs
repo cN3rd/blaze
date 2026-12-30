@@ -69,7 +69,7 @@ impl Exacts {
 
 /// The exact interior of every async block of `body`, checked clean as `done`. `None` when the
 /// body has no async block: no facts are gathered and nothing is lowered (rule 77).
-pub(crate) fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn exact_interiors<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     exec: &tc::CheckedExecBody<'_>,

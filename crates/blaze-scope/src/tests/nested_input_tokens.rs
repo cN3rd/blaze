@@ -121,7 +121,7 @@ impl ExpandCx for NoHost {
         Ok(Place::Number(1))
     }
 
-    fn run_proc_macro<'a>(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused })
     }
 }

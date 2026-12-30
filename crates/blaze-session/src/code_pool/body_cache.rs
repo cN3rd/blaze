@@ -588,7 +588,7 @@ fn put_at_place<T: Copy>(vec: &mut std::vec::Vec<T>, place: usize, val: T, fill:
     Some(())
 }
 
-fn resolve_built_callee<'b, 'a>(
+fn resolve_built_callee<'b>(
     built: &'b BuiltLir,
     place: usize,
 ) -> Option<Callee<'b>> {

@@ -1195,7 +1195,7 @@ pub(crate) fn crate_cell_id(key: &blaze_ids::id::CrateItemKey) -> blaze_engine::
 /// the record's `out`) and each crate's ([`crate_cell`]), appended to `into` (the caller sorts
 /// its defines once, `Defines::sorted`'s rule). `payload` is the graph record's payload
 /// (graph_payload.rs `sections`). Even a zero-row crate list has a header.
-pub(crate) fn crate_cells<'a>(payload: &[u8], out: ContentId, into: &mut blaze_engine::SVec<(blaze_drive::cells::Cell, ContentId)>) -> Result<(), PayloadError> {
+pub(crate) fn crate_cells(payload: &[u8], out: ContentId, into: &mut blaze_engine::SVec<(blaze_drive::cells::Cell, ContentId)>) -> Result<(), PayloadError> {
     use blaze_world::crate_list::CrateGraph;
     let Some(list) = crate::graph_payload::sections(payload)?.crates()? else {
         return Err(PayloadError::Form("missing crate list"));

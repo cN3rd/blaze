@@ -1004,7 +1004,7 @@ fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[Gr
 
 /// The strongly connected components of `edges` (node `i` reads each of `edges[i]`), each
 /// sorted, by an iterative Tarjan walk from each node in order: a function of the graph alone.
-fn strong_components<'a>(edges: &[Vec<u32>]) -> Result<Vec<Vec<u32>>, GroupsError> {
+fn strong_components(edges: &[Vec<u32>]) -> Result<Vec<Vec<u32>>, GroupsError> {
     const UNSEEN: u32 = u32::MAX;
     let n = edges.len();
     let mut index = Vec::<u32>::new();

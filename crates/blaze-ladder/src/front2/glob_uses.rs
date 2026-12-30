@@ -441,7 +441,7 @@ pub(crate) struct PatternBlocks {
     modules: Option<super::scope_table::OwnedHandBlocks>,
 }
 
-impl<'a> PatternBlocks {
+impl PatternBlocks {
     /// Of the body `owner` whose text is `text`, the item `item` (a member's: its container)
     /// of crate `krate`.
     pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str) -> PatternBlocks {

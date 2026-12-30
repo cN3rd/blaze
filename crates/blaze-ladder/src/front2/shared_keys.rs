@@ -225,7 +225,7 @@ pub struct ByPlace {
     rows: Vec<(u128, u128)>,
 }
 
-impl<'a> ByPlace {
+impl ByPlace {
     /// The places of crate `krate` of `names`.
     pub fn of_names(names: &Names<'_>, krate: usize) -> Option<ByPlace> {
         let owner = names.try_krate(krate)?;
@@ -293,7 +293,7 @@ pub struct SharedReads {
 }
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
-pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read]) -> SharedReads {
+pub fn relative_reads<R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read]) -> SharedReads {
     let mut out: Vec<Read> = { Vec::with_capacity(facts.len()) };
     for r in facts {
         out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });
@@ -343,7 +343,7 @@ pub struct SharedRecords<V> {
     rows: Vec<(ContentId, SharedReads, V)>,
 }
 
-impl<'a, V> SharedRecords<V> {
+impl<V> SharedRecords<V> {
     pub fn new() -> SharedRecords<V> {
         SharedRecords { rows: Vec::new() }
     }

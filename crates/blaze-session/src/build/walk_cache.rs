@@ -1452,7 +1452,7 @@ pub(super) fn set_row_lir_key(
     clippy::too_many_arguments,
     reason = "steps one walk row serially with WalkEdgeCache, LirOnlyCodeStore write-before-publish, and reusable made buffer"
 )]
-pub(super) fn step_row_serial_with_edges<'a>(
+pub(super) fn step_row_serial_with_edges(
     walk: &mut Walk,
     row: usize,
     ids: &dyn blaze_ladder::body_ids::BodyIds,

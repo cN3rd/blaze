@@ -83,7 +83,7 @@ pub fn served_tree<'p>(package: &'p str, seen: SeenRoot<'_>) -> Option<&'p str> 
 /// no file beneath the reached folder, and paths leaving a dependency's package or git
 /// repository remain `None` (`Included::Outside`). A member whose package folder does not end
 /// in its `dir` is `None` too (the texts and the environment disagree: nothing is guessed).
-pub fn include_place<'a>(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, written: &str) -> Option<IncludePlace> {
+pub fn include_place(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, written: &str) -> Option<IncludePlace> {
     let tree = seen.unwrap_or(SeenRoot::Package);
     let base = served_tree(package, tree)?;
     // Both starting folders are tree-relative. Only an absolute path under the

@@ -357,7 +357,7 @@ pub trait FrontEnd {
     /// Returns all `DropWith<C>` impl patterns registered for `shape` (all pattern `PTy`s in
     /// [`Self::drop_with_types`]). Returns `Err(ResolveError::Missing(_))` when impls for `shape`
     /// have not been loaded yet (so the caller can invoke [`Self::make_asked`] and retry).
-    fn drop_with_impls<'a>(
+    fn drop_with_impls(
         &self,
         _i: usize,
         _drop_with_trait: ItemKey,

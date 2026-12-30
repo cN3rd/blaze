@@ -2903,7 +2903,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     const CALLS: [(u128, &[(u128, Option<u128>)]); 5] =
         [(MAIN, &[(HELPER, None), (TWICE, Some(APP)), (PLAIN, None)]), (HELPER, &[]), (TWICE, &[(LEAF, None)]), (PLAIN, &[(LEAF, None)]), (LEAF, &[])];
 
-    fn name_of<'a>(item: u128, arg: Option<u128>) -> CapVec<u8> {
+    fn name_of(item: u128, arg: Option<u128>) -> CapVec<u8> {
         let mut out = CapVec::new();
         out.extend_from_slice(&item.to_le_bytes());
         match arg {

@@ -383,7 +383,7 @@ struct Frame {
 /// state holds by value, from that coroutine's own types, or answers `None` when its state is
 /// made already (it is then neither listed nor entered). Refused by name: a coroutine reached
 /// while it is on the stack ([`HOLDS_ITSELF`], E0733), and a chain or a list past [`MOST_HELD`].
-pub(crate) fn layout_order<'a>(
+pub(crate) fn layout_order(
     roots: &[CoroutineOf],
     held_by: &mut dyn FnMut(CoroutineOf) -> Result<Option<Vec<CoroutineOf>>, BuildError>,
 ) -> Result<Vec<CoroutineOf>, OrderError> {

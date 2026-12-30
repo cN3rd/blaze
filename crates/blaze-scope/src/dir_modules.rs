@@ -67,7 +67,7 @@ pub fn lower_with_dir_modules<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
     finish_lowering(lower(cx, fragment, bump), tree.children(parent_dir), key)
 }
 
-fn finish_lowering<'t, 'a: 't>(
+fn finish_lowering<'t>(
     mut lowered: Lowered<'t>,
     children: &[DirModule<'t>],
     key: impl FnMut(DirModule<'t>) -> ItemKey,
@@ -574,7 +574,7 @@ struct WrittenNames<'t> {
     non_ascii: Vec<&'t str>,
 }
 
-impl<'t, 'a> WrittenNames<'t> {
+impl<'t> WrittenNames<'t> {
     fn new(written: impl Iterator<Item = &'t str>) -> Self {
         let mut ascii = Vec::with_capacity(written.size_hint().0);
         let mut non_ascii = Vec::new();

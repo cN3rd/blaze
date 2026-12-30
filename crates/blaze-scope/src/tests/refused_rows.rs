@@ -106,7 +106,7 @@ impl SourceTexts<'static> for Stopped {
         FILES.proc_macro_key(krate)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Limit(blaze_expand::ProcLimit::Paths) })
     }
 

@@ -536,7 +536,7 @@ impl<'a> CrateEnv<'a> {
     /// hosts give, so one call's read is answered byte-equal in the item and the body layer).
     /// `None` for a toolchain crate (no package in the lock, so no name and version to show):
     /// the host refuses the read then, never answers a path without them (rule 3).
-    pub fn shown_file<'b>(&self, path: &str) -> Option<String> {
+    pub fn shown_file(&self, path: &str) -> Option<String> {
         let (name, version) = self.package.as_ref()?;
         let mut out = String::new();
         if self.seen.write_shown((name.as_str(), version.as_str()), path, &mut out).is_err() { return None; }

@@ -108,7 +108,7 @@ impl<'r> SourceTexts<'r> for World {
         self.plant
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         if !(call.kind == ProcKind::Attr && def.proc_name() == Some("mark")) {
             return Err(refused);

@@ -114,7 +114,7 @@ pub struct BindingKeys {
     asked: u64,
 }
 
-impl<'a> BindingKeys {
+impl BindingKeys {
     /// An empty memo in `alloc`; it allocates nothing until its first read.
     pub fn new() -> BindingKeys {
         BindingKeys {

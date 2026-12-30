@@ -381,7 +381,7 @@ fn leaf_type<H: Heads + ?Sized>(heads: &H, resolve: &dyn Fn(bool, &[&str]) -> Re
 /// heads have no evaluator behind them ([`Heads::inherent_leaves`] is `None`): the text is then
 /// read as written. `resolve` reads a path in the head's module, in the type namespace;
 /// `self_adt` is [`ground_self_adt`].
-pub(crate) fn substitute<'a, H: Heads + ?Sized>(
+pub(crate) fn substitute<H: Heads + ?Sized>(
     heads: &H,
     resolve: &dyn Fn(bool, &[&str]) -> Result<Target, ResolveError>,
     self_adt: Option<ItemKey>,
@@ -395,7 +395,7 @@ pub(crate) fn substitute<'a, H: Heads + ?Sized>(
 /// [`substitute`], optionally recording each leaf replacement's byte mapping into `edits`
 /// so head-level anonymous constants keep their enclosing item's block coordinates.
 #[expect(clippy::too_many_arguments, reason = "module and enclosing trait scope leaf lookup")]
-pub(crate) fn substitute_mapped<'a, H: Heads + ?Sized>(
+pub(crate) fn substitute_mapped<H: Heads + ?Sized>(
     heads: &H,
     resolve: &dyn Fn(bool, &[&str]) -> Result<Target, ResolveError>,
     self_adt: Option<ItemKey>,

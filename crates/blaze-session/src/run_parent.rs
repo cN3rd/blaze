@@ -5105,7 +5105,7 @@ pub(crate) struct DemandReplay {
     ready: std::collections::BinaryHeap<std::cmp::Reverse<(usize, usize)>>,
 }
 
-impl<'a> DemandReplay {
+impl DemandReplay {
     pub(crate) fn new(symbols: &[[u8; 32]]) -> Self {
         let mut ranks = ByHash::with_hasher(foldhash::fast::FixedState::default());
         for (rank, &symbol) in symbols.iter().take(DEMAND_LIMIT).enumerate() {

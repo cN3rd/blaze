@@ -942,7 +942,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
         Ok(false)
     }
 
-    fn drop_with_impls<'a>(
+    fn drop_with_impls(
         &self,
         i: usize,
         drop_with_trait: ItemKey,

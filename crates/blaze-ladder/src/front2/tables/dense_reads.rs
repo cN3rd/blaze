@@ -216,7 +216,7 @@ pub struct BodyReadScratch {
     pub(super) coarse: CoarseBitset,
 }
 
-impl<'a> BodyReadScratch {
+impl BodyReadScratch {
     pub fn new() -> Self {
         Self {
             seen: DenseReadIndex::new(),

@@ -101,7 +101,7 @@ pub use cells::{
 /// Measures the cell core on one crate's module tree under `root` (bottom.md section 6).
 /// `expand(call, def)` makes the expansion and [`ScopeFacts::with_expansion`] lends it
 /// to the solver. At the end, `visit` receives each import's and call's answer.
-pub fn cells_count<'a, F: ScopeFacts>(
+pub fn cells_count<F: ScopeFacts>(
     facts: &F,
     root: blaze_ids::id::ItemKey,
     now: &dyn Fn() -> u64,

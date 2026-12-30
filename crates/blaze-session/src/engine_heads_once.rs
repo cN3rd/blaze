@@ -1750,7 +1750,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
     }
 
     /// Pending closed dependencies in key order. Keep conflicts so sealing can refuse them.
-    pub(crate) fn pending_puts<'a, 's>(&'a self) -> Vec<(Key, Key, &'a [u8])> {
+    pub(crate) fn pending_puts<'a>(&'a self) -> Vec<(Key, Key, &'a [u8])> {
         {
             let mut puts = Vec::new();
             for &(key, names_at, bytes) in self.pending_closed.lock().iter() {

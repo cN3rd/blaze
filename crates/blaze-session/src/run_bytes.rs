@@ -520,7 +520,7 @@ pub(crate) struct RunBytes {
     by_key: Map<[u8; 32], RecordId, BuildKeyHasher>,
 }
 
-impl<'a> RunBytes {
+impl RunBytes {
     pub(crate) fn new() -> RunBytes {
         RunBytes {
             sent: Set::with_hasher(BuildKeyHasher::default()),

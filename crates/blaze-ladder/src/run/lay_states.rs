@@ -185,7 +185,7 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
 }
 
 /// The ground arguments of coroutine `c`'s owner, copied out of the ground table.
-fn args_of<'a>(ground: &PortableTys<'_>, c: CoroutineOf) -> Result<CapVec<PTy>, BuildError> {
+fn args_of(ground: &PortableTys<'_>, c: CoroutineOf) -> Result<CapVec<PTy>, BuildError> {
     let list = ground.view().list(c.owner_args).map_err(|_| BuildError::Malformed { what: "a coroutine's arguments past the ground table" })?;
     Ok(<[_]>::to_vec(list))
 }
@@ -203,7 +203,7 @@ fn checked_owner<P: FrontEnd>(program: &P, bodies: &Bodies<'_>, c: CoroutineOf) 
     Some(ci)
 }
 
-fn body_uses<'a, P: FrontEnd>(
+fn body_uses<P: FrontEnd>(
     program: &P,
     bodies: &Bodies<'_>,
     adts: &dyn Adts,
@@ -231,7 +231,7 @@ fn body_uses<'a, P: FrontEnd>(
 /// 2. LAY each in that order, the state recorded (`States::record`).
 /// 3. BUILD each into its laid state.
 #[expect(clippy::too_many_arguments, reason = "run.rs's own per-instance tables, borrowed apart")]
-pub(super) fn lay_and_build<'a, P: FrontEnd>(
+pub(super) fn lay_and_build<P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
@@ -252,7 +252,7 @@ pub(super) fn lay_and_build<'a, P: FrontEnd>(
 /// body (types only, never building child coroutines' LIR), then pulls constants and builds LIR
 /// for **only `of`** into `stash`. Child coroutines are built lazily on their own first call.
 #[expect(clippy::too_many_arguments, reason = "run/make_one's per-instance tables, borrowed apart")]
-pub(super) fn lay_and_build_one<'a, P: FrontEnd>(
+pub(super) fn lay_and_build_one<P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
@@ -269,7 +269,7 @@ pub(super) fn lay_and_build_one<'a, P: FrontEnd>(
 }
 
 #[expect(clippy::too_many_arguments, reason = "the lay's tables, borrowed apart")]
-fn build_states<'a, P: FrontEnd>(
+fn build_states<P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
@@ -359,7 +359,7 @@ pub(super) enum Relaid {
 /// a part was built into) and digested. Nothing is built: the build's lay is the one that
 /// builds. Cost: one lay per state the rows name and per state those hold, types only.
 #[expect(clippy::too_many_arguments, reason = "the lay's tables, borrowed apart")]
-pub(super) fn relay<'a, P: FrontEnd>(
+pub(super) fn relay<P: FrontEnd>(
     program: &P,
     langs: &BackLangs,
     bodies: &Bodies<'_>,
@@ -410,7 +410,7 @@ pub(super) enum LaidOnly {
 /// constant evaluation (`const_at::pull`: `<{coroutine} as SizedTypeProperties>::LAYOUT` under
 /// `Box::new` / `Box::pin`) using the exact same `order_and_lay` / `lay_one` as the build.
 #[expect(clippy::too_many_arguments, reason = "the lay's tables, borrowed apart")]
-pub(super) fn lay_only<'a, P: FrontEnd>(
+pub(super) fn lay_only<P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
@@ -455,7 +455,7 @@ use crate::front2::coroutine_needs::MOST_HELD;
 /// Phases 1 (ORDER) and 2 (LAY) of [`lay_and_build`]. A lay that stops forgets the states it
 /// recorded: one left recorded would be taken as made by the next lay, never built.
 #[expect(clippy::too_many_arguments, reason = "lay_and_build's tables, borrowed apart")]
-fn order_and_lay<'a, P: FrontEnd>(
+fn order_and_lay<P: FrontEnd>(
     program: &P,
     consts: Consts<'_>,
     langs: &BackLangs,
@@ -706,7 +706,7 @@ fn build_laid<'a, P: FrontEnd>(
 
 /// The ground types coroutine `c`'s state holds past its tag: its upvars' tuple, then each
 /// saved local of its recipe, at the owner's arguments.
-fn held_types<'a, P: FrontEnd>(
+fn held_types<P: FrontEnd>(
     program: &P,
     bodies: &Bodies<'_>,
     adts: &dyn Adts,

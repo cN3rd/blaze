@@ -631,7 +631,7 @@ fn self_of<H: Heads + ?Sized>(heads: &H, found: Target, segs: usize) -> Option<Q
 /// [`substitute`], optionally resolving `Self` against `self_ty` and recording each leaf
 /// replacement's byte mapping into `edits` so head-level anonymous constants keep their enclosing
 /// item's block coordinates.
-pub(crate) fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
+pub(crate) fn substitute_mapped<'h, H: Heads + ?Sized>(
     heads: &'h H,
     resolve: &dyn Fn(bool, &[&str]) -> Result<Target, ResolveError>,
     self_ty: Option<QSelf>,

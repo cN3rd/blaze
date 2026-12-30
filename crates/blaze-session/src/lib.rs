@@ -1396,7 +1396,7 @@ mod tests {
     const MANIFEST: &str = "[package]\nname = \"wide\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
     const MODULES: usize = 40;
 
-    pub(crate) fn try_encode_fixture<'a>(
+    pub(crate) fn try_encode_fixture(
         kept: &blaze_engine::pages::Kept<'_>,
     ) -> Result<blaze_engine::pages::Encoded, blaze_engine::pages::PagesError> {
         let built = blaze_engine::pages::try_encode_par(

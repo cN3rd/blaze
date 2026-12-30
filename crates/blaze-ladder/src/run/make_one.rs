@@ -10535,14 +10535,14 @@ fn main() -> i32 { id(2i32) }
         assert_eq!(compile(false).as_slice(), compile(true).as_slice());
     }
 
-    fn walk_main<'a>(main: ItemKey, most: usize) -> Walk {
+    fn walk_main(main: ItemKey, most: usize) -> Walk {
         let mut walk = Walk::new();
         let main_name = instance_name(main, List::EMPTY, PTys::EMPTY);
         crate::must_ok(walk.root::<&str>((main, main_name.as_slice()), most), "root main");
         walk
     }
 
-    fn declared_instances<'a, 'b>(view: &EntryView<'b>) -> Result<CapVec<Declared<'b>>, EntryError> {
+    fn declared_instances<'b>(view: &EntryView<'b>) -> Result<CapVec<Declared<'b>>, EntryError> {
         let mut declared = CapVec::new();
         view.each_declared(
             |d| {

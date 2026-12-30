@@ -932,7 +932,7 @@ impl<'h> SuiteCache<'h> {
 
     /// Direct function edges in declaration order. No publication, static traversal or
     /// child-specific accounting happens on this path.
-    pub(crate) fn declared_instance_callees<'a>(
+    pub(crate) fn declared_instance_callees(
         &self,
         symbol: [u8; 32],
     ) -> std::vec::Vec<(usize, [u8; 32], ItemKey)> {
@@ -1951,7 +1951,7 @@ fn encode_boot_frontier(
     }
 }
 
-fn decode_boot_frontier<'b, 'a>(bytes: &'b [u8]) -> Option<std::vec::Vec<FrontierRow<'b>>> {
+fn decode_boot_frontier<'b>(bytes: &'b [u8]) -> Option<std::vec::Vec<FrontierRow<'b>>> {
     if bytes.len() < BOOT_FRONTIER_HEADER_LEN || bytes.get(0..8) != Some(BOOT_FRONTIER_MAGIC.as_slice()) {
         return None;
     }
@@ -2057,7 +2057,7 @@ pub(crate) struct ChildResolver<'r, 'h> {
     sent_bytes: std::vec::Vec<u8>,
 }
 
-impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'h> {
+impl<'r, 'h> ChildResolver<'r, 'h> {
     #[expect(clippy::too_many_arguments, reason = "binds one turn's child state to the shared suite cache")]
     pub(crate) fn new(
         cache: &'r RefCell<SuiteCache<'h>>,

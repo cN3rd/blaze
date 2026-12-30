@@ -2507,7 +2507,7 @@ pub(crate) fn admit_reads(
 }
 
 #[expect(clippy::too_many_arguments, reason = "build-script read admission: each input one capability or mode")]
-pub(crate) fn admit_reads_with_probes<'a>(
+pub(crate) fn admit_reads_with_probes(
     observed: &[blaze_proc_macro::script_sandbox::Read],
     ran_as: RanAs,
     setting: &SpawnSetting,

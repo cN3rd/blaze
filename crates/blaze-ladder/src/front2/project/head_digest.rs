@@ -390,7 +390,7 @@ fn verify_opaque_origins<'n, N: NamesSource<'n>>(
 ///
 /// A trait's associated types' item bounds (filed in `Store::preds` under each type's key) are
 /// no head of their own kind yet (`HeadAt`), so not listed.
-pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want) -> Vec<HeadAt> {
+pub fn want_heads(store: &crate::front2::heads::Store<'_>, want: Want) -> Vec<HeadAt> {
     {
         let mut out = Vec::new();
         // The owner keys are sorted (singletons or the sorted trait members below).

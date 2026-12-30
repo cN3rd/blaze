@@ -16854,7 +16854,7 @@ pub(crate) struct FoundWant<'p> {
 /// as [`plan`] outlines a file the walk reached ([`outline_one`]: one code, so the outline, its
 /// source and its key are a literal `mod`'s); the record in `alloc`. Filed after the names by
 /// [`serve_found`].
-pub(crate) fn outline_found<'h>(root: &std::path::Path, stamps: &FromMeta, found: &FoundWant<'_>, plants: OutlinePlants) -> Result<(Outlined, sweep::Probed), Unread> {
+pub(crate) fn outline_found(root: &std::path::Path, stamps: &FromMeta, found: &FoundWant<'_>, plants: OutlinePlants) -> Result<(Outlined, sweep::Probed), Unread> {
     let want = Want {
         name: Name::file(found.slot.as_bytes()),
         slot: found.slot.as_bytes(),

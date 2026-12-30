@@ -245,7 +245,7 @@ impl CodePool {
         clippy::too_many_arguments,
         reason = "thin sealed-grant wrapper forwarding directly to Walk::one"
     )]
-    pub(crate) fn walk_one<'w, 'a, G, M>(
+    pub(crate) fn walk_one<'w, G, M>(
         walk: &'w mut Walk,
         row: usize,
         ids: &dyn BodyIds,

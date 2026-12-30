@@ -270,7 +270,7 @@ pub(crate) enum Decision {
     Reads(ReadsError),
 }
 
-impl<'a> Decision {
+impl Decision {
     /// Files the decision into the body's type verdict (after `file_borrow_reads`, which made
     /// the digest over the decision's rows). A verdict that is not an answer has no digest.
     pub(crate) fn file(self, verdict: &mut BodyVerdict) {
@@ -305,7 +305,7 @@ impl<'a> Decision {
 /// Decides `done`'s stalled goals on the exact interiors `interiors` made: round by round as the
 /// check is (a record the decision needs is made, at most [`MOST_ROUNDS`] times), its read
 /// rows pushed into `reads` (the module doc).
-pub(crate) fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn decide_stalled_goals<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     exec: &tc::CheckedExecBody<'_>,

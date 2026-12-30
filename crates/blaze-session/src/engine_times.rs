@@ -804,7 +804,7 @@ enum SpanList {
 
 /// `window` cut into disjoint stretches in time order, each one [`Class`], adjacent equal ones
 /// joined. An interval of no length is no stretch of anything.
-fn segments<'a>(own: &[(Name, Interval, u32)], other: &[(Name, Interval, u32)], coordinator: &[(Coordinator, Interval)], window: Interval) -> SVec<(Interval, Class)> {
+fn segments(own: &[(Name, Interval, u32)], other: &[(Name, Interval, u32)], coordinator: &[(Coordinator, Interval)], window: Interval) -> SVec<(Interval, Class)> {
     // (time, a start (ends first at one time), which list, its index)
     let capacity = own.len().saturating_add(other.len()).saturating_add(coordinator.len()).saturating_mul(2);
     let mut events: SVec<(u64, bool, SpanList, usize)> = SVec::with_capacity(capacity);

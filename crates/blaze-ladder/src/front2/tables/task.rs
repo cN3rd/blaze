@@ -2636,7 +2636,7 @@ impl<'t, 'n> ReadIds<'t, 'n> {
 }
 
 /// Keep the verified AIR of a checked function beside its body facts.
-pub(crate) fn keep_checked<'a>(
+pub(crate) fn keep_checked(
     view: &blaze_typeck::BodyView<'_>,
     checked: &blaze_typeck::Checked<'_>,
     sig: &blaze_typeck::FnSig<'_>,
@@ -2647,7 +2647,7 @@ pub(crate) fn keep_checked<'a>(
 }
 
 /// Keep the verified AIR for the given frontend row.
-pub(crate) fn keep_frontend_body<'a, P: crate::seam::FrontEnd>(
+pub(crate) fn keep_frontend_body<P: crate::seam::FrontEnd>(
     program: &P,
     row: usize,
     checked: &blaze_typeck::Checked<'_>,

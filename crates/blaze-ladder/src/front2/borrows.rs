@@ -5024,7 +5024,7 @@ fn finish_borrows<'a>(mut verdict: BodyVerdict, outcome: Option<(BorrowVerdict, 
 }
 
 /// Lower a checked instance to a verified Stage A body record.
-pub fn lower_and_encode_air<'a>(
+pub fn lower_and_encode_air(
     view: &tc::BodyView<'_>,
     checked: &tc::Checked<'_>,
     sig: &tc::FnSig<'_>,

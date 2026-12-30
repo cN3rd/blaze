@@ -695,7 +695,7 @@ pub struct DecideCheck<N> {
     pub(crate) links: Option<Result<super::Agreed, super::Disagreement<N>>>,
 }
 
-impl<'a, N: crate::Name> DecideCheck<N> {
+impl<N: crate::Name> DecideCheck<N> {
     /// The equality check of names at module grain, when the solve ran it.
     pub fn links(&self) -> Option<&Result<super::Agreed, super::Disagreement<N>>> {
         self.links.as_ref()
@@ -772,7 +772,7 @@ impl<N: fmt::Debug> fmt::Display for DecideCheck<N> {
 /// Leaves `core` decided by the last pass.
 /// The report is made in `report` (the caller's allocator: a solve's `Cells` borrow its locals,
 /// the report outlives them).
-pub(crate) fn check<'a, 'o, N: crate::Name>(core: &mut Cells<'a, N>, now: &dyn Fn() -> u64) -> Result<DecideCheck<N>, DecideError> {
+pub(crate) fn check<'a, N: crate::Name>(core: &mut Cells<'a, N>, now: &dyn Fn() -> u64) -> Result<DecideCheck<N>, DecideError> {
     let mut want: Vec<(CellId, Value)> = Vec::new();
     for (id, c) in core.cells.iter().enumerate() {
         let m = &core.modules[c.module as usize];

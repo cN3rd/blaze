@@ -5390,7 +5390,7 @@ use super::{
         out_reads: CoreCell<usize>,
     }
 
-    impl<'a> SpyAnswer {
+    impl SpyAnswer {
         fn new() -> Self {
             Self {
                 trees: CapVec::new(),

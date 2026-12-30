@@ -1449,7 +1449,7 @@ fn member_source(made: &Record) -> Result<ContentId, CliError> {
 /// `[target.'cfg(..)']` table too: which of them the features and the target turn on is the
 /// unit graph's to resolve, later, and a listing that holds one more member only checks more
 /// (`run`'s closure is a superset of what the program reaches, never a subset: run_scope.rs).
-fn member_deps<'m, 'a>(member: &'m layout::Member) -> impl Iterator<Item = (usize, &'m layout::Dependency)> + 'm {
+fn member_deps<'m>(member: &'m layout::Member) -> impl Iterator<Item = (usize, &'m layout::Dependency)> + 'm {
     member.dependencies.iter().filter(|dep| dep.kind != layout::DepKind::Dev).filter_map(|dep| match dep.source {
         Source::Member(to) => Some((to, dep)),
         Source::Path(_) | Source::Registry { .. } | Source::Git { .. } | Source::Outside(_) => None,

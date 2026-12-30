@@ -843,7 +843,7 @@ struct ReachList {
     keys: Vec<CrateItemKey>,
 }
 
-impl<'b> ReachList {
+impl ReachList {
     fn new() -> Self {
         Self { expanded: HashSet::with_hasher(foldhash::fast::FixedState::default()), keys: Vec::new() }
     }
@@ -872,11 +872,11 @@ impl<'b> ReachList {
     }
 }
 
-fn clone_path_in<'alloc, N: Copy>(p: &blaze_surface::Path<N>) -> blaze_surface::Path<N> {
+fn clone_path_in<N: Copy>(p: &blaze_surface::Path<N>) -> blaze_surface::Path<N> {
     blaze_surface::Path::from_segments(p.kind, p.segments.iter().copied())
 }
 
-fn clone_scope_error_in<'alloc, N: Copy>(
+fn clone_scope_error_in<N: Copy>(
     err: &blaze_surface::ScopeError<N, blaze_surface::Path<N>>,
 ) -> blaze_surface::ScopeError<N, blaze_surface::Path<N>> {
     use blaze_surface::ScopeError;
@@ -901,13 +901,13 @@ struct PartTables<'a> {
     macros: Vec<(ItemKey, MacroSrc<'a>)>,
 }
 
-impl<'a, 'b> PartTables<'a> {
+impl<'a> PartTables<'a> {
     fn new() -> Self {
         Self { reach: ReachList::new(), enums: Vec::new(), macros: Vec::new() }
     }
 }
 
-fn write_part<'b, 's, 'e: 's>(
+fn write_part<'s>(
     names: &CrateNames<'_>,
     modules: &[ItemKey],
     scopes: impl Iterator<Item = Option<&'s Encoded>>,
@@ -1574,7 +1574,7 @@ pub fn resolve_crate_verified<'a, S: SourceTexts<'a>, P: Par>(
 /// serialization on the engine path, and enabling intra-crate parallel lowering, scope
 /// writing, and wave-batched macro expansion) and a stage-shared [`Prepares`] whose arena
 /// lifetime `'p` outlives this crate's frame `'a`.
-pub fn resolve_crate_verified_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
+pub fn resolve_crate_verified_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
     input: &CrateInput<'a>,
     deps: &[Verified<'a>],
     sysroot: Sysroot,
@@ -1594,7 +1594,7 @@ pub fn resolve_crate_verified_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
 
 /// [`resolve_crate_with`] given its dependencies' records already handed: the ready queue
 /// checks each record once for the whole call and gives every reader the same one.
-fn resolve_crate_decoded<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
+fn resolve_crate_decoded<'a, 'r, S: SourceTexts<'a>, P: Par>(
     input: &CrateInput<'a>,
     deps: &[Dep<'a>],
     sysroot: Sysroot,
@@ -1872,7 +1872,7 @@ pub fn block_scopes_bodies_side<'a, S: SourceTexts<'a>, P: Par>(
 /// One crate's names (through [`resolve_one_with`]) against its dependencies' records, handed to
 /// `then` with the dependencies as the solve read them; the answer is `then`'s, and every
 /// question the solve asked of the dependencies.
-fn with_names<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par, R>(
+fn with_names<'a, 'r, S: SourceTexts<'a>, P: Par, R>(
     input: &CrateInput<'a>,
     deps: &[Dep<'a>],
     sysroot: Sysroot,

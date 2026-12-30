@@ -63,7 +63,7 @@ fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>
     IndexOwned { langs, lang_by_key, scope, obligations: Obligations::default(), graph_order: solved.map(|s| s.graph().order()) }
 }
 
-fn copy_scope<'a>(scope: &[usize]) -> Vec<usize> {
+fn copy_scope(scope: &[usize]) -> Vec<usize> {
     let mut copy = <[_]>::to_vec(scope);
     copy.sort_unstable();
     dedup_sorted(&mut copy);
@@ -71,7 +71,7 @@ fn copy_scope<'a>(scope: &[usize]) -> Vec<usize> {
 }
 
 /// Collects every `#[lang]` item declared by `lang_crates`, skipping proc-macro units.
-fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
+fn collect_source_langs<'n, S: super::source::NamesSource<'n>>(
     names: S,
     lang_crates: &[usize],
 ) -> Result<Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, LangTwice>

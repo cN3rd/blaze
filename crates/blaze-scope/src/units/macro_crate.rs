@@ -24,7 +24,7 @@ pub(super) struct MacroCrates {
     packages: Set<LockId, foldhash::fast::FixedState>,
 }
 
-impl<'a> MacroCrates {
+impl MacroCrates {
     pub(super) fn new(units: &[Unit]) -> Self {
         let mut packages = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for u in units {

@@ -51,7 +51,7 @@ fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey) -> String {
 }
 
 /// Formats `why` into `alloc` without naming ambient `std::string::ToString`.
-pub(crate) fn format_refused<'a>(why: &ExportRefused) -> String {
+pub(crate) fn format_refused(why: &ExportRefused) -> String {
     std::fmt::format(format_args!("{why}"))
 }
 
@@ -126,7 +126,7 @@ enum DeclAttrs {
     Plain,
 }
 
-fn read_decl_attrs<'n, 'a, S: NamesSource<'n>>(
+fn read_decl_attrs<'n, S: NamesSource<'n>>(
     names: S,
     krate: usize,
     values_at: LibKey,
@@ -171,7 +171,7 @@ fn read_decl_attrs<'n, 'a, S: NamesSource<'n>>(
 ///
 /// Declarations handled by `llvm_intrinsic`, `panic_entry`, `alloc_shim`, `internal_symbol`, or
 /// `#[rustc_intrinsic]` return `Ok(None)`.
-pub(crate) fn declares<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn declares<'n, S: NamesSource<'n>>(
     names: S,
     store: &Store<'n>,
     key: ItemKey,
@@ -249,7 +249,7 @@ pub(crate) fn is_compiler_builtins_runtime_symbol(symbol: &str) -> bool {
 /// is not cfg'd out, is not `#[linkage = "weak"]` unless `allow_weak` is true, matches
 /// `sig_shape` when given, and its effective exported symbol — with `#[export_name]` taking
 /// precedence over `#[no_mangle]` per Reference `[abi.export_name]` — equals `symbol`).
-fn exports_symbol<'n, 'a, S: NamesSource<'n>>(
+fn exports_symbol<'n, S: NamesSource<'n>>(
     names: S,
     krate: usize,
     key: LibKey,
@@ -331,7 +331,7 @@ fn exports_symbol<'n, 'a, S: NamesSource<'n>>(
 }
 
 /// Computes the sorted, deduplicated non-proc-macro linked crate indices for `roots`.
-pub(crate) fn linked_crates<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn linked_crates<'n, S: NamesSource<'n>>(
     names: S,
     roots: &[usize],
     symbol: &str,
@@ -365,7 +365,7 @@ pub(crate) fn linked_crates<'n, 'a, S: NamesSource<'n>>(
 /// When `compiler_builtins_weak` is `false`, only strong definitions are considered across all
 /// searched crates. When `compiler_builtins_weak` is `true`, only `compiler_builtins` crates are
 /// searched and `#[linkage = "weak"]` definitions are accepted.
-fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
+fn definition_in_tier<'n, S: NamesSource<'n>>(
     names: S,
     crates: &[usize],
     skip: &[usize],
@@ -449,7 +449,7 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
 /// through to `FnKind::Foreign` / `dlsym`), `Ok(Some(key))` when uniquely defined, and
 /// `Err(ExportRefused::DefinedTwice { .. })` when two or more definitions match in the winning
 /// tier.
-pub(crate) fn definition_in<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn definition_in<'n, S: NamesSource<'n>>(
     names: S,
     crates: &[usize],
     override_crates: &[usize],
@@ -471,7 +471,7 @@ pub(crate) fn definition_in<'n, 'a, S: NamesSource<'n>>(
 }
 
 /// The strong Rust definition exporting `symbol` in the link closure of `roots`, if any.
-pub fn definition<'n, 'a, S: NamesSource<'n>>(
+pub fn definition<'n, S: NamesSource<'n>>(
     names: S,
     roots: &[usize],
     symbol: &str,
@@ -482,7 +482,7 @@ pub fn definition<'n, 'a, S: NamesSource<'n>>(
 }
 
 /// Resolves a declared foreign fn to its same-program Rust export's checker key, if any.
-pub(crate) fn bound<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn bound<'n, S: NamesSource<'n>>(
     names: S,
     keys: &Keys,
     roots: &[usize],
@@ -497,7 +497,7 @@ pub(crate) fn bound<'n, 'a, S: NamesSource<'n>>(
 
 /// Resolves a declared foreign fn using precomputed `crates` and optional `override_crates`,
 /// returning its checker key if any.
-pub(crate) fn bound_in<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn bound_in<'n, S: NamesSource<'n>>(
     names: S,
     keys: &Keys,
     crates: &[usize],

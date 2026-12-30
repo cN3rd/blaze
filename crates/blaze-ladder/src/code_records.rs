@@ -1765,7 +1765,7 @@ pub struct MemoryStore {
     pub puts: usize,
 }
 
-impl<'a> MemoryStore {
+impl MemoryStore {
     pub fn new() -> MemoryStore {
         MemoryStore {
             rows: CapVec::new(),

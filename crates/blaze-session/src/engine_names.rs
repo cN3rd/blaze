@@ -5231,7 +5231,7 @@ mod proc_macro_reads_tests {
     };
     use blaze_world::crate_list::{HEADER_LEN, NONE, ROW, VERSION};
 
-    fn encode_test_list<'a>() -> std::vec::Vec<u8> {
+    fn encode_test_list() -> std::vec::Vec<u8> {
         let mut str_heap = std::vec::Vec::new();
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap();

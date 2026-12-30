@@ -699,7 +699,7 @@ pub enum DepExportRead {
 
 /// Summarizes a solve's recorded [`Question`]s into sorted, deduplicated [`DepExportRead`] entries
 /// (Rule 25 deterministic order).
-pub(crate) fn summarize_export_reads<'b>(questions: &[Question<'_>]) -> Vec<DepExportRead> {
+pub(crate) fn summarize_export_reads(questions: &[Question<'_>]) -> Vec<DepExportRead> {
     let mut out = Vec::with_capacity(questions.len());
     for q in questions.iter() {
         let crate_prefix = q.module.crate_prefix();

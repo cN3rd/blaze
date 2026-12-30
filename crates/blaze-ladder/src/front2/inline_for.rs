@@ -4808,7 +4808,7 @@ use super::{AggShape, FieldLayouts, FieldSpec, InlineForKind, ItemKey, Mutbl, PN
         }
     }
 
-    fn make_field<'a>(name: &str) -> FieldSpec {
+    fn make_field(name: &str) -> FieldSpec {
         FieldSpec {
             name: str::to_owned(name),
             access: str::to_owned(name),

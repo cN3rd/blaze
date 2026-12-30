@@ -187,7 +187,7 @@ fn collect_all<'n>(
 }
 
 impl<'n> crate::front2::source::Records<'n> {
-    pub(in crate::front2) fn scan_local_starts<'a>(
+    pub(in crate::front2) fn scan_local_starts(
         &'n self, krate: usize
     ) -> Result<hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState>, PositionGap> {
         let names = self;

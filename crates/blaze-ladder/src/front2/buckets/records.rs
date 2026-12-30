@@ -723,7 +723,7 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
     Ok((tables, final_row_index))
 }
 
-impl<'a> ImplTables {
+impl ImplTables {
     /// Extracts the sorted `bzimpl3` `row_index` `(impl_key, row_digest, bucket_hash, module)`
     /// from a freshly built [`CrateImpls`] and its source [`ImplRow`] slice.
     pub fn row_index_of(

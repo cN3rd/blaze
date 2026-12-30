@@ -7941,7 +7941,7 @@ mod tests {
         assert!(crate::must_some(prop.get(fn_ext_caller), "propagated parameter uses")[0].contains(ParamUse::UNANALYZED_CALLEE));
     }
 
-    fn usage_analysis<'a>(
+    fn usage_analysis(
         item: ItemKey,
         usage: ParamUse,
         edge: Option<(ItemKey, PTy, bool)>,

@@ -398,13 +398,13 @@ pub fn macro_path<N: Name, W: World<N>>(world: &W, module: ItemKey, written: Wri
 /// The traits method resolution may use in `module`: its own trait bindings and `use .. as _`
 /// imports, the traits its globs reach (each source once per layer), and the standard prelude's;
 /// sorted, without repeats.
-pub fn traits_in_scope<'a, N: Name, W: World<N>>(world: &W, module: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+pub fn traits_in_scope<N: Name, W: World<N>>(world: &W, module: ItemKey) -> Result<Vec<ItemKey>, PathError> {
     traits_from(world, module, module, true)
 }
 
 /// Traits visible to `caller` through `use target::*;`, including anonymous imports
 /// and visible glob re-exports. The target's implicit prelude is never re-exported.
-pub fn traits_exported_for<'a, N: Name, W: World<N>>(
+pub fn traits_exported_for<N: Name, W: World<N>>(
     world: &W,
     target: ItemKey,
     caller: ItemKey,
@@ -433,7 +433,7 @@ fn shared_cut(chain: &[ItemKey], importer: &[ItemKey], cut: usize) -> usize {
     chain.len() - n + lo
 }
 
-fn traits_from<'a, 'w, N: Name, W: World<N>>(
+fn traits_from<'w, N: Name, W: World<N>>(
     world: &'w W,
     target: ItemKey,
     caller: ItemKey,

@@ -13,7 +13,7 @@ use super::{MACRO_TARGET, links_closure, side_atoms};
 
 /// A side's pinned rows and ships facts as the shared setup makes them (blaze-world
 /// `script_setting::pinned_table`, which `probe_table` sorts with the feature listings), sorted.
-fn pinned_table<'a, 's>(side: Side, shipped: impl Iterator<Item = &'s str> + Clone) -> std::vec::Vec<blaze_build_script::probe::Row> {
+fn pinned_table<'s>(side: Side, shipped: impl Iterator<Item = &'s str> + Clone) -> std::vec::Vec<blaze_build_script::probe::Row> {
     let triple = match side {
         Side::Target => crate::graph::TRIPLE,
         Side::Macro => MACRO_TARGET,

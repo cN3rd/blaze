@@ -593,7 +593,7 @@ fn decode_stage_names_expansions_to_v2(
 // `meta.bin` codec (`unresolved: u32` + sorted handed `(CrateItemKey, ContentId)`)
 // ============================================================================
 
-fn encode_sysroot_meta<'a>(
+fn encode_sysroot_meta(
     unresolved: u32,
     handed_deps: &[(CrateItemKey, ContentId)],
 ) -> Result<std::vec::Vec<u8>, &'static str> {

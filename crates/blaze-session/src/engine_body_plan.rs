@@ -61,7 +61,7 @@ use crate::guarded::dedup_sorted;
 use blaze_expand::Tri;
 
 /// Planner slices are sorted. A report over a reordered subset still resolves by name.
-pub(crate) fn outline_for<'o, 'h>(outlined: &'o [Outlined], file: Name) -> Option<&'o Outlined> {
+pub(crate) fn outline_for<'o>(outlined: &'o [Outlined], file: Name) -> Option<&'o Outlined> {
     match outlined.binary_search_by_key(&file, |one| one.name) {
         Ok(at) => outlined.get(at),
         Err(_) => outlined.iter().find(|one| one.name == file),

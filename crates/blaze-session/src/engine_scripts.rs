@@ -4085,7 +4085,7 @@ mod readiness_tests {
             target_given: false,
             target_sysroot_env: None,
         };
-        fn make_unit<'a>(
+        fn make_unit(
             pkg: u32,
             name: &str,
             kind: blaze_unit_graph::UnitKind,

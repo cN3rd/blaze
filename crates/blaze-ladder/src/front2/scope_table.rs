@@ -666,7 +666,7 @@ pub(super) fn head_call(nested: &Nested, start: u32) -> Option<u32> {
 /// `body_module`, the scan of its item's text `nested`, and each scanned block's module
 /// (`blaze_scope::blocks::block_modules`), `None` when the body is no item or member of the
 /// library (a local item's own body). `alloc` holds the table and the expansions' scans.
-pub(crate) fn build<'a>(
+pub(crate) fn build(
     krate: CrateItemKey,
     body_module: LibKey,
     view: &ZirBodyView<'_>,

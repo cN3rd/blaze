@@ -361,7 +361,7 @@ pub(super) struct SeenFilter<K: Copy + Eq + core::hash::Hash, const N: usize> {
     overflow: RefCell<Option<Set<K, foldhash::fast::FixedState>>>,
 }
 
-impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<K, N> {
+impl<K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<K, N> {
     pub(super) fn new(zero: K) -> Self {
         const {
             assert!(N > 0 && N.is_power_of_two() && N < 255);

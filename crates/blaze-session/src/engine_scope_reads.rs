@@ -972,7 +972,7 @@ mod tests {
         files: [u8; 32],
     }
 
-    fn encode_crate_list<'a>(
+    fn encode_crate_list(
         specs: &[CrateSpec],
         trees: &[TreeSpec],
         sysroot: [u32; 5],

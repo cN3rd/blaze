@@ -201,7 +201,7 @@ pub fn kept<'a>(
 /// [`crate::crate_roots::root_mark`]) and the expansion's origins, input indexes carried into
 /// the call's text as written by `input`. The expansion's token stream and call key
 /// together determine its hygiene. Context indices are local to this stream.
-pub fn column_of<'a>(
+pub fn column_of(
     call: ItemKey,
     places: &[(u32, u32, u32)],
     roots: &[(u32, blaze_ids::id::CrateItemKey)],

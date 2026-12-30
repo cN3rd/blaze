@@ -235,7 +235,7 @@ pub(super) struct ModuleSansIoCache {
     distances: Vec<u8>,
 }
 
-impl<'a> ModuleSansIoCache {
+impl ModuleSansIoCache {
     pub(super) fn new(
         names: &CrateNames<'_>,
         modules: &[ItemKey],

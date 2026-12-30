@@ -325,7 +325,7 @@ impl AssemblePayload<'_> {
 /// Computes a deterministic Longest-Processing-Time-first (LPT) row dispatch permutation over
 /// `inputs` (largest payload bytes first, tie-broken ascending by `(symbol, row_idx)`, Rule 25)
 /// so straggler functions and vtable-heavy records launch at `t = 0 ms`.
-pub(super) fn lpt_assemble_dispatch_order<'a>(
+pub(super) fn lpt_assemble_dispatch_order(
     inputs: &[AssembleRowInput<'_>],
 ) -> std::vec::Vec<usize> {
     let mut order = std::vec::Vec::with_capacity(inputs.len());

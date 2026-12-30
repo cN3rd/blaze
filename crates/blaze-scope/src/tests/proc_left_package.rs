@@ -93,7 +93,7 @@ impl SourceTexts<'static> for Workspace {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let name = def.proc_name().ok_or(refused)?;
         let (text, made): (&str, &[(&str, &[u8])]) = match name {

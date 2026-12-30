@@ -696,7 +696,7 @@ mod tests {
         fn script_file(&self, _: usize, _: &str) -> Option<Result<Option<&[u8]>, HostError>> {
             None
         }
-        fn run_proc_macro<'b>(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+        fn run_proc_macro(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
             Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed })
         }
         // Its macros never run: nothing to file.

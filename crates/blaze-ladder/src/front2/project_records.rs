@@ -131,22 +131,22 @@ pub enum Listing {
 /// Every body of the program's own crate (crate 0) over `names`, sorted by [`BodyRef`]: each
 /// free fn with a body, then each fn member of each impl and trait. A free fn's row that is
 /// also filed as a member is one body, the member.
-pub(crate) fn list_bodies<'n, 'a, S: BodySource<'n>>(names: S) -> Vec<Listed<'n>> {
+pub(crate) fn list_bodies<'n, S: BodySource<'n>>(names: S) -> Vec<Listed<'n>> {
     list_with(names, Listing::Fns)
 }
 
 /// [`list_bodies`] holding what `listing` names.
-pub fn list_with<'n, 'a, S: BodySource<'n>>(names: S, listing: Listing) -> Vec<Listed<'n>> {
+pub fn list_with<'n, S: BodySource<'n>>(names: S, listing: Listing) -> Vec<Listed<'n>> {
     list_crate_with(names, 0, listing)
 }
 
 /// Lists a crate's bodies in a shared names world.
-pub fn list_crate_with<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing) -> Vec<Listed<'n>> {
+pub fn list_crate_with<'n, S: BodySource<'n>>(names: S, krate: usize, listing: Listing) -> Vec<Listed<'n>> {
     list_in(names, krate, listing, None)
 }
 
 /// The one listing of [`list_with`] and [`list_files_with`]: `files` `None` lists every item.
-fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, files: Option<&[u32]>) -> Vec<Listed<'n>> {
+fn list_in<'n, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, files: Option<&[u32]>) -> Vec<Listed<'n>> {
     let initializers = listing == Listing::FnsAndInitializers;
     // Whether the item `key` is listed by `files`: asked only of an item with text (a fn,
     // initializer or container), whose row has a place, so no row without one is asked.

@@ -209,7 +209,7 @@ impl<'n, 'r> Suite<'n, 'r> {
 
     /// Row `row`'s static reach (module docs): `None` past the last row. A work list over the
     /// walk's sorted steps, a bit per key; no recursion; the same suite gives the same bytes.
-    pub fn reach_of<'b>(&self, row: usize) -> Option<Reach> {
+    pub fn reach_of(&self, row: usize) -> Option<Reach> {
         let (test, report) = self.roots_of(row)?;
         let edges = &self.program.edges;
         let index = |k: ItemKey| self.nodes.binary_search(&k).ok();

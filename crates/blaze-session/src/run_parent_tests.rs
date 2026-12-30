@@ -1395,7 +1395,7 @@ struct Watched<'t> {
     named: &'t Cell<usize>,
 }
 
-fn toy_path<'a>(item: u128) -> CapString {
+fn toy_path(item: u128) -> CapString {
     std::fmt::format(format_args!("toy::{item:#x}"))
 }
 

@@ -208,7 +208,7 @@ fn place(
 // The high bit distinguishes a singleton's literal slot from a displacement.
 const DIRECT: u32 = 1 << 31;
 
-impl<'a> CompactSymbolIndex {
+impl CompactSymbolIndex {
     /// First occurrence of a name wins. Aliases of an item must agree on its row.
     /// Keep scratch separate from the finished columns when using a bump allocator.
     ///

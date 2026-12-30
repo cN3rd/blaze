@@ -5813,7 +5813,7 @@ struct FieldAliases {
     incomplete: bool,
 }
 
-impl<'a> FieldAliasGuard {
+impl FieldAliasGuard {
     pub(super) fn new() -> FieldAliasGuard {
         FieldAliasGuard {
             owner_projs: None,

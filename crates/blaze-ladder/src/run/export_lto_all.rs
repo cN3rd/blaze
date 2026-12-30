@@ -7784,7 +7784,7 @@ fn mark_address_uses<'a>(
     drop(row_to_node);
 }
 
-fn full_scc_callers<'a>(
+fn full_scc_callers(
     nodes: &mut NodeTable,
     sccs: &SccOrder,
     adj_offsets: &[u32],
@@ -7851,7 +7851,7 @@ fn probe_thin_summary(
 
 /// Probe per-item summaries, loading LIR only for rows that lack a cached summary.
 #[expect(clippy::too_many_arguments, reason = "ThinLTO summary lookup over walk, indexed nodes, LIR builder, options, runner, and cache")]
-fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCache>(
+fn prepare_thin_schedule<B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCache>(
     walk: &Walk,
     eligible_rows: &[usize],
     nodes: &NodeTable,
@@ -7986,7 +7986,7 @@ fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCach
 /// (`LtoRowResult::Cached` or `LtoRowResult::Inline`) or returns a typed [`ExportLtoError`]
 /// (Rule 3).
 #[expect(clippy::too_many_arguments, reason = "whole-program all-crate ThinLTO over walk, eligible rows, class predicates, LIR-only predicate, direct-call extractor, LIR builder, options, allocators, runner, and cache")]
-pub fn optimize_export_all_par_with_calls<'a, 'b, B, R, C>(
+pub fn optimize_export_all_par_with_calls<'b, B, R, C>(
     walk: &Walk,
     eligible_rows: &[usize],
     is_workspace: impl Fn(usize) -> bool,
@@ -8985,7 +8985,7 @@ where
 /// Whole-program all-crate bottom-up content-addressed ThinLTO + host-ISA opt emission over
 /// baseline `CodeRecord` slices. Delegates to [`optimize_export_all_par_with_calls`].
 #[expect(clippy::too_many_arguments, reason = "whole-program all-crate ThinLTO over walk, eligible rows, class predicates, zero-copy records, LIR builder, options, allocators, runner, and cache")]
-pub fn optimize_export_all_par_cached<'a, 'r, 'b, B, R, C>(
+pub fn optimize_export_all_par_cached<'r, 'b, B, R, C>(
     walk: &Walk,
     eligible_rows: &[usize],
     is_workspace: impl Fn(usize) -> bool,

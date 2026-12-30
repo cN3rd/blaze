@@ -24,7 +24,7 @@ use super::{AttrOrder, Attrs, CallSrc, Lower, LowerNoteKind, Walked, parse_path,
 /// `Cells::item_fate`), only written, so it names what the call stands for.
 const KEEP_PATH: &str = "derive";
 
-impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
+impl<'s, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
     /// The derive calls `derives` of item `idx` (written at `at`), in order; `input` is the
     /// item's text (blaze-expand's `ItemAttrs::derives` takes the derives out of it).
     pub(super) fn derive_calls(&mut self, idx: ItemIndex, item: &Item, at: u32, derives: &[&'t str], input: &'t str) {

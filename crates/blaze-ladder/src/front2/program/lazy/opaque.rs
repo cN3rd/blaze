@@ -152,7 +152,7 @@ pub(super) struct Owners {
     twins: HashMap<ItemKey, ItemKey, foldhash::fast::FixedState>,
 }
 
-impl<'n> Owners {
+impl Owners {
     pub(super) fn new() -> Self {
         Self { crates: HashMap::with_hasher(foldhash::fast::FixedState::default()), seen: HashMap::with_hasher(foldhash::fast::FixedState::default()), twins: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }

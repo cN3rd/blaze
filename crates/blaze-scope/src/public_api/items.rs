@@ -12,7 +12,7 @@ use crate::task::{item_attrs, unraw};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-pub(super) fn project<'a, 'b>(
+pub(super) fn project<'a>(
     names: &CrateNames<'a>,
     public: &HashSet<ItemKey, foldhash::fast::FixedState>,
     rows: &mut Vec<Vec<u8>>,

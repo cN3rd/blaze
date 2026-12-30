@@ -763,7 +763,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
     /// A proc-macro call written in the crate `krate`: through the runner's one path
     /// (`ProcMacros::run`), shown the crate's own package at its edition. No runner, or a crate
     /// this job was not given as a caller, is refused with the expander's typed `HostError`.
-    fn run_proc_macro<'b>(
+    fn run_proc_macro(
         &self,
         krate: usize,
         def: &blaze_expand::MacroDefinition,

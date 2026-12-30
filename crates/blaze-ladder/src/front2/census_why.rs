@@ -153,7 +153,7 @@ fn chain_parts(text: &str) -> impl Iterator<Item = &str> {
 /// The line of `text` that holds `start`, the bytes `start..end` (cut at the line's end)
 /// between `[[` and `]]`, and that line's number (1-based); `None` when the range is not in
 /// `text` on character boundaries.
-pub(crate) fn marked_line<'a>(text: &str, start: usize, end: usize) -> Option<(usize, String)> {
+pub(crate) fn marked_line(text: &str, start: usize, end: usize) -> Option<(usize, String)> {
     let (number, parts) = marked_parts(text, start, end)?;
     {
         let mut out = String::with_capacity(parts.iter().map(|part| part.len()).sum());
@@ -197,7 +197,7 @@ pub(crate) fn failed_segment(why: &str) -> Option<usize> {
 
 #[cfg(test)]
 /// The segments of a written path, each without its generic arguments (`a::B<T>` is `a`, `B`).
-pub(crate) fn plain_segments<'t, 'a>(written: &'t str) -> Vec<&'t str> {
+pub(crate) fn plain_segments<'t>(written: &'t str) -> Vec<&'t str> {
     segment_scratch(written)
 }
 
@@ -238,7 +238,7 @@ fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
 }
 
 #[cfg(test)]
-fn segment_scratch<'t, 'a>(written: &'t str) -> Vec<&'t str> {
+fn segment_scratch<'t>(written: &'t str) -> Vec<&'t str> {
     let mut out = Vec::with_capacity(4);
     each_plain_segment(written, |segment| {
         out.push(segment);
@@ -248,7 +248,7 @@ fn segment_scratch<'t, 'a>(written: &'t str) -> Vec<&'t str> {
 
 #[cfg(test)]
 /// Each `ItemKey(..)` token of `text`, in order, each once.
-pub(crate) fn key_tokens<'t, 'a>(text: &'t str) -> Vec<&'t str> {
+pub(crate) fn key_tokens<'t>(text: &'t str) -> Vec<&'t str> {
     {
         let mut out = Vec::with_capacity(4);
         let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));

@@ -428,7 +428,7 @@ fn span(start: usize, end: usize) -> (u32, u32) {
     ((start as u32), (end as u32))
 }
 
-impl<'a> Rows {
+impl Rows {
     pub(crate) fn new() -> Rows {
         Rows {
             data: std::vec::Vec::new(),

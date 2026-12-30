@@ -184,7 +184,7 @@ pub struct Copied {
 /// `column` carried into a text made of `copies` (sorted by `to`, as written): each row wholly
 /// inside a copied slice, moved with it; a row of no copied slice is not in the new text. The
 /// rows stay sorted because the copies are written in order and do not overlap in the new text.
-pub fn remap<'a>(column: OriginsRef<'_>, copies: &[Copied]) -> Result<OriginColumn, ColumnError> {
+pub fn remap(column: OriginsRef<'_>, copies: &[Copied]) -> Result<OriginColumn, ColumnError> {
     let mut out = OriginColumn::new();
     for copy in copies {
         let copy_end = |start: u32| start.checked_add(copy.len).ok_or_else(|| ColumnError::TooLarge {

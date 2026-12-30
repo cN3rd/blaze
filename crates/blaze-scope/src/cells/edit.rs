@@ -719,7 +719,7 @@ fn replace<'a>(now: &mut Now, gone: &[usize], got: Vec<NameGroup>, replaced_old:
 
 /// Queues the readers of each moved cell (a reader whose record saw the value now is passed
 /// over when popped: [`Now::stale`]).
-fn enter_readers<'a>(now: &mut Now, moved: &[[u8; 16]], queue: &mut BTreeSet<ItemKey>, skip: &mut Skipping) {
+fn enter_readers(now: &mut Now, moved: &[[u8; 16]], queue: &mut BTreeSet<ItemKey>, skip: &mut Skipping) {
     for cell in moved.iter() {
         let Some(list) = now.readers.get(cell) else { continue };
         for &m in list.iter() {

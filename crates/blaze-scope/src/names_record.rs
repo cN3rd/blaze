@@ -1277,7 +1277,7 @@ pub(crate) struct RecordCrates {
     by_prefix: Map<[u8; 8], Option<usize>, foldhash::fast::FixedState>,
 }
 
-impl<'a> RecordCrates {
+impl RecordCrates {
     pub(crate) fn new(keys: &[CrateItemKey]) -> Self {
         let mut by_prefix = Map::with_capacity_and_hasher(keys.len(), foldhash::fast::FixedState::default());
         for (i, k) in keys.iter().enumerate() {

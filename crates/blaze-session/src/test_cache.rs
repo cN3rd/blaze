@@ -3384,7 +3384,7 @@ fn encode_suite_state(
     }
 }
 
-fn decode_suite_state<'a>(bytes: &[u8]) -> Option<DecodedSuiteState> {
+fn decode_suite_state(bytes: &[u8]) -> Option<DecodedSuiteState> {
     let read_u32 = |buf: &[u8], off: usize| -> Option<u32> {
         let slice: [u8; 4] = buf.get(off..off.checked_add(4)?)?.try_into().ok()?;
         Some(u32::from_le_bytes(slice))
@@ -3736,7 +3736,7 @@ pub(crate) fn prior_suite_certificate(
     Ok(prior.filter(|prior| *prior != current))
 }
 
-fn load_suite_state<'a, 'm>(
+fn load_suite_state<'m>(
     lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     checkout: CheckoutHash,
     suite: ContentId,

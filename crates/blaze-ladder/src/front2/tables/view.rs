@@ -354,7 +354,7 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.traits_in_scope_logged(&NamesInto(self.reads), module)
     }
 
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
         self.records.traits_exported_for_logged(&NamesInto(self.reads), target, caller)
     }
 

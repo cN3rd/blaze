@@ -223,7 +223,7 @@ pub(crate) fn active_stats() -> Option<MultiTargetStats> {
     active().map(|inputs| inputs.stats())
 }
 
-pub(crate) fn outline<'a>(
+pub(crate) fn outline(
     text: &str,
     edition: crate::work::FileEdition,
 ) -> Outline {

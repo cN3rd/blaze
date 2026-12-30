@@ -185,7 +185,7 @@ fn text<'r>(r: &mut Reader<'r>) -> Result<&'r str, TreeRecordError> {
 
 impl<'r> TreeRecord<'r> {
     /// The record's bytes: one order (the walk's), so two writers of one tree write equal bytes.
-    pub fn write<'b>(&self) -> Result<Vec<u8>, TreeRecordError> {
+    pub fn write(&self) -> Result<Vec<u8>, TreeRecordError> {
         let mut out = Out { bytes: Vec::new() };
         out.bytes.extend_from_slice(&MAGIC);
         out.u32(VERSION as usize, "version")?;

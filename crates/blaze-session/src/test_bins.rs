@@ -4480,7 +4480,7 @@ mod dst_tests {
         }
     }
 
-    fn build_test_bzex01<'a>(
+    fn build_test_bzex01(
         entry_sym: [u8; 32],
         warm_callee: [u8; 32],
         cold_callee: [u8; 32],

@@ -5286,7 +5286,7 @@ impl crate::jit_test_runner::RowSfiProbe for LiveRowSfiProbe<'_, '_, '_> {
         })
     }
 
-    fn run_in_process_row<'a>(
+    fn run_in_process_row(
         &self,
         flat: u32,
         budget: Nanos,

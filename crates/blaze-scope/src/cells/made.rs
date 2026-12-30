@@ -166,7 +166,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     ///
     /// The `Textual` table is read off the module's written scope (write.rs `scope`, the textual
     /// walk's one home), so each module's scope is written once more here.
-    pub(crate) fn tables<'o>(
+    pub(crate) fn tables(
         &self,
         visit: &mut dyn FnMut(Tables<'_>) -> Result<(), BuildError>,
     ) -> Result<(), TablesError> {
@@ -206,7 +206,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         Ok(())
     }
 
-    fn module_tables<'s, 'o>(&'s self, m: ModId, anon: &[ItemId]) -> Result<Tables<'s>, BuildError> {
+    fn module_tables<'s>(&'s self, m: ModId, anon: &[ItemId]) -> Result<Tables<'s>, BuildError> {
         let md = &self.modules[m as usize];
         // Keep teardown bound even when a path fails to encode.
         let links = |table| LinksBuilder::new(md.key, table);

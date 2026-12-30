@@ -5746,7 +5746,7 @@ struct HeadsWorkerEnv<'e, 'r> {
 }
 
 /// Claim one shard at a time. Each shard has independent reads and recursive outcomes.
-fn steal_head_splits<'p>(
+fn steal_head_splits(
     env: HeadsWorkerEnv<'_, '_>,
     cursor: &CachePadded<AtomicUsize>,
 ) -> SVec<(u32, (HeadSplitRan, u64), u64)> {
@@ -5859,7 +5859,7 @@ struct RecursiveOwner<'n> {
 
 /// Lower a single contiguous run of signatures. A panic discards this shard's
 /// entire output without exposing any of its provisional heads to peers.
-fn heads_of<'e, 'a, 'p, 'r, 'h>(
+fn heads_of<'e, 'r>(
     env: HeadsWorkerEnv<'e, 'r>,
     shard: &HeadShard,
 ) -> Result<HeadShardOutput, HeadAbort> {

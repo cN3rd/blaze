@@ -2839,7 +2839,7 @@ pub(crate) fn resolve_instance_full<'n, S: NamesSource<'n>>(
     resolve_instance_in(r, item, module, args, )
 }
 
-pub(super) fn resolve_instance_with_scratch<'n, 's, S: NamesSource<'n>>(
+pub(super) fn resolve_instance_with_scratch<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     item: ItemKey,
     args: &[tc::PTy],
@@ -2863,7 +2863,7 @@ fn instance_module<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, item: ItemKey
     Ok(Some(module))
 }
 
-fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
+fn resolve_instance_in<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     item: ItemKey,
     module: LibKey,

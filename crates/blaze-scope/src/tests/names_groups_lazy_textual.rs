@@ -72,7 +72,7 @@ fn inputs() -> [CrateInput<'static>; 2] {
 }
 
 /// The group of `groups` holding `module`.
-fn holding<'g, 'a>(groups: &'g [NameGroup], module: ItemKey) -> Option<&'g NameGroup> {
+fn holding<'g>(groups: &'g [NameGroup], module: ItemKey) -> Option<&'g NameGroup> {
     groups.iter().find(|g| g.members.binary_search(&module).is_ok())
 }
 

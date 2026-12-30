@@ -202,7 +202,7 @@ impl<'k> KeptExpansions<'k> {
 
     /// Validate an earlier entry without counting a hit. A malformed entry
     /// invalidates publication even when this worker retries the call serially.
-    pub(crate) fn lookup<'b>(
+    pub(crate) fn lookup(
         &self,
         key: CallKey,
         _name: &str,

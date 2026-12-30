@@ -164,7 +164,7 @@ impl fmt::Display for CallRefusal<'_> {
 /// The kind of the refusal `note` says, and its words (empty for a failure, whose reason is
 /// its record): what the note names, with no key and no place (the row holds those). `env` is
 /// the first variable whose `env!` read the host refused during the call, if any.
-pub fn words_of<'b>(note: &ExpandNote<'_>, env: Option<&str>) -> (RefusalKind, String) {
+pub fn words_of(note: &ExpandNote<'_>, env: Option<&str>) -> (RefusalKind, String) {
     let mut out = String::new();
     // Writing to a string does not fail.
     let kind = match *note {

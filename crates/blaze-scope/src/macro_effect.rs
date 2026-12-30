@@ -83,7 +83,7 @@ pub struct Effects {
     known: HashMap<ItemKey, MacroEffect, foldhash::fast::FixedState>,
 }
 
-impl<'k> Effects {
+impl Effects {
     pub fn new() -> Effects {
         Effects { known: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
@@ -262,7 +262,7 @@ impl<'a> EffectNames<'a> for CrateEffectNames<'_, 'a> {
 
 /// Computes the deterministic [`MacroEffect`] of every macro definition in `names`, sorted by
 /// definition key (rule 25), for persistence into `ItemsRecord`.
-pub fn compute_crate_effects<'a, 'b>(
+pub fn compute_crate_effects<'a>(
     names: &crate::resolve::CrateNames<'a>,
     built: Option<&crate::resolve::Built<'_, 'a>>,
 ) -> Vec<(ItemKey, MacroEffect)> {
@@ -274,7 +274,7 @@ pub fn compute_crate_effects<'a, 'b>(
 }
 
 /// Each half of the scope record starts its own effect walk over local macro keys.
-pub(crate) fn effects_for<'a, 'b>(
+pub(crate) fn effects_for<'a>(
     names: &crate::resolve::CrateNames<'a>,
     built: Option<&crate::resolve::Built<'_, 'a>>,
     keys: &mut [ItemKey],

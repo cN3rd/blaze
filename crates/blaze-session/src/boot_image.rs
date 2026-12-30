@@ -2597,7 +2597,7 @@ mod tests {
         encoded(&seal(rec).expect("sealed code record"))
     }
 
-    fn make_test_datum<'a>(place: DatumPlace, fn_sym: [u8; 32]) -> Vec<u8> {
+    fn make_test_datum(place: DatumPlace, fn_sym: [u8; 32]) -> Vec<u8> {
         let mut d = CodeDatum::new(place, 3);
         match place {
             DatumPlace::Zeroed { .. } => {}

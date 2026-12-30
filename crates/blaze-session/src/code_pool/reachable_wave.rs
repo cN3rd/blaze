@@ -241,13 +241,13 @@ pub(crate) struct ReachableWave<Tail = WaveTail> {
     cancelled: bool,
 }
 
-impl<'a> ReachableWave {
+impl ReachableWave {
     pub(crate) fn for_run(boot_image_hit: bool) -> Option<Self> {
         (!boot_image_hit).then(|| Self::new(wave_capacity(0)))
     }
 }
 
-impl<'a, Tail> ReachableWave<Tail> {
+impl<Tail> ReachableWave<Tail> {
     pub(crate) fn new(max_spec_inflight: usize) -> Self {
         Self {
             items: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),

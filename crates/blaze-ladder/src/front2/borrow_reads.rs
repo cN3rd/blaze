@@ -766,7 +766,7 @@ pub(crate) fn field_alias_super_read(trait_: u128, digest: u64) -> Read {
 /// Files the borrow check's `rows` into the body's read list in `verdict` (sorted by fact, one
 /// row per fact) and makes its digest again. A list already refused stays refused; one fact
 /// with two answers refuses the list by name (rule 21), never merged.
-pub(crate) fn file_borrow_reads<'a>(verdict: &mut BodyVerdict, rows: &[Read]) {
+pub(crate) fn file_borrow_reads(verdict: &mut BodyVerdict, rows: &[Read]) {
     if rows.is_empty() {
         return;
     }

@@ -1613,7 +1613,7 @@ pub(crate) struct Answers {
     rows: hashbrown::HashMap<AnswerQuestion, ContentId, foldhash::fast::FixedState>,
 }
 
-impl<'a> Answers {
+impl Answers {
     pub(crate) fn new() -> Answers {
         Answers {
             rows: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),

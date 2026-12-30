@@ -1012,7 +1012,7 @@ struct Groups {
 
 const UNSEEN: u32 = u32::MAX;
 
-fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups> {
+fn tarjan(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups> {
     let n = edge_at.len();
     let mut index = Vec::from_iter(core::iter::repeat_n(UNSEEN, n));
     let mut low = Vec::from_iter(core::iter::repeat_n(0u32, n));

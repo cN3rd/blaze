@@ -149,7 +149,7 @@ pub fn merged_key(names_key: ContentId, bodies: &[SurfaceBody]) -> ContentId {
 /// them from the crate's own tables, which hold no body's impl under `Bodies`) and each surface
 /// body's rows, sorted by impl key. Two rows under one key is a typed refusal (rule 21: a body's
 /// impl key is derived under its body's key, so none can equal another's).
-pub fn merged_rows<'o>(module_rows: &[ImplRow], bodies: &[&[ImplRow]]) -> Result<Vec<ImplRow>, MergeError> {
+pub fn merged_rows(module_rows: &[ImplRow], bodies: &[&[ImplRow]]) -> Result<Vec<ImplRow>, MergeError> {
     // Borrowed slices may alias. If their combined size cannot even be
     // reserved, find the repeated key without allocating the claimed size.
     let count = bodies.iter().try_fold(module_rows.len(), |n, b| n.checked_add(b.len()));

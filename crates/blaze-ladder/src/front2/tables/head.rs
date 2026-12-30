@@ -2317,7 +2317,7 @@ struct Kept {
     cells: CapVec<OwnedHead>,
 }
 
-impl<'a> Kept {
+impl Kept {
     fn get_or_make(&mut self, want: Want, make: impl FnOnce() -> Result<RecordBytes, FreezeError>) -> Result<FrozenHead<'_>, FreezeError> {
         let at = match self.cells.iter().position(|head| head.want == want) {
             Some(at) => at,
