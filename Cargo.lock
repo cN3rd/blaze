@@ -424,7 +424,6 @@ dependencies = [
  "foldhash",
  "hashbrown",
  "indexmap",
- "rustc_apfloat",
 ]
 
 [[package]]

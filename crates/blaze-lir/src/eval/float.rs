@@ -131,6 +131,30 @@ impl Format {
     pub fn div(self, a: u128, b: u128) -> u128 { self.binary(FloatBinary::Fdiv, a, b) }
     /// C remainder (`fmod`), with the dividend's sign.
     pub fn rem(self, a: u128, b: u128) -> u128 { self.binary(FloatBinary::Frem, a, b) }
+    /// Parse a Rust decimal literal, stripping its optional float suffix and underscores.
+    pub fn parse(self, text: &str) -> Result<u128, ()> {
+        let text = text.trim();
+        let text = ["f128", "f16", "f32", "f64"].iter().find_map(|s| text.strip_suffix(*s)).unwrap_or(text);
+        if !text.as_bytes().first().is_some_and(u8::is_ascii_digit) { return Err(()); }
+        let mut point = false;
+        let mut exponent = false;
+        let mut exponent_digit = false;
+        let mut exponent_sign = false;
+        let mut digits = false;
+        for &b in text.as_bytes() {
+            match b {
+                b'0'..=b'9' => { digits = true; if exponent { exponent_digit = true; } }
+                b'_' => {}
+                b'.' if !point && !exponent => point = true,
+                b'e' | b'E' if !exponent => { exponent = true; }
+                b'+' | b'-' if exponent && !exponent_digit && !exponent_sign => exponent_sign = true,
+                _ => return Err(()),
+            }
+        }
+        if !digits || exponent && !exponent_digit { return Err(()); }
+        let text = text.replace('_', "");
+        formats!(self, F, F::from_str_r(&text, Round::NearestTiesToEven).map(|r| self.out(r.value)).map_err(|_| ()))
+    }
 }
 
 /// A scalar float binary operation.
