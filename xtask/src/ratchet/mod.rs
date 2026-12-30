@@ -811,17 +811,6 @@ pub(crate) fn problems<T>(
     out
 }
 
-/// One run of a ratchet's `write` or `check`: the script, its policy and list header, the root,
-/// which command, the base (for `check`), and the line that sums the tree up.
-pub(crate) struct Run<'a> {
-    pub script: &'a str,
-    pub policy: &'a Policy<'a>,
-    pub header: &'a str,
-    pub root: &'a Path,
-    pub write: bool,
-    pub base: Option<&'a str>,
-    pub summary: &'a str,
-}
 
 #[cfg(test)]
 mod tests;

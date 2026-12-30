@@ -183,24 +183,6 @@ impl Fields<'_> {
 
 
 
-    /// An `Any` field: the value as given, null when it was not.
-    pub(crate) fn any(&self, name: &str) -> Value {
-        self.get(name).cloned().unwrap_or(Value::Null)
-    }
 
 
-    /// A field that is itself an object read into `T`, `None` when it was not given or is null
-    /// (`T | None = None`); `required` refuses its absence.
-    pub(crate) fn object<T: Input>(&self, name: &str, required: bool) -> Result<Option<T>, InputError> {
-        match self.get(name) {
-            None if required => Err(InputError(format!("field {} is required", self.at(name)))),
-            None => Ok(None),
-            Some(Value::Null) if !required => Ok(None),
-            Some(value) if required => of::<T>(value, &self.at(name)).map(Some),
-            // `T | None`: Python tries each member and joins what each said.
-            Some(value) => of::<T>(value, &self.at(name)).map(Some).map_err(|InputError(said)| {
-                InputError(format!("{said} or {} is null, not {}", self.at(name), json::to_string(value)))
-            }),
-        }
-    }
 }
