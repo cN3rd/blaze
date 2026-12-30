@@ -1,7 +1,7 @@
 //! Project outlined files into member row keys and count row reads and rebuilds.
 
-pub(crate) use blaze_cli_records::engine_member_rows::{
-    FileHead, MOST_UNCOVERED_NAMED, MemberRow, RowKey, RowRefused, encode, make, open, row_key,
+pub(crate) use blaze_cli_records::engine_member_rows::{encode,
+    FileHead, MOST_UNCOVERED_NAMED, MemberRow, RowKey, RowRefused, make, open, row_key,
 };
 #[cfg(test)]
 pub(crate) use blaze_cli_records::engine_member_rows::Written;

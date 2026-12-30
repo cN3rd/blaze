@@ -16,24 +16,23 @@ use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_scope::body_macros::Prepares;
 use std::string::String as OwnString;
 use std::vec::Vec;
-use blaze_scope::crate_env::{BinNames, CrateEnv, EnvFacts};
+use blaze_scope::crate_env::{BinNames, EnvFacts, CrateEnv};
 use blaze_scope::graph::Sysroot;
-use blaze_scope::resolve::{At, CrateInput, Names, SourceTexts, resolve_crates};
-use blaze_scope::task::{Cfg, Serial, Target};
-use blaze_surface::{Edition as SurfaceEdition, ItemKind};
-use blaze_typeck::{
-    self as tc, Abi, AdjustKind, BodyView, Checked, Expr, ExprId, FloatTy, FnPtrHeader, IntTy,
-    ItemKey, LangItem, Mutbl, Name, PNode, PTy, PTys, Pat, PatId, Safety, Stmt, UintTy,
+use blaze_scope::resolve::{CrateInput, resolve_crates, Names, At, SourceTexts};
+use blaze_scope::task::{Cfg, Target, Serial};
+use blaze_surface::{ItemKind, Edition as SurfaceEdition};
+use blaze_typeck::{self as tc, LangItem, PTys, PatId, Safety, UintTy, Mutbl, FnPtrHeader, Checked, PNode, IntTy, Pat, ExprId, AdjustKind, Expr, FloatTy, Abi, BodyView,
+    ItemKey, Name, PTy, Stmt,
 };
-use blaze_unit_graph::{Implicit, Prelude, StdIs};
-use edition::{Edition as RustEdition, PackageEdition};
+use blaze_unit_graph::{StdIs, Implicit, Prelude};
+use edition::{PackageEdition, Edition as RustEdition};
 
 use super::Front2;
-use super::body::{Body, BodyError, lower_fn, lower_member};
-use super::check::{BuildOrder, Records, check_body, eval_len};
-use super::consts::{ConstFail, Consts};
+use super::body::{lower_member, Body, BodyError, lower_fn};
+use super::check::{Records, BuildOrder, eval_len, check_body};
+use super::consts::{Consts, ConstFail};
 use super::heads::Store;
-use super::keys::{Keys, MemberKind, Origin, checker_of};
+use super::keys::{MemberKind, checker_of, Keys, Origin};
 use super::source::NamesSource;
 use super::spell::Spelling;
 use super::types::type_children_into;

@@ -1846,7 +1846,7 @@ impl<'f> NamesWorld<'f> {
     /// named it, its build-script unit, the side of the crates that read it), sorted by subject,
     /// each once. The runs a `Script` part can name (scripts.rs `Scripts::open`), no unit of the
     /// graph walked beyond them; the list's runs table is written from it.
-    pub(crate) fn script_runs<'s>(&self) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
+    pub(crate) fn script_runs(&self) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         let data = self.data();
         let graph = self.graph();
         collect_script_runs_with_links(

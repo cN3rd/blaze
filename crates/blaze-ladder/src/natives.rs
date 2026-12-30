@@ -64,7 +64,7 @@ use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_native::Platform;
-use blaze_native::descriptor::{self, DescriptorError, Names};
+use blaze_native::descriptor::{Names, self, DescriptorError};
 use blaze_native::layout::{self, LAYOUT_VERSION, Layout, LayoutError};
 use blaze_native::libraries::{self, Library, LibraryError, LibraryKind, Linked, Source};
 use blaze_native::resolve::{self, Input, InputKind, Origin, ResolveError, Wanted};

@@ -607,7 +607,7 @@ pub(crate) fn format_warm_clang_line(
 ///
 /// Never claims the toolchain was warmed when the probe check returned a non-zero status;
 /// failure lines print to stderr alongside the probe diagnostics emitted by `check_live`.
-pub(crate) fn format_warm_toolchain_line<'f>(
+pub(crate) fn format_warm_toolchain_line(
     tc_prefix: &str,
     host: &str,
     status: u8,
@@ -1994,7 +1994,7 @@ fn strip_leading_view(mut block: &[u8]) -> Result<&[u8], crate::engine_lines::Li
 /// Parses a single leading `Entry::View` (tag `5`) from `block`, returning `(base, at, units,
 /// rest)` if `block` starts with one, or `Ok(None)` otherwise.
 #[expect(clippy::type_complexity, reason = "parsed leading VIEW entry parts")]
-fn parse_leading_view<'b, 'a>(
+fn parse_leading_view<'b>(
     block: &'b [u8],
 ) -> Result<Option<(Name, u32, SVec<crate::engine_lines::ViewUnit<'b>>, &'b [u8])>, crate::engine_lines::LinesError> {
     const VIEW_TAG: u8 = 5;
@@ -2519,7 +2519,7 @@ fn filter_whole_lines_for_scope<'a, 'm, S: crate::store::Sharing>(
 /// read verified unchanged against today's `discovered`, `outlined`, and `followed` inputs.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "standing sibling names check: each argument one input table")]
-fn preserve_standing_sibling_names<'a, 'f, 's, 'r>(
+fn preserve_standing_sibling_names<'f, 's, 'r>(
     scoped: &ScopedUnits,
     stage: &NamesStage<'f>,
     discovered: &crate::engine_units::Discovered<'f>,
@@ -2684,7 +2684,7 @@ fn preserve_standing_sibling_names<'a, 'f, 's, 'r>(
 
     }
 
-    impl<'a> Checker<'_, '_, '_, '_> {
+    impl Checker<'_, '_, '_, '_> {
         fn unit_stands(&self, name: Name) -> Result<bool, CliError> {
             let Some(pub_one) = self.discovered.get(name) else { return Ok(false) };
             let Ok(made) = &pub_one.made else { return Ok(false) };
@@ -5816,7 +5816,7 @@ struct Producers<'m> {
     shards: SMap<blaze_drive::Key, blaze_build::compiled_world::ItemShardView<'m>>,
 }
 
-impl<'a, 'm> Producers<'m> {
+impl<'m> Producers<'m> {
     fn new() -> Self {
         Self { groups: SMap::new(), shards: SMap::new() }
     }
@@ -11893,7 +11893,7 @@ fn file_group(plan: &[Planned], file: Name) -> &[Planned] {
 /// A copy of `one` in `alloc` ([`serve_found`]'s one table): its path and every list of its
 /// record, its payload as built. An outline has no records beside its own; one that has is
 /// refused by name (rule 3), never copied short.
-fn outline_copy<'r>(one: &Outlined) -> Result<Outlined, CliError> {
+fn outline_copy(one: &Outlined) -> Result<Outlined, CliError> {
     let made = match &one.made {
         Err(why) => Err(*why),
         Ok(record) => {
@@ -11925,7 +11925,7 @@ fn outline_copy<'r>(one: &Outlined) -> Result<Outlined, CliError> {
 /// stage's own driver. The Bodies phase hands back its run facts, in the phase's arena.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "stage dispatch handles, each named")]
-fn run_stage<'d, 'f, 'r, 's, 'w, 'm, 'p, 'l>(
+fn run_stage<'d, 'f, 'r, 's, 'w, 'm, 'l>(
     rq: &mut Drive<'d, 'f, 's, 'w, 'm>,
     engine: &mut Engine<Everything, Answer<'_>>,
     store: &mut crate::store::CommandStore<'m, '_>,
@@ -12032,7 +12032,7 @@ fn lint_priors(
 
 /// An Outlines phase: its tasks on the pool's workers, each timed on its worker.
 #[inline(never)]
-fn outlines_phase<'r>(rq: &mut Drive<'_, '_, '_, '_, '_>, engine: &Engine<Everything, Answer<'_>>, entered: &[Task]) -> Result<(), CliError> {
+fn outlines_phase(rq: &mut Drive<'_, '_, '_, '_, '_>, engine: &Engine<Everything, Answer<'_>>, entered: &[Task]) -> Result<(), CliError> {
     #[cfg(test)]
     stack_probe::at("outlines_phase");
     let (_, outlined) = (std::alloc::Global, rq.outlined);
@@ -12155,7 +12155,7 @@ fn share_names_trees(rq: &mut Drive<'_, '_, '_, '_, '_>) {
 /// its run facts, in the phase's arena.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "bodies phase handles, each named")]
-fn bodies_phase<'r, 'm, 'p>(
+fn bodies_phase<'m>(
     rq: &mut Drive<'_, '_, '_, '_, 'm>,
     engine: &Engine<Everything, Answer<'_>>,
     store: &mut crate::store::CommandStore<'m, '_>,
@@ -12485,7 +12485,7 @@ struct ReadySetup<'f> {
 /// root's places, and each deferred file's want (all in memory: no page and no record read).
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "the setup's edge: each argument one handle of it")]
-fn ready_setup<'f, 'h, 'a>(
+fn ready_setup<'f, 'a>(
     root: &std::path::Path,
     stamps: &FromMeta,
     // The sweep's proof that no layout row moved: what the setup stands on (rule 74).
@@ -12738,7 +12738,7 @@ fn has_outside_notes(last_lines: Option<&crate::engine_lines::Last<'_>>) -> bool
 /// Collects the sorted `Outside` plan note names present in `last_lines` for unread deferred
 /// slots. Incurs 0 BLAKE3 digests and 0 sorts when `last_lines` has zero `Outside` notes; when
 /// `K > 0` notes exist, keeps only the notes present in `last_lines` (`O(K log K)` sort).
-fn unread_outside_notes<'h, 's>(
+fn unread_outside_notes<'s>(
     last_lines: Option<&crate::engine_lines::Last<'_>>,
     unread_slots: impl Iterator<Item = (&'s str, u8)>,
 ) -> SVec<Name> {
@@ -12774,7 +12774,7 @@ struct UnreadOutlines {
 /// typed refusals (`reached`'s `Unoutlined`, the bodies' `Unplaced`). The files left unread.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "the setup's edge: each argument one handle of it")]
-fn read_needed<'h>(
+fn read_needed(
     root: &std::path::Path,
     stamps: &FromMeta,
     kept: &Kept<'_, '_, '_>,
@@ -13926,7 +13926,7 @@ fn outline_put<'a>(
 /// A Heads phase: the closed dependencies' heads found by key, then the head tasks run.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "heads phase handles, each named")]
-fn heads_phase<'d, 'f: 'l, 'r, 'm, 'p, 'l>(
+fn heads_phase<'d, 'f, 'm, 'l>(
     rq: &mut Drive<'d, 'f, '_, '_, 'm>,
     engine: &Engine<Everything, Answer<'_>>,
     store: &mut crate::store::CommandStore<'m, '_>,
@@ -14001,7 +14001,7 @@ struct NameResults {
     scripts_indexed: usize,
 }
 
-impl<'r> NameResults {
+impl NameResults {
     fn new() -> Self {
         Self {
             by_name: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), indexed_len: 0,
@@ -14346,7 +14346,7 @@ pub(crate) struct Because {
 
 /// How many tasks each [`Because`] entered, the most first, then by the group (rule 25: the
 /// order is the data's).
-fn entered_because<'a>(causes: &[blaze_engine::Entered]) -> SVec<(Because, u32)> {
+fn entered_because(causes: &[blaze_engine::Entered]) -> SVec<(Because, u32)> {
     let mut groups: SMap<Because, u32> = SMap::new();
     for one in causes.iter() {
         *groups.entry(because_of(one)).or_insert(0) += 1;
@@ -14409,7 +14409,7 @@ fn stopped(
 /// The profile's text: each phase's tasks planned and entered, each stage's entries and how many
 /// came out the bytes they had (a wasted entry), the top groups of why tasks were entered, then
 /// the command's phases.
-fn profile_text<'f>(ran: &[(Phase, u32, u32)], report: &blaze_engine::Report, because: &[(Because, u32)], causes: &[blaze_engine::Entered], outlined: &[Outlined], phases: &Phases) -> Result<String, fmt::Error> {
+fn profile_text(ran: &[(Phase, u32, u32)], report: &blaze_engine::Report, because: &[(Because, u32)], causes: &[blaze_engine::Entered], outlined: &[Outlined], phases: &Phases) -> Result<String, fmt::Error> {
     let mut text = String::new();
     writeln!(text, "engine phases (stage, wave: planned, entered)")?;
     for (phase, planned, entered) in ran.iter() {
@@ -14463,7 +14463,7 @@ fn profile_text<'f>(ran: &[(Phase, u32, u32)], report: &blaze_engine::Report, be
 
 /// A `Units` task's result: the record the planner made, published (its reads are its fetches,
 /// each a cell of an earlier wave), or its failure.
-fn publish<'a>(discovered: &crate::engine_units::Discovered<'_>, task: &Task) -> Done {
+fn publish(discovered: &crate::engine_units::Discovered<'_>, task: &Task) -> Done {
     let Some(Ok(record)) = discovered.get(task.planned.name).map(|one| one.made.as_ref()) else {
         return crate::engine_tasks::failed(task);
     };
@@ -14718,7 +14718,7 @@ fn can_read_units(env: &FetchEnv<'_>, stored: &crate::engine_answer::Stored<'_>)
         && env.rustflags.build.is_none() && env.rustflags.target.is_none()
 }
 
-fn standing_fetch<'f>(
+fn standing_fetch(
     name: Name, row: &blaze_engine::Row, tools: &blaze_engine::Tools,
 ) -> Option<crate::engine_units::Published> {
     if row.failed || row.phase.stage != Stage::Units || row.key != tools.key(name, &name.subject)
@@ -14784,7 +14784,7 @@ fn publish_standing_units<'f>(
 /// build scripts. Returns `Ok(None)` to fall back to full `units::lay` whenever any precondition
 /// does not hold.
 #[expect(clippy::too_many_arguments, reason = "standing units read-back edge bypassing full workspace layout walk")]
-fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
+fn try_read_back_units_without_layout<'f, 's, 'r>(
     root: &std::path::Path,
     opened: &crate::store::Opened,
     store: &mut dyn crate::store::Store<'_>,
@@ -15062,7 +15062,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
 /// fall through to full graph construction + `engine_units::discover` whenever any precondition
 /// or standing check does not hold.
 #[expect(clippy::too_many_arguments, reason = "units read-back fast-path edge taking layout, store, and stored answer")]
-fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
+fn try_read_back_units_without_graph<'f, 's, 'r>(
     store: &mut dyn crate::store::Store<'_>,
     laid: &crate::units::Laid<'f>,
     units: blaze_ids::ContentId,
@@ -16682,7 +16682,7 @@ fn outline_source_regions(
 /// One file probed and outlined on a worker, yielding an owned record.
 /// `known`: the slot as the sweep found it today, so it is not probed again. `lints`: the rule
 /// set the request runs (lints.rs `of_root`), for which the outline lists its lint units.
-fn outline_one<'h>(root: &std::path::Path, stamps: &FromMeta, want: &Want<'_>, known: Option<sweep::Probed>, lints: Option<blaze_lint::RuleSet>) -> Result<(Outlined, sweep::Probed), Stopped> {
+fn outline_one(root: &std::path::Path, stamps: &FromMeta, want: &Want<'_>, known: Option<sweep::Probed>, lints: Option<blaze_lint::RuleSet>) -> Result<(Outlined, sweep::Probed), Stopped> {
     let (one, probed, _) = outline_one_extra(root, stamps, want, known, lints, None, NonZeroU32::MIN)?;
     Ok((one, probed))
 }

@@ -6,7 +6,7 @@
 //! each constant it reads by value (`const_values`). The build reads the same body and
 //! type overlay that the checker used.
 
-use super::super::{At, Body, BodyError, Box, CheckFail, Checked, DataRecord, FnKind, Front2Refusal, HashMap, Intrinsic, ItemKey, LibKey, MemberKind, PTy, PTys, PortableTys, Spelling, StartOf, String, Vec, body_references, check_body, checker_of, eval_const, format, literals, lower_again, object_tables, start_of, symbols_of, tc};
+use super::super::{lower_again, PortableTys, At, Body, BodyError, Box, CheckFail, Checked, DataRecord, FnKind, Front2Refusal, HashMap, Intrinsic, ItemKey, LibKey, MemberKind, PTy, PTys, Spelling, StartOf, String, Vec, body_references, check_body, checker_of, eval_const, format, literals, object_tables, start_of, symbols_of, tc};
 use super::{
     FnRow, LazyProgram, LazyRefusal, Live, Map, PositionSource, ROW_CHECKED, Rows, SeedError, Span, seam_rules,
 };
@@ -1888,7 +1888,7 @@ mod tests {
 
     #[test]
     fn cold_trait_claim_covers_its_head_and_reuses_resident_signature_dependencies() {
-        use crate::front2::tables::head_tests::{a, cells, world_of};
+        use crate::front2::tables::head_tests::{cells, world_of};
         let (names, _, frame) = world_of("#![no_std]\npub type Output = u32; pub trait Show { fn show(&self) -> Output; }");
         let wants = cells(names);
         let alias = crate::must_some(wants.iter().copied().find(|w| matches!(w, Want::Head(_))), "Output");

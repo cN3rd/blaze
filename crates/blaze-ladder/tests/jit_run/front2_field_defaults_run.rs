@@ -1596,7 +1596,7 @@ fn lazy_program_generic_inline_for_second_check_and_from_record_run() {
     use blaze_ids::Hasher;
     use blaze_ids::producer::{CodeBuilder, Producers};
     use blaze_ladder::body_ids::{BodyId, BodyIds, Fixture, Make, Read, Walk};
-    use blaze_ladder::code_records::{Builder, CodeStore, MemoryStore, Settings, TierName};
+    use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
     use blaze_ladder::crates::{Inputs, Toolchain};
     use blaze_ladder::front2::keys::checker_of;
     use blaze_ladder::front2::program::Front2Program;
@@ -2081,7 +2081,7 @@ fn for_fields_bounded_generic_inline_for_and_recursive_blanket_impl() {
     use blaze_ids::Hasher;
     use blaze_ids::producer::{CodeBuilder, Producers};
     use blaze_ladder::body_ids::{BodyId, BodyIds, Fixture, Make, Read};
-    use blaze_ladder::code_records::{Builder, CodeStore, MemoryStore, Settings, TierName};
+    use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
     use blaze_ladder::crates::{Inputs, Toolchain};
     use blaze_ladder::front2::keys::{checker_of, member_key_of};
     use blaze_ladder::front2::program::Front2Program;
@@ -2579,7 +2579,7 @@ fn lazy_program_comptime_enum_reflection_run() {
     use blaze_ids::Hasher;
     use blaze_ids::producer::{CodeBuilder, Producers};
     use blaze_ladder::body_ids::{BodyId, BodyIds, Fixture, Make, Read, Walk};
-    use blaze_ladder::code_records::{Builder, CodeStore, MemoryStore, Settings, TierName};
+    use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
     use blaze_ladder::crates::{Inputs, Toolchain};
     use blaze_ladder::front2::keys::checker_of;
     use blaze_ladder::front2::program::Front2Program;
@@ -3239,7 +3239,7 @@ pub extern "C" fn main() -> i32 {
     use blaze_ids::Hasher;
     use blaze_ids::producer::{CodeBuilder, Producers};
     use blaze_ladder::body_ids::{BodyId, BodyIds, Fixture, Make, Read, Walk};
-    use blaze_ladder::code_records::{Builder, CodeStore, MemoryStore, Settings, TierName};
+    use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
     use blaze_ladder::crates::{Inputs, Toolchain};
     use blaze_ladder::front2::keys::checker_of;
     use blaze_ladder::front2::program::Front2Program;

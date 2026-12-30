@@ -59,7 +59,7 @@ use core::cell::Cell;
 use core::fmt;
 
 use blaze_drive::{Condition, Input, Key, Kind, Locate, Name, Part, Task, TaskFailure};
-use blaze_engine::{Row, SMap, Stage};
+use blaze_engine::{SMap, Row, Stage};
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
 use std::vec::Vec;

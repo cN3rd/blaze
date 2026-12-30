@@ -10,8 +10,8 @@
 //! task of another kind is counted, never listed (its crate is not known per failure yet: the
 //! Owners input names it, a later step). A need dropped this run is a cause of its own.
 
-use blaze_drive::not_run::{Cause, by_cause};
-use blaze_drive::{Kind, Name, TaskFailure};
+use blaze_drive::not_run::{by_cause, Cause};
+use blaze_drive::{Kind, TaskFailure, Name};
 #[cfg(test)]
 
 #[cfg(test)]

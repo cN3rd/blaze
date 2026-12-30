@@ -2,10 +2,10 @@
 
 use core::borrow::Borrow;
 
-use blaze_build::compiled_world::{
+use blaze_build::compiled_world::{WorldFormatError,
     AdtRow, CalleeRefRow, CheckedBodyRow, CompiledWorldBuf, CompiledWorldView, ConstRow,
     FnEmitView, OpaqueRow, OutlineRow, TableView, WorldAdtId, WorldConstId,
-    WorldFnId, WorldFormatError, WorldItemId, WorldOpaqueId,
+    WorldFnId, WorldItemId, WorldOpaqueId,
 };
 use blaze_build::compiled_world::wire::Wire;
 use std::sync::Arc;

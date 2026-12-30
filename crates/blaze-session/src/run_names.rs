@@ -451,7 +451,7 @@ impl<'b> TestsDeltaCache<'b> {
 
     /// Deterministically encodes `(scope_at, crate_key, tests_bytes)` entries into a `BZTI` record
     /// with every payload slice padded to a 16-byte boundary (rule 25).
-    pub(crate) fn encode<'a>(
+    pub(crate) fn encode(
         entries: &[(Key, blaze_ids::id::CrateItemKey, &[u8])],
     ) -> Option<Vec<u8>> {
         let mut sorted = {

@@ -60,7 +60,7 @@
 //! or two workers ask in (rule 25; failed_once_tests.rs, with the old rule as its control).
 
 use blaze_drive::cells::Cell;
-use blaze_drive::key::{self, ABSENT, Key, Kind, Name, Tool};
+use blaze_drive::key::{Tool, self, ABSENT, Key, Kind, Name};
 use blaze_engine::CellId;
 use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
@@ -68,7 +68,7 @@ use std::vec::Vec as CapVec;
 use hashbrown::HashMap as CapMap;
 use hashbrown::HashSet as CapSet;
 use blaze_surface::{ItemKind, RecordBytes};
-use blaze_typeck::{ItemKey, PortableTys};
+use blaze_typeck::{PortableTys, ItemKey};
 
 use blaze_scope::body_macros::Prepares;
 
@@ -630,12 +630,12 @@ pub enum Plant {
 /// The heads `want` made in `store`, frozen ([`want_heads`]; see the module docs). `want` must
 /// be made in `store`. The bytes are a function of the heads alone: two stores that made the
 /// same item give equal bytes whatever else each made before.
-pub fn export<'n, 'a, N: NamesSource<'n>>(names: N, keys: &Keys, store: &mut Store<'n>, want: Want, plant: Plant) -> Result<RecordBytes, FreezeError> {
+pub fn export<'n, N: NamesSource<'n>>(names: N, keys: &Keys, store: &mut Store<'n>, want: Want, plant: Plant) -> Result<RecordBytes, FreezeError> {
     let mut enc_scratch = head_record::EncodeScratch::new();
     export_with_scratch(names, keys, store, want, plant, &mut enc_scratch)
 }
 
-fn export_with_scratch<'n, 'a, N: NamesSource<'n>>(
+fn export_with_scratch<'n, N: NamesSource<'n>>(
     names: N,
     keys: &Keys,
     store: &mut Store<'n>,
@@ -738,7 +738,7 @@ pub struct Frozen {
 /// `self: Pin<&mut Self>` is decided, never a gap (lane H9, after FL2's finding: with
 /// `Pointers::NOT_LOOKED_UP` every struct receiver was a gap and `Future`'s and `Stream`'s
 /// dyn-compatibility verdicts were `Gap`).
-pub fn freeze<'n, 'a, N: NamesSource<'n>>(
+pub fn freeze<'n, N: NamesSource<'n>>(
     names: N,
     sized: Option<LibKey>,
     pointers: Pointers,
@@ -767,7 +767,7 @@ pub fn freeze<'n, 'a, N: NamesSource<'n>>(
 /// A head whose type holds a constant (`Why::NeedConst`) has it evaluated by `source`
 /// ([`ConstSource::eval_const`], filed in the store) and is made again, as check.rs `make`
 /// does for a body's store; each constant once, at most [`MOST_FREEZE_CONSTS`].
-pub(crate) fn freeze_seeded<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
+pub(crate) fn freeze_seeded<'n, N: NamesSource<'n>, H: ConstSource<'n>>(
     names: N,
     sized: Option<LibKey>,
     pointers: Pointers,
@@ -782,7 +782,7 @@ pub(crate) fn freeze_seeded<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
 /// [`freeze_seeded`], each need its making met noted in `needed` as it is met (before its seed),
 /// whether the freeze ends made or failed: what a FAILED cell read of other heads, up to and
 /// with the need whose seed failed ([`SeededHeads::failure`]).
-fn freeze_noting<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
+fn freeze_noting<'n, N: NamesSource<'n>, H: ConstSource<'n>>(
     names: N,
     sized: Option<LibKey>,
     pointers: Pointers,
@@ -877,7 +877,7 @@ const _: () = assert!(core::mem::size_of::<Option<ActiveFrame<'static>>>() <= 32
 const _: () = assert!(core::mem::size_of::<Option<ScratchBox<'static>>>() <= 32);
 
 /// Resumable step of [`freeze_noting`] operating on a parked [`MakingFrame`].
-fn freeze_frame_step<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
+fn freeze_frame_step<'n, N: NamesSource<'n>, H: ConstSource<'n>>(
     names: N,
     frame: &mut MakingFrame<'n>,
     source: &mut H,
@@ -1025,7 +1025,7 @@ fn file_primitive(store: &mut Store<'_>, c: LibKey, ty: blaze_typeck::PNode, bit
 
 /// Resumable [`ensure_in`]: operates on caller-owned `stack` and records `pending_seed` if a
 /// seed fails with [`FreezeError::Unfrozen`].
-fn ensure_in_stack<'n, 'a, N: NamesSource<'n>, H: HeadSource>(
+fn ensure_in_stack<'n, N: NamesSource<'n>, H: HeadSource>(
     names: N,
     own: Want,
     source: &mut H,
@@ -1100,12 +1100,12 @@ fn ensure_in<'n, N: NamesSource<'n>, H: HeadSource>(
 }
 
 /// What [`freeze`] and [`freeze_seeded`] hand back once `want` is made in `store`.
-fn finish<'n, 'a, N: NamesSource<'n>>(names: N, keys: &Keys, store: &mut Store<'n>, want: Want, needed: &[Want]) -> Result<Frozen, FreezeError> {
+fn finish<'n, N: NamesSource<'n>>(names: N, keys: &Keys, store: &mut Store<'n>, want: Want, needed: &[Want]) -> Result<Frozen, FreezeError> {
     let mut enc_scratch = head_record::EncodeScratch::new();
     finish_with_scratch(names, keys, store, want, needed, &mut enc_scratch)
 }
 
-fn finish_with_scratch<'n, 'a, N: NamesSource<'n>>(
+fn finish_with_scratch<'n, N: NamesSource<'n>>(
     names: N,
     keys: &Keys,
     store: &mut Store<'n>,
@@ -1579,7 +1579,7 @@ fn has_member_list<'n, N: NamesSource<'n>>(names: N, cell: Want) -> bool {
 
 /// The members of a trait or impl identified by [`has_member_list`], filtered to
 /// only the members and texts needed by [`fn_text`] and [`ImportPlan::file_keys`].
-fn container_members<'n, 'a, N: NamesSource<'n>>(
+fn container_members<'n, N: NamesSource<'n>>(
     names: N, cell: Want, imports: Option<&FrozenImportPlans>,
 ) -> Vec<MemberText<'n>> {
     let mut out = Vec::new();
@@ -2082,7 +2082,7 @@ impl<'b> FrozenHead<'b> {
     }
 
     /// Transfer the proof with an exact copy when the table outlives its producer.
-    pub(super) fn copy_in<'a>(&self) -> OwnedHead {
+    pub(super) fn copy_in(&self) -> OwnedHead {
     let alloc = std::alloc::Global;
 
         let mut bytes = RecordBytes::with_capacity_in(self.bytes.len(), alloc);
@@ -2130,7 +2130,7 @@ impl<'b> FrozenHead<'b> {
 /// `text_of` hands (the body has it: it lowers bodies from it). Through a shared borrow of
 /// `tys` (head_record.rs `decode`): a table over stable columns, read by a live view while
 /// this imports into it.
-pub(crate) fn import<'n, 'a>(
+pub(crate) fn import<'n>(
     frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>,
     tys: &PortableTys<'_>,
@@ -2178,7 +2178,7 @@ pub(crate) trait ConstSource<'n>: HeadSource {
 
 /// The digest seen for each cell of `reads` ([`Frozen::reads`]), from `source`: a head task's
 /// read list (blaze-engine `Done::reads`, each cell named there as a `CellId`).
-pub(crate) fn reads_seen<'a, H: HeadSource>(reads: &[Want], source: &mut H) -> Result<CapVec<(Want, ContentId)>, FreezeError> {
+pub(crate) fn reads_seen<H: HeadSource>(reads: &[Want], source: &mut H) -> Result<CapVec<(Want, ContentId)>, FreezeError> {
     let mut out = { CapVec::with_capacity(reads.len()) };
     for w in reads.iter().copied() {
         let meaning = source.frozen(w)?.meaning();
@@ -2218,7 +2218,7 @@ pub struct HeadDone {
 /// caller's per-kind `tool`, then its frozen head from `source` (made there on first ask, so a
 /// cell is lowered once whatever order the tasks run in, its needs read from the source's kept
 /// records). A pure function of the names, the cell and what `source` answers.
-pub(crate) fn head_task<'n, 'a, N: NamesSource<'n>, H: HeadCells>(names: N, source: &mut H, want: Want, tool: Tool) -> HeadDone {
+pub(crate) fn head_task<'n, N: NamesSource<'n>, H: HeadCells>(names: N, source: &mut H, want: Want, tool: Tool) -> HeadDone {
     let id = cell_id(want);
     let text = names.seeded_text_of(want.key()).map(|t| t.text);
     let from = match text {
@@ -2231,11 +2231,11 @@ pub(crate) fn head_task<'n, 'a, N: NamesSource<'n>, H: HeadCells>(names: N, sour
 
 /// A planned CLI task already has the source key from its physical file's outline.
 /// Checking for the row here lets the producer report a missing definition on either path.
-pub fn head_task_with_key<'n, 'a, N: NamesSource<'n>, H: HeadCells>(names: N, source: &mut H, want: Want, key: Key) -> HeadDone {
+pub fn head_task_with_key<'n, N: NamesSource<'n>, H: HeadCells>(names: N, source: &mut H, want: Want, key: Key) -> HeadDone {
     head_result(source, want, cell_id(want), key, names.seeded_text_of(want.key()).is_some())
 }
 
-fn head_result<'a, H: HeadCells>(source: &mut H, want: Want, id: CellId, key: Key, has_text: bool) -> HeadDone {
+fn head_result<H: HeadCells>(source: &mut H, want: Want, id: CellId, key: Key, has_text: bool) -> HeadDone {
     let alloc = std::alloc::Global;
 
     let made = if has_text {
@@ -3344,8 +3344,8 @@ fn cached_imports_replay_each_distinct_read_once_per_owner() {
 #[cfg(test)]
 #[test]
 fn cached_imports_replay_absence_and_empty_members_into_each_sink() {
-    use super::head_tests::{CORE_AT, a, cells, world_of};
-    use super::recorder::{Recorder, RecorderOpts, TableRead};
+    use super::head_tests::{CORE_AT, cells, world_of};
+    use super::recorder::{Recorder, TableRead};
     use super::view::{Tables, TablesOpts};
     use blaze_scope::names_cells::NameCell;
 
@@ -3369,7 +3369,7 @@ fn cached_imports_replay_absence_and_empty_members_into_each_sink() {
 #[cfg(test)]
 #[test]
 fn frozen_member_keys_are_derived_once_across_body_caches() {
-    use super::head_tests::{a, cells, world_of};
+    use super::head_tests::{cells, world_of};
     use crate::front2::keys::MEMBER_HASHES;
     use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -3441,7 +3441,7 @@ mod singleflight_hook_tests {
 
     #[test]
     fn primitive_lengths_freeze_without_an_evaluator() {
-        use super::super::head_tests::{a, cells, world_of};
+        use super::super::head_tests::{cells, world_of};
         let (names, sized, frame) = world_of("#![no_std]
             pub struct A(pub [u8; 32], pub [u8; 1 << 10]);
             pub struct B(pub [u8; 1 << 10]);");
@@ -3510,8 +3510,8 @@ mod singleflight_hook_tests {
 
     #[test]
     fn named_length_is_filed_once_and_reads_its_definition() {
-        use super::super::head_tests::{CORE_AT, a, cells, world_of};
-        use super::super::recorder::{Recorder, RecorderOpts, TableRead};
+        use super::super::head_tests::{CORE_AT, cells, world_of};
+        use super::super::recorder::{Recorder, TableRead};
         use super::super::view::{Tables, TablesOpts};
         struct Counted<V> {
             inner: V,
@@ -3549,8 +3549,8 @@ mod singleflight_hook_tests {
 
     #[test]
     fn one_frozen_plan_replays_names_in_twelve_separate_stores() {
-        use super::super::head_tests::{CORE_AT, a, cells, world_of};
-        use super::super::recorder::{Recorder, RecorderOpts, TableRead};
+        use super::super::head_tests::{CORE_AT, cells, world_of};
+        use super::super::recorder::{Recorder, TableRead};
         use super::super::view::{Tables, TablesOpts};
         use blaze_scope::names_cells::NameCell;
 

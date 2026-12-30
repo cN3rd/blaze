@@ -60,7 +60,7 @@ use blaze_ladder::front2::source::NamesSource;
 use blaze_ladder::front2::tables::cost::{Cost, Gauge};
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::tables::head::{CellFailure, ConstValues, FreezeError, FreezeFailure, NotTheirs, SeededHeads, SeededHeadsOpts, cell_id as head_cell_id};
-use blaze_ladder::front2::tables::recorder::{BodyReadScratch, CoarseRead, PlacedCell, Recorder, RecorderOpts, SharedBindingKeys, TableRead};
+use blaze_ladder::front2::tables::recorder::{BodyReadScratch, CoarseRead, PlacedCell, Recorder, SharedBindingKeys, TableRead};
 use blaze_ladder::front2::tables::seeds::{HeadSeed, Heads, SeedError};
 use blaze_ladder::front2::tables::task::{BodyFrame, ReadIds, ReadKeyer, Said as Line, SaidWhat, StretchStore, TaskError, WorkBytes, check_body_item};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
@@ -174,7 +174,7 @@ fn member_lens(items: &ItemsRecord<'_>) -> Vec<(ItemKey, u32)> {
 /// Listing::FnsAndInitializers, owed_files, alloc)` to `entry.is_some()` and sorting by file,
 /// without redundant `place_of` binary searches or a second copy/sort (`owed_files` must be
 /// sorted ascending).
-fn list_owed_files<'n, 'a>(
+fn list_owed_files<'n>(
     records: &'n blaze_ladder::front2::source::Records<'n>,
     items: &ItemsRecord<'_>,
     owed_files: &[u32],
@@ -338,7 +338,7 @@ const REFUSED_CAUSES_SHOWN: usize = 16;
 /// plan time does not know) has no row of it: a `#[cfg(test)]` body is the test build's alone,
 /// at its plain name when the test build is its first holder; a body a unit reaching its file
 /// cuts everywhere has no row at all. What plan time cannot decide keeps every reacher's row.
-pub(crate) fn plan_views<'h, P: ViewPlan>(outlined: &[Outlined], skipped: &[Name], external: &[Name], reach: Option<&Reach>) -> Result<SVec<Planned>, EngineCheckError> {
+pub(crate) fn plan_views<P: ViewPlan>(outlined: &[Outlined], skipped: &[Name], external: &[Name], reach: Option<&Reach>) -> Result<SVec<Planned>, EngineCheckError> {
 
     let mut planned: SVec<Planned> = SVec::new();
     // The holders' views of the body at hand, in rank: what `P` is asked over.
@@ -783,7 +783,7 @@ pub(crate) struct RunOut {
     record_failure: Option<(Name, RecordFailure)>,
 }
 
-impl<'a> RunOut {
+impl RunOut {
     fn new() -> RunOut {
         RunOut {
             found: SVec::new(),
@@ -1347,7 +1347,7 @@ struct RefusedCause {
 /// The stable class of one body's note. The first failed head carries its reason, which has no
 /// item path, so bodies that read different failed heads remain in one class when their reason
 /// is the same.
-pub(crate) fn refused_cause<'f>(said: &Said<&str>, head_failed: Option<crate::engine_seeds::FirstFailure>) -> String {
+pub(crate) fn refused_cause(said: &Said<&str>, head_failed: Option<crate::engine_seeds::FirstFailure>) -> String {
     let mut cause = String::new();
     let words = if let Some(first) = head_failed {
         cause.push_str("head failed: ");
@@ -3023,7 +3023,7 @@ fn try_stand_member<'f, 'h>(
 
 /// Computes a visited member's reached files (verifying moved files are outlined when `kept_below`
 /// reuses the prior members record, else walking `reached_under` and checking against `plan_reach`).
-fn resolve_member_reach<'h, 'o>(
+fn resolve_member_reach<'h>(
     ctx: &GroupsStage1Ctx<'_, 'h, '_, '_, '_, '_>,
     slot: &Stage1Member<'_>,
     kept_below: Option<(&crate::engine_members_record::HeldMember<'_>, &[Name])>,
@@ -3426,7 +3426,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
 
 /// Visits one non-standing member in Stage 1: resolves reach, opens own records and env, scans
 /// files/row probe, opens scope if needed, builds its [`Group`], and queues or completes it.
-fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
+fn visit_stage1_member<'f, 'r, 'h, 'snap, O: OpenWorld, S: SetupInputs>(
     ctx: &GroupsStage1Ctx<'_, 'h, '_, '_, 'f, 'snap>,
     store: &mut dyn crate::store::Store<'r>,
     read: &mut EngineRecords<'r>,
@@ -3592,7 +3592,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
 /// STAGE 1 (serial): classify standing vs visited members, open each visited member's own
 /// names record, environment, file map, and check scope, and queue Stage 2 jobs for members
 /// that need `open_stretch_records`, `MemberRow::make`, or owed-file listing.
-fn groups_stage1_collect<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
+fn groups_stage1_collect<'f, 'r, 'h, 'snap, O: OpenWorld, S: SetupInputs>(
     ctx: &GroupsStage1Ctx<'_, 'h, '_, '_, 'f, 'snap>,
     store: &mut dyn crate::store::Store<'r>,
     read: &mut EngineRecords<'r>,
@@ -4579,7 +4579,7 @@ fn task_outline(outlined: &[Outlined], task: &Task) -> Result<u32, EngineCheckEr
 }
 
 /// Resolve body and lint findings against the outlines supplied to the printer.
-pub(crate) fn placement<'o, 'h>(outlined: &'o [Outlined], file: Name, body: Name) -> Result<(&'o Outlined, blaze_surface::Edition), EngineCheckError> {
+pub(crate) fn placement<'o>(outlined: &'o [Outlined], file: Name, body: Name) -> Result<(&'o Outlined, blaze_surface::Edition), EngineCheckError> {
     let file = outline_for(outlined, file).ok_or_else(|| EngineCheckError::Unplaced { body, what: "its file is none of the planner's outlines" })?;
     let edition = work::FileEdition::from_byte(file.edition).ok_or_else(|| {
         // Unplaced outlives the request's frames and requires a static reason.
@@ -6520,7 +6520,7 @@ impl<'v, 'f, 'r> BodyRunner<'v, 'f, 'r> {
     /// One entered body's check (its whole entry, never sliced) over today's digests `reads`,
     /// on the calling thread, from any worker (the `Ready` driver, D187). A task this setup
     /// did not leave to check is refused, naming it.
-    pub(crate) fn run_body<'a, R: CellDigests>(&self, reads: &R, task: &Task) -> Result<BodyRun<'f>, NotInSetup> {
+    pub(crate) fn run_body<R: CellDigests>(&self, reads: &R, task: &Task) -> Result<BodyRun<'f>, NotInSetup> {
         let name = task.planned.name;
         let one = self.find_one(name).ok_or(NotInSetup { body: name, what: "not a body its phase's setup left to check (engine_bodies.rs `prepare`)" })?;
         let shared = self.over(reads);
@@ -6657,7 +6657,7 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
     /// still hold (none but their owed names: the engine took each run's own row) go to a
     /// scratch buffer and are dropped. Its run facts, in `at_phase`, for the caller's puts.
     #[expect(clippy::too_many_arguments, reason = "the join's edge: each argument one handle of it")]
-    pub(crate) fn join_ready<'a, 'st, 'p>(
+    pub(crate) fn join_ready<'st>(
         &self,
         stage: &mut BodiesStage<'f>,
         store: &mut dyn crate::store::Store<'st>,
@@ -7209,7 +7209,7 @@ impl<'f> BodiesStage<'f> {
     /// `view` is today's digests through the engine's read seam (`CellDigests`): the phase
     /// engine's `View`, or the `Ready` driver's host (D187); a refusal's read list is read from it.
     #[expect(clippy::too_many_arguments, reason = "a phase's edge: each argument one handle of it")]
-    pub(crate) fn prepare<'s, 'a, 'r, V: ?Sized + CellDigests>(
+    pub(crate) fn prepare<'s, 'r, V: ?Sized + CellDigests>(
         &mut self,
         store: &mut dyn crate::store::Store<'r>,
         read: &mut EngineRecords<'r>,
@@ -7525,7 +7525,7 @@ impl<'f> BodiesStage<'f> {
 
     /// One Bodies phase: every task entered once, its result in `buffer`.
     #[expect(clippy::too_many_arguments, reason = "a phase's edge: each argument one handle of it")]
-    pub(crate) fn run_phase<'a, 'r, 'p>(
+    pub(crate) fn run_phase<'r>(
         &mut self,
         store: &mut dyn crate::store::Store<'r>,
         read: &mut EngineRecords<'r>,
@@ -7841,7 +7841,7 @@ impl<'f> BodiesStage<'f> {
     /// ([`BodiesStage::run_phase`]); the `Ready` driver after its drive over the runs its
     /// `BodyCheck` kind sank ([`Prepared::join_ready`]).
     #[expect(clippy::too_many_arguments, reason = "the join's edge: each argument one handle of it")]
-    fn join_runs<'a, 'b, 'r, 'p>(
+    fn join_runs<'a, 'r>(
         &mut self,
         store: &mut dyn crate::store::Store<'r>,
         buffer: &mut Buffer,
@@ -8422,7 +8422,7 @@ impl<'f> BodiesStage<'f> {
     /// when `self.reach` is absent; returns `Ok(Some(None))` when today's reach has `< 2` holders
     /// (strip any stale `VIEW`); returns `Ok(Some(Some((base, at, units))))` when `>= 2` holders.
     #[expect(clippy::type_complexity, reason = "optional refresh result for standing body VIEW header")]
-    pub(crate) fn standing_view<'s, 'r>(
+    pub(crate) fn standing_view<'s>(
         &'s self,
         name: Name,
         outlined: &[Outlined],
@@ -8961,20 +8961,20 @@ pub(crate) struct Outcome;
 impl Outcome {
     /// The row the check made: its verdict `out`, the cells it defines, what it read and its
     /// findings; `failed` when the body failed by a read (a head with no frozen head).
-    pub(crate) fn made<'a>(task: &Task, out: ContentId, defines: SVec<(Cell, ContentId)>, reads: SVec<(CellId, ContentId)>, findings: u32, failed: bool) -> Done {
+    pub(crate) fn made(task: &Task, out: ContentId, defines: SVec<(Cell, ContentId)>, reads: SVec<(CellId, ContentId)>, findings: u32, failed: bool) -> Done {
         Done { name: task.planned.name, key: task.key, out, defines, reads, findings, failed }
     }
 
     /// A failed row and how it stands: on its reads while it has any (it is entered again when
     /// one moves), else owed to the next request (a panic, a frame's limit, a refusal before
     /// any read): a failed row on no read would stand on nothing (rule 3).
-    pub(crate) fn failed<'a>(task: &Task, reads: SVec<(CellId, ContentId)>) -> (Done, Stands) {
+    pub(crate) fn failed(task: &Task, reads: SVec<(CellId, ContentId)>) -> (Done, Stands) {
         let stands = if reads.is_empty() { Stands::OwedNextRequest } else { Stands::ByReads };
         (Done { reads, ..crate::engine_tasks::failed(task) }, stands)
     }
 
     /// A failed row on no read: owed to the next request (a panic, a frame's limit).
-    pub(crate) fn owed<'a>(task: &Task) -> (Done, Stands) {
+    pub(crate) fn owed(task: &Task) -> (Done, Stands) {
         Outcome::failed(task, SVec::new())
     }
 }
@@ -9005,7 +9005,7 @@ impl<R: ?Sized + CellDigests> Shared<'_, '_, '_, '_, R> {
     /// Cover each checkout file in the scope, the graph, names, impl tables, script and
     /// holder selection. Includes can lie outside those files, even when read at ABSENT.
     /// Build this proof outside both worker frames so exhausting either can still file it.
-    fn refused_scope<'a>(&self, one: &One<'_>, group: &Group<'_, '_>, extra: impl Iterator<Item = CellId>) -> Done {
+    fn refused_scope(&self, one: &One<'_>, group: &Group<'_, '_>, extra: impl Iterator<Item = CellId>) -> Done {
         let whole = |of| CellId { of, cell: WHOLE };
         let mut cells = Vec::new();
         cells.push(whole(Name::unit_graph()));
@@ -9093,7 +9093,7 @@ struct FrozenScope {
     target_count: u32,
 }
 
-impl<'a> FrozenScope {
+impl FrozenScope {
     #[cfg(test)]
     fn new<'n, S: NamesSource<'n>>(
         records: S,
@@ -9280,7 +9280,7 @@ struct ImplBucketWidener {
     collapsed: u64,
 }
 
-impl<'w> ImplBucketWidener {
+impl ImplBucketWidener {
     fn new(own_tables: Option<Name>) -> Self {
         Self {
             own_tables,
@@ -9446,7 +9446,7 @@ struct BodyReadKeyer<'g, 't, 'n> {
     ids: core::cell::RefCell<&'g mut ReadIds<'t, 'n>>,
 }
 
-impl<'g, 'ga, 'fs, 't, 'n, 'a, 'w> BodyReadKeyer<'g, 't, 'n> {
+impl<'g, 't, 'n> BodyReadKeyer<'g, 't, 'n> {
     fn new(
         grains: &'g ReadGrains,
         frozen: &'g FrozenScope,
@@ -9708,7 +9708,7 @@ struct ItemDone<'f> {
     span: (u64, u64),
 }
 
-impl<'a, 'b, 'f> ItemDone<'f> {
+impl<'a, 'f> ItemDone<'f> {
     fn new(at: usize, len: usize, clock: &Clock, ) -> Self {
         // Filing a refusal must work even when the allocation for the successful row failed.
         // Each body consumes at most one slot in each of these four lists.
@@ -9740,7 +9740,7 @@ struct WorkerOut<'f> {
 
 }
 
-impl<'a, 'b, 'f> WorkerOut<'f> {
+impl<'a, 'f> WorkerOut<'f> {
     fn new() -> Self {
         WorkerOut {
             items: SVec::new(),
@@ -12927,7 +12927,7 @@ use super::{
         ImplBucketWidener, ImplShelf, ItemKey, Key, Kind, LocalBodyMem,
         MemberTookBuf, MembersOut, MergeBodyMem, Name, NonZeroU32, OWN_IMPL_WIDEN_THRESHOLD, Outlined,
         Phase, PlacedCell, Planned, Ran, RawLabel, RawTook, RawUnplaced, ReadGrains,
-        ReadIds, ReadKeyer, RecordBodyScopes, Recorder, RecorderOpts, RowsIndex, RunPriority, RunQueues,
+        ReadIds, ReadKeyer, RecordBodyScopes, Recorder, RowsIndex, RunPriority, RunQueues,
         SVec, Said, Stage,
         TableRead, Tables, TablesOpts, Task, TaskError, TaskRow, Took, Vec,
         WHOLE, build_outlined_by_path, collect_mod_blooms, lpt_tail_stats,
@@ -13454,7 +13454,7 @@ use super::{
 
     #[test]
     fn mod_blooms_collect_union_and_clear_between_bodies() {
-        use blaze_ladder::front2::tables::recorder::{ReadSink, Recorder, RecorderOpts};
+        use blaze_ladder::front2::tables::recorder::{ReadSink, Recorder};
         use blaze_scope::graph::Sysroot;
         use blaze_scope::names_cells::{InterfaceCell, name_bloom_bits};
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};

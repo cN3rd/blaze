@@ -51,7 +51,7 @@ pub(crate) use error::owned_fmt as owned_fmt_err;
 pub(crate) use walk_cache::build_program_shape;
 
 use core::fmt;
-use std::io::{IsTerminal as _, Write as _};
+use std::io::{IsTerminal as _};
 
 use blaze_export::{
     ExportLinkTimes, Exported, Panic, RecordsProgramIn, RunnerError,

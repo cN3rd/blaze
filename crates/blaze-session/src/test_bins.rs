@@ -99,9 +99,8 @@ const MAX_BOOT_IMAGE_REBUILDS: usize = 2;
 /// Minimum newly warmed functions before upgrading an already-built `BZEX01` slab mid-run.
 const BOOT_IMAGE_UPGRADE_MIN_DELTA: usize = 256;
 
-use crate::launcher_stub::{
-    ReadFileError, STUB_SLOT_SIZE, find_stub_slot, patch_stub_slot, read_file_bytes,
-    resign_macho_after_patch,
+use crate::launcher_stub::{STUB_SLOT_SIZE, resign_macho_after_patch,
+    ReadFileError, find_stub_slot, patch_stub_slot, read_file_bytes,
 };
 #[cfg(test)]
 use crate::launcher_stub::{
@@ -400,7 +399,7 @@ struct SharedStubsPool {
 }
 
 #[cfg(unix)]
-impl<'a> SharedStubsPool {
+impl SharedStubsPool {
     fn new(bin_count: usize) -> Self {
         let mut stubs = { Vec::with_capacity(bin_count) };
         for _ in 0..bin_count {
@@ -2472,7 +2471,7 @@ fn should_build_warm_boot_image(warm_len: usize, prev_warm: usize) -> bool {
 }
 
 #[expect(clippy::too_many_arguments, reason = "loads and validates one cached BZEX01 + BZBF01 pair from CAS")]
-fn load_cached_bin_boot_image<'a, 'm>(
+fn load_cached_bin_boot_image<'m>(
     records_dir: &Path,
     lent: &'m CommandLent,
     boot_key: crate::boot_image::ImageKey,
@@ -2756,7 +2755,7 @@ fn with_cstr<T>(
 
 #[cfg(unix)]
 #[expect(clippy::too_many_arguments, reason = "places one self-describing launcher stub using the command's directory, template cache, and allocators")]
-fn place_self_describing_stub<'a>(
+fn place_self_describing_stub(
     launcher_abs: &str,
     stub_abs: &str,
     config: &[u8],
@@ -2787,7 +2786,7 @@ fn place_self_describing_stub<'a>(
 }
 
 #[cfg(unix)]
-fn read_file_posix<'a>(path: &str, ) -> Result<Vec<u8>, BinStubError> {
+fn read_file_posix(path: &str, ) -> Result<Vec<u8>, BinStubError> {
     read_file_bytes(path).map_err(|why| match why {
         ReadFileError::InvalidPath => BinStubError::PathInvalid { path: owned_text(path) },
         ReadFileError::Os(errno) => match i32::try_from(errno.raw_os_error()) {

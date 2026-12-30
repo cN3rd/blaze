@@ -23,7 +23,7 @@ use core::marker::PhantomData;
 use core::num::NonZeroU32;
 #[cfg(test)]
 use core::ops::Range;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{Ordering, AtomicUsize};
 
 use blaze_engine::{Buffer, Pool, Stage, Task};
 use std::vec::Vec;

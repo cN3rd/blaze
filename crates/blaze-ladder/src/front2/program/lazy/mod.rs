@@ -52,7 +52,7 @@ pub(crate) use seam_rules::{PositionSource, body_place};
 pub use shared::{FrozenHeadSource, LoadedPolyCode, PolyCodeBacking, SharedBytes, SharedLazyFront, SharedLazyFrontStats};
 pub use shared::{BackingHeadsHandle, BackingPolyCodeHandle, SharedFnRowFacts, SharedPolyCodeEntry, SharedPolyCodeKey, SharedVerifiedTexts};
 
-use super::{Abi, At, Body, BodyError, Box, Buckets, BuildOrder, CheckFail, Consts, DataRecord, FnKind, Front2, Front2Refusal, HashMap, Intrinsic, ItemKey, LangItem, LibKey, Literals, Names, ObjectTable, PortableTys, Prepares, Records, RefCell, SEAM_LANGS, SourceFile, Spelling, Store, Vec, checker_of, tc};
+use super::{PortableTys, Abi, At, Body, BodyError, Box, Buckets, BuildOrder, CheckFail, Consts, DataRecord, FnKind, Front2, Front2Refusal, HashMap, Intrinsic, ItemKey, LangItem, LibKey, Literals, Names, ObjectTable, Prepares, Records, RefCell, SEAM_LANGS, SourceFile, Spelling, Store, Vec, checker_of, tc};
 
 use hashbrown::HashMap as Map;
 use hashbrown::HashMap as CapMap;

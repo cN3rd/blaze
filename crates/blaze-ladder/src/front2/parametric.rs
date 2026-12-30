@@ -7,20 +7,19 @@ use core::cell::Cell;
 
 #[cfg(test)]
 use blaze_build::intrinsics::Which;
-use blaze_build::parametric_mono::{HeadParametricOracle, TargetAbi};
-use blaze_ids::{ContentId, Hasher};
+use blaze_build::parametric_mono::{TargetAbi, HeadParametricOracle};
+use blaze_ids::{Hasher, ContentId};
 use blaze_surface::Range;
-use blaze_typeck::{ItemKey, Name, PNode, PTy};
-pub(crate) use blaze_typeck::parametric::{ParametricBitMask as ParametricHeadFlags, type_index};
-use blaze_typeck::parametric::{
-    LayoutDependenceMask, NominalIntrinsicKind, NominalOptOutMask, ParametricBodyEvidence, ParametricCalleeSummary,
-    ParametricBodyUse, ParametricDecl, ParametricIntrinsic, ParametricProof, ParametricViolation,
-    argument_params, check_parametric_body,
+use blaze_typeck::{PNode, ItemKey, Name, PTy};
+pub(crate) use blaze_typeck::parametric::{check_parametric_body, LayoutDependenceMask, ParametricCalleeSummary, ParametricBodyEvidence, ParametricBitMask as ParametricHeadFlags, type_index};
+use blaze_typeck::parametric::{NominalIntrinsicKind, ParametricBodyUse, ParametricIntrinsic,
+    NominalOptOutMask, ParametricDecl, ParametricProof, ParametricViolation,
+    argument_params,
 };
 
 use super::heads::{FnHead, Store, is_blaze_attr};
-use super::keys::{MemberKind, Origin, member_key_of};
-use super::poly_canon::{AnalysisFacts, IntrinsicClass};
+use super::keys::{MemberKind, member_key_of, Origin};
+use super::poly_canon::{IntrinsicClass, AnalysisFacts};
 use super::source::NamesSource;
 use super::types::{SelfTy, Why};
 
@@ -371,7 +370,7 @@ mod tests {
     };
     use crate::front2::heads::Want;
     use crate::front2::keys::{Keys, checker_of};
-    use crate::front2::tables::head_tests::{a, world_of};
+    use crate::front2::tables::head_tests::{world_of};
     use blaze_build::parametric_mono::{AbiClass, AbiLayoutDesc, CollapseDecision, DropGlueId, Metadata};
     use blaze_typeck::parametric::LayoutIntrinsicKind;
     use blaze_typeck::parametric::ParametricBodyEvidence::Complete;

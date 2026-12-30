@@ -2692,7 +2692,7 @@ pub(crate) mod tests {
     //! Prints `front load: N items equal over the store`.
 
 use super::{
-        CachedPackFileItems, CliError, CrateItemKey, CrateRecords, CratesFrom,
+        CachedPackFileItems, CliError, CrateItemKey, CratesFrom,
         Deadline, ExpansionEntry, ExpansionReadError, ExpansionRecord, ExpansionRecordsError, HeadsSnaps, InFlightGuard, Input, ItemKey, ItemsRecordError, Key, Load,
         LoadError, MOST_CACHED_EXPANSIONS, MOST_CACHED_EXPANSION_BYTES, Monotonic, Name,
         OpenByNeed, OpenedExpansion, OwnedPackRecord, PackFile, PackOutlineKey, PackagePath, SLOT_CONTENDED,
