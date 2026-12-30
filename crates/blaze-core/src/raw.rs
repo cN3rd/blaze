@@ -90,7 +90,8 @@ pub(crate) use unix::{
 };
 #[cfg(unix)]
 #[cfg(all(test, unix))] pub(crate) use unix::INTERRUPTS_MOST;
-#[cfg(all(test, unix))] pub(crate) use unix::has_exited;
+#[cfg(target_os = "macos")]
+pub(crate) use unix::has_exited;
 #[cfg(all(test, unix))] pub(crate) use unix::nofile;
 #[cfg(all(test, unix))] pub(crate) use unix::open_dir;
 #[cfg(all(test, unix))] pub(crate) use unix::poll;
@@ -106,7 +107,8 @@ pub(crate) use unix::{
 #[cfg(target_os = "linux")]
 #[cfg(all(test, target_os = "linux"))] pub(crate) use unix::eventfd;
 #[cfg(all(test, target_os = "linux"))] pub(crate) use unix::ficlone;
-pub(crate) use unix::{uname};
+#[cfg(target_os = "linux")]
+pub(crate) use unix::uname;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))] pub(crate) use unix::idle_io;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))] pub(crate) use unix::statfs;
@@ -225,6 +227,7 @@ pub(crate) mod unix {
 
     /// One `waitid(WEXITED | WNOHANG | WNOWAIT)` of `pid`: whether it has exited, leaving it
     /// unreaped either way. `ECHILD` (no child `pid`: reaped already) is the caller's to read.
+    #[cfg(target_os = "macos")]
     pub(crate) fn has_exited(pid: pid_t) -> io::Result<bool> {
         retry_io(|| wait_id(pid, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT))
             .map(|child| child != 0)

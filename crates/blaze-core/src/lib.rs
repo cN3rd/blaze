@@ -13,6 +13,9 @@ pub mod fs;
 pub mod handle;
 pub mod home;
 mod linked_types;
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "fcntl updates descriptor close-on-exec flags")]
+mod net;
 #[cfg(unix)]
 mod process;
 #[cfg(windows)]
