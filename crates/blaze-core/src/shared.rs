@@ -39,7 +39,6 @@ const WORD: usize = size_of::<u64>();
 pub(crate) struct Shared {
     words: NonNull<AtomicU64>,
     layout: core::alloc::Layout,
-    path: PathBuf,
 }
 
 // SAFETY: the mapping is the process's until `Drop` unmaps it, and the words are atomics: any
@@ -93,10 +92,8 @@ impl Shared {
         if meta.len() != want {
             return Err(error(SharedWhy::Length { bytes: meta.len(), want }));
         }
-        // alloc: the path the file's errors name, once it is opened
-        let owned_path = path.to_path_buf();
         let words = map(&file, layout).map_err(io("mmap"))?;
-        let shared = Shared { words, layout, path: owned_path };
+        let shared = Shared { words, layout };
         for (word, (&want, mapped)) in initial.iter().zip(shared.words()).take(identity).enumerate() {
             let found = mapped.load(core::sync::atomic::Ordering::SeqCst);
             if found != want {
