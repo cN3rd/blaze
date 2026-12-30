@@ -725,27 +725,6 @@ mod tests {
         assert_eq!(bytes.get(16..section_header_len(2)), Some(&[0u8; 32][..]));
     }
 
-    fn section_writer_refuses_missing_payload_and_truncated_header() {
-        let mut bytes = alloc::vec::Vec::new();
-        let writer = must_ok(SectionTableWriter::<1>::try_begin(&mut bytes, b"sections"));
-        assert_eq!(
-            format!("{:?}", writer.try_finish(&mut bytes)),
-            format!(
-                "{:?}",
-                Err::<(), _>(SectionWriteError::Incomplete { completed: 0, required: 1 })
-            )
-        );
-        bytes.clear();
-        let writer = must_ok(SectionTableWriter::<0>::try_begin(&mut bytes, b"sections"));
-        bytes.truncate(8);
-        assert_eq!(
-            format!("{:?}", writer.try_finish(&mut bytes)),
-            format!(
-                "{:?}",
-                Err::<(), _>(SectionWriteError::BufferLength { expected: 16, actual: 8 })
-            )
-        );
-    }
 
     #[test]
     fn owned_reader_detects_both_encodings_even_at_unaligned_offsets() {

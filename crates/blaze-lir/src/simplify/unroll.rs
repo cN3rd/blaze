@@ -3679,74 +3679,7 @@ mod tests {
         DropExitParams,
     }
 
-    /// One rotation of the first loop the planner takes, with `promoted_params` dropped: the
-    /// old rewiring, for the control only.
-    fn rotate_dropping_exit_params(
-        view: View<'_>,
-    ) -> Result<Func, SimplifyError> {
-        let cfg = rotate_cfg(view);
-        for h in 1..view.blocks() {
-            if let Ok(mut plan) =
-                plan_rotation(view, h, &cfg)
-            {
-                plan.promoted_params.clear();
-                return rewrite_rotation(view, &plan);
-            }
-        }
-        Ok(view.to_func_in())
-    }
 
-    /// The property: `rewire` on the crate's one generator's pass inputs
-    /// ([`crate::random::pass_input`]: loop nests to depth 3 whose header values reach the code
-    /// after them as exit arguments, exit operands and arguments of the exit's `jump`, the
-    /// 2026-11-28 shape) gives LIR that verifies and runs as the input does on every argument
-    /// vector of [`crate::random::pass_args`]. The pass itself, over every pass input, is
-    /// `rotate_loops_is_sound` (src/simplify/sound_tests.rs); this is its control's half that
-    /// needs the planner's internals.
-    fn rotation_agrees(tape: &Tape, rewire: Rewire) -> Result<(), Broke> {
-        let input = crate::random::pass_input(tape).map_err(|why| {
-            Broke::Harness(format!("a generated pass input does not build: {why:?}"))
-        })?;
-        let view = input.func.view();
-        let rotated = match rewire {
-            Rewire::Pass => rotate_loops(view).map(|out| out.func),
-            Rewire::DropExitParams => rotate_dropping_exit_params(view),
-        }
-        .map_err(|why| {
-            Broke::Oracle(format!("rotation failed: {why:?}\n{}", crate::print(view)))
-        })?;
-        verify(rotated.view()).map_err(|why| {
-            Broke::Oracle(format!("the rotated function is not LIR: {why}\n{}", crate::print(view)))
-        })?;
-        let callees = input.callees();
-        for args in crate::random::pass_args() {
-            let run = |v: View<'_>, fuel: u64| {
-                eval::run_calls_in(
-                    v,
-                    crate::random::ROOT,
-                    &args,
-                    fuel,
-                    &callees,
-                )
-            };
-            let a = run(view, 2_000_000).map_err(|why| {
-                Broke::Harness(format!("the evaluator refused a generated pass input: {why:?}"))
-            })?;
-            if matches!(a, Outcome::Undefined { .. } | Outcome::OutOfFuel) {
-                continue;
-            }
-            let b = run(rotated.view(), 8_000_000).map_err(|why| {
-                Broke::Oracle(format!("the evaluator refused the rotated function: {why:?}"))
-            })?;
-            if a != b {
-                return Err(Broke::Oracle(format!(
-                    "the rotated function differs at {args:?}: {b:?} against {a:?}\n{}",
-                    crate::print(view)
-                )));
-            }
-        }
-        Ok(())
-    }
 
     /// The oracle catches the old rewiring (no exit parameter for a header parameter live past
     /// the loop) on the same generator.

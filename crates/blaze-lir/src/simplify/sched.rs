@@ -398,23 +398,6 @@ struct FuncInstSoa<'id> {
 }
 
 impl<'id> FuncInstSoa<'id> {
-    fn new() -> Self {
-        Self {
-            use_block: alloc::vec::Vec::new(),
-            last_use_inst: alloc::vec::Vec::new(),
-            same_block_val_uses: alloc::vec::Vec::new(),
-            seg_rem_uses: alloc::vec::Vec::new(),
-            seg_stamp: alloc::vec::Vec::new(),
-            rep_param_stamp: alloc::vec::Vec::new(),
-            global_rep_head: alloc::vec::Vec::new(),
-            val_map: alloc::vec::Vec::new(),
-            blk_last_use: alloc::vec::Vec::new(),
-            blk_stamp: alloc::vec::Vec::new(),
-            rem_non_exit_uses: alloc::vec::Vec::new(),
-            flags: alloc::vec::Vec::new(),
-            _brand: core::marker::PhantomData,
-        }
-    }
     fn from_elem_in(row: FuncInstRow, len: usize) -> Self {
         Self {
             use_block: alloc::vec![row.use_block; len],
@@ -431,12 +414,6 @@ impl<'id> FuncInstSoa<'id> {
             flags: alloc::vec![row.flags; len],
             _brand: core::marker::PhantomData,
         }
-    }
-    fn len(&self) -> usize {
-        self.use_block.len()
-    }
-    fn is_empty(&self) -> bool {
-        self.use_block.is_empty()
     }
     fn same_block_val_uses(&self) -> &[u32] {
         &self.same_block_val_uses
@@ -536,19 +513,6 @@ struct SegInstSoa<'id> {
 }
 
 impl<'id> SegInstSoa<'id> {
-    fn new() -> Self {
-        Self {
-            pred_rem: alloc::vec::Vec::new(),
-            lat: alloc::vec::Vec::new(),
-            intra_val_uses: alloc::vec::Vec::new(),
-            height: alloc::vec::Vec::new(),
-            ready_at: alloc::vec::Vec::new(),
-            rep_head: alloc::vec::Vec::new(),
-            select_fam: alloc::vec::Vec::new(),
-            flags: alloc::vec::Vec::new(),
-            _brand: core::marker::PhantomData,
-        }
-    }
     fn from_elem_in(row: SegInstRow, len: usize) -> Self {
         Self {
             pred_rem: alloc::vec![row.pred_rem; len],
@@ -561,12 +525,6 @@ impl<'id> SegInstSoa<'id> {
             flags: alloc::vec![row.flags; len],
             _brand: core::marker::PhantomData,
         }
-    }
-    fn len(&self) -> usize {
-        self.pred_rem.len()
-    }
-    fn is_empty(&self) -> bool {
-        self.pred_rem.is_empty()
     }
     fn pred_rems(&self) -> &[u32] {
         &self.pred_rem

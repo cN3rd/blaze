@@ -1867,15 +1867,6 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
         }
     }
 
-    fn free(self) {
-        let Self { dom_preorder, in_start, in_edges, targets_only, .. } = self;
-        let _targets = targets_only;
-        let _edges = in_edges;
-        let _start = in_start;
-        {
-            drop(dom_preorder);
-        }
-    }
 
     #[inline]
     fn incoming_of(&self, b: u32) -> &[InEdge] {
@@ -2031,19 +2022,6 @@ struct InstExprSoa<'id> {
 }
 
 impl<'id> InstExprSoa<'id> {
-    fn new() -> Self {
-        Self {
-            base_fact: alloc::vec::Vec::new(),
-            op0: alloc::vec::Vec::new(),
-            op1: alloc::vec::Vec::new(),
-            op2: alloc::vec::Vec::new(),
-            owner: alloc::vec::Vec::new(),
-            expr_kind: alloc::vec::Vec::new(),
-            width: alloc::vec::Vec::new(),
-            stable: alloc::vec::Vec::new(),
-            _brand: core::marker::PhantomData,
-        }
-    }
     fn from_elem_in(row: InstExprRow, len: usize) -> Self {
         Self {
             base_fact: alloc::vec![row.base_fact; len],
@@ -2056,12 +2034,6 @@ impl<'id> InstExprSoa<'id> {
             stable: alloc::vec![row.stable; len],
             _brand: core::marker::PhantomData,
         }
-    }
-    fn len(&self) -> usize {
-        self.base_fact.len()
-    }
-    fn is_empty(&self) -> bool {
-        self.base_fact.is_empty()
     }
     fn base_facts(&self) -> &[ValFact] {
         &self.base_fact
@@ -2163,9 +2135,6 @@ impl<'id> BlockDomSoa<'id> {
             _brand: core::marker::PhantomData,
         }
     }
-    fn len(&self) -> usize {
-        self.dom_tin.len()
-    }
     fn is_empty(&self) -> bool {
         self.dom_tin.is_empty()
     }
@@ -2200,13 +2169,6 @@ struct AnalyzeInstSoa<'id> {
 }
 
 impl<'id> AnalyzeInstSoa<'id> {
-    fn new() -> Self {
-        Self {
-            ref_stamp: alloc::vec::Vec::new(),
-            flags: alloc::vec::Vec::new(),
-            _brand: core::marker::PhantomData,
-        }
-    }
     fn from_elem_in(
         row: AnalyzeInstRow,
         len: usize,
@@ -2216,12 +2178,6 @@ impl<'id> AnalyzeInstSoa<'id> {
             flags: alloc::vec![row.flags; len],
             _brand: core::marker::PhantomData,
         }
-    }
-    fn len(&self) -> usize {
-        self.ref_stamp.len()
-    }
-    fn is_empty(&self) -> bool {
-        self.ref_stamp.is_empty()
     }
     fn ref_stamps(&self) -> &[u32] {
         &self.ref_stamp
@@ -2260,17 +2216,6 @@ struct AnalyzeBlockSoa<'id> {
 }
 
 impl<'id> AnalyzeBlockSoa<'id> {
-    fn new() -> Self {
-        Self {
-            cur_span: alloc::vec::Vec::new(),
-            cur_nearest_ref_dom: alloc::vec::Vec::new(),
-            next_span: alloc::vec::Vec::new(),
-            next_nearest_ref_dom: alloc::vec::Vec::new(),
-            flags: alloc::vec::Vec::new(),
-            assume_span: alloc::vec::Vec::new(),
-            _brand: core::marker::PhantomData,
-        }
-    }
     fn from_elem_in(
         row: AnalyzeBlockRow,
         len: usize,
@@ -2284,12 +2229,6 @@ impl<'id> AnalyzeBlockSoa<'id> {
             assume_span: alloc::vec![row.assume_span; len],
             _brand: core::marker::PhantomData,
         }
-    }
-    fn len(&self) -> usize {
-        self.cur_span.len()
-    }
-    fn is_empty(&self) -> bool {
-        self.cur_span.is_empty()
     }
     fn cur_spans(&self) -> &[(u32, u32)] {
         &self.cur_span
@@ -2798,10 +2737,6 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
         insts
     }
 
-    fn free(self) {
-
-        self.into_insts().free();
-    }
     #[inline]
     fn width_of(&self, inst: usize) -> u32 {
         u32::from(at(self.insts.widths(), inst, 0))
