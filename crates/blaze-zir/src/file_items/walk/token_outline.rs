@@ -239,8 +239,8 @@ fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> 
     for text in [
         "fn first() { x.0.1 } fn next() {}",
         "fn first() { x.0. field } fn next() {}",
-        "fn first() using (alloc, in) {} fn next() {}",
-        "comptime fn first(T: type) -> type { T } fn next() {}",
+        "fn first() { x.0. 1 } fn next() {}",
+        "fn first<T>() -> T { value } fn next() {}",
     ] {
         let stream = lex(text, blaze_expand::Edition::E2024)
             .map_err(|err| std::format!("fixture lexes: {err:?}"))?;

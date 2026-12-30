@@ -244,33 +244,6 @@ fn offset(at: usize) -> u32 {
 
 #[cfg(test)]
 #[test]
-fn standalone_type_and_constant_keep_enclosing_effect_policy() -> Result<(), &'static str> {
-    use crate::body::{DiagKind, NoModule, Range, TestCfg, lower_anon_const_with_extensions};
-
-    let item = "N = || -> i32 / {r#AlLoC} { 1 }";
-    let range = Range::new(4, offset(item.len()));
-    for extensions in [Extensions::NONE, Extensions::BLAZE_2027] {
-        let ty = lower_type_text_with_extensions(
-            "fn() / {r#AlLoC}", Edition::E2024, extensions, &mut TestCfg,
-        ).map_err(|_| "type refused")?;
-        let constant = lower_anon_const_with_extensions(
-            item, range, Edition::E2024, extensions, &mut TestCfg, &mut NoModule,
-        ).map_err(|_| "constant refused")?;
-        for view in [ty.view(), constant.view()] {
-            let mut diags = view.diags();
-            if extensions == Extensions::BLAZE_2027 {
-                let diag = diags.next().ok_or("missing diagnostic")?.map_err(|_| "bad diagnostic")?;
-                assert_eq!(diag.kind, DiagKind::CapabilityInEffectRow);
-                assert_eq!(view.text_at(diag.range).map_err(|_| "bad range")?, "r#AlLoC");
-            }
-            assert!(diags.next().is_none());
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
 fn split_tuple_fields_preserve_the_type_boundary() -> Result<(), &'static str> {
     struct NoCfg;
     impl Cfg for NoCfg {

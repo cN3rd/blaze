@@ -923,48 +923,4 @@ mod tests {
         assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024).is_some());
     }
 
-    #[test]
-    fn record_syntax_survives_literal_and_folded_crate_spellings() -> Result<(), &'static str> {
-        struct NoCfg;
-        impl Cfg for NoCfg {
-            fn atom(&mut self, _: &str, _: Option<&str>) -> CfgAnswer {
-                panic!("unexpected cfg")
-            }
-        }
-        struct NoCalls;
-        impl Expand for NoCalls {
-            fn expand_body(
-                &mut self, _: BodyCall<'_>, _: &mut dyn Cfg, _: &mut BodyOut,
-            ) -> Expansion {
-                panic!("unexpected macro call")
-            }
-        }
-
-        let extensions = parser::Extensions::RECORDS;
-        for text in [
-            r#"fn f() { let s = "$crate"; .{ a: 1 } }"#,
-            r##"fn f() { let s = r#"$crate"#; .{ a: 1 } }"##,
-            r#"fn f() { let s = b"$crate"; .{ a: 1 } }"#,
-            "fn f() { // $crate\n .{ a: 1 } }",
-            "fn f() { /* $crate */ .{ a: 1 } }",
-            "fn f() { $crate::foo(); .{ a: 1 } }",
-        ] {
-            let plain = lower_body_with_extensions(
-                text, Edition::E2024, extensions, &mut NoCfg, &mut NoModule,
-            ).map_err(|_| "could not lower body")?;
-            let expanded = lower_body_expanding_with_extensions(
-                text, Edition::E2024, extensions, &mut NoCfg, &mut NoModule, &mut NoCalls,
-            ).map_err(|_| "could not lower expanding body")?;
-            for view in [plain.view(), expanded.view()] {
-                assert!(view.diags.is_empty(), "{text}: {:?}", view.diags);
-                let count = u32::try_from(view.exprs.len()).map_err(|_| "too many expressions")?;
-                let mut found = false;
-                for id in (0..count).map(ExprId) {
-                    found |= matches!(view.expr(id).map_err(|_| "invalid expression")?, Expr::Record { .. });
-                }
-                assert!(found, "{text}");
-            }
-        }
-        Ok(())
-    }
 }

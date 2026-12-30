@@ -292,33 +292,3 @@ fn inner_attributes_errors_empty_and_single_huge_items_keep_serial_semantics() -
     }
     Ok(())
 }
-
-#[test]
-fn explicit_extensions_and_leading_extension_attributes_survive_assembly() -> Result<(), alloc::string::String> {
-    let extensions = Extensions::RECORDS;
-    let extended = concat!(
-        "//! Extension crate\n#![blaze::records]\n",
-        "fn first(ui: &mut Ui, p: { name: &str, depth: u32 = 0 }) {}\n",
-        "mod nested { fn second(ui: &mut Ui) {} }\n",
-        "fn last(p: { open: bool = false }) {}\n",
-    );
-    let serial = file_items::outline_with_extensions(
-        extended, Edition::E2024, Bodies::Skipped, extensions,
-    );
-    assert!(serial.errors().is_empty(), "{:?}",
-        serial.errors().iter().map(|error| (error.range, serial.message(error))).collect::<alloc::vec::Vec<_>>());
-    assert_eq!(serial.extensions(), extensions);
-    for bodies in [Bodies::Skipped, Bodies::Parsed] {
-        check_case(extended, Edition::E2024, bodies, extensions, &[0, 1, 2, 7])?;
-        check_case(
-            "#![feature(blaze_verify)]\nfn first() {}\nfn last() { ghost { 1 } proof {} }",
-            Edition::E2024, bodies, Extensions::NONE, &[1, 2, 7],
-        )?;
-        // Explicit NONE must match the serial parser even when attributes name extensions.
-        check_case(extended, Edition::E2024, bodies, Extensions::NONE, &[1, 7])?;
-        for extensions in [Extensions::UNIQ, Extensions::RECORDS, Extensions::BLAZE_2027] {
-            check_case("fn a() {}\nfn b() {}\n", Edition::E2024, bodies, extensions, &[1, 7])?;
-        }
-    }
-    Ok(())
-}

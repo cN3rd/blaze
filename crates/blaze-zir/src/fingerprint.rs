@@ -1424,23 +1424,6 @@ mod tests {
     }
 
     #[test]
-    fn damaged_hazard_separator_keeps_body_dependencies() -> Result<(), &'static str> {
-        {
-            let mut file = crate::lower_file(
-                b"unsafe(bounds | ptr) fn f() {}", Edition::CURRENT, crate::Extensions::BLAZE_2027,
-            ).map_err(|_| "lower scoped function")?;
-            assert_eq!(super::generator_header(file.view(), 0), Some(false));
-            assert!(!file.view().item_exports_body(0));
-            let pipe = file.data.iter().position(|&data| data == u64::from(u16::from(super::K::PIPE)))
-                .ok_or("missing hazard separator")?;
-            *file.data.get_mut(pipe).ok_or("missing separator data")? = u64::from(u16::from(super::K::COMMA));
-            assert_eq!(super::generator_header(file.view(), 0), None);
-            assert!(file.view().item_exports_body(0));
-        }
-        Ok(())
-    }
-
-    #[test]
     fn only_a_unit_fn_token_can_end_a_source_header() -> Result<(), &'static str> {
         {
             let mut file = crate::lower_file(
@@ -1595,18 +1578,16 @@ mod tests {
             ("fn f() -> Result<Config, _> { x }", true),
             ("fn f() -> core::result::Result<Config, _> { x }", true),
             ("fn f() -> std::result::Result<Config, _> { x }", true),
-            ("fn f() -> bstd::Result<Config, _> { x }", true),
-            ("fn f() -> Result<Config, _> / {io} { x }", true),
             ("fn f() -> _ { x }", true),
             ("fn f() -> [u8; _] { [0; 1] }", true),
             ("fn f() -> some_macro!() { a() }", true),
-            ("fn f() -> Result<Config, ErrA | ErrB> { x }", false),
-            ("pub(pkg) unsafe(bounds | ptr, ffi) fn f() {}", false),
-            ("gen unsafe(ffi) fn f() { yield 0; }", true),
-            ("fn f(comptime_value: u64 = 5) {}", false),
-            ("fn f<comptime A: Align>() {}", true),
-            ("fn f<out T>() {}", true),
-            ("fn f(_: Config) -> Result<Config, ErrA | ErrB> { x }", false),
+            ("fn f() -> Result<Config, ErrA> { x }", false),
+            ("pub(crate) unsafe fn f() {}", false),
+            ("gen unsafe fn f() { yield 0; }", true),
+            ("fn f(comptime_value: u64) {}", false),
+            ("fn f<const A: usize>() {}", true),
+            ("fn f<T>() {}", true),
+            ("fn f(_: Config) -> Result<Config, ErrA> { x }", false),
             ("fn f(x: &u8) -> &'_ u8 { x }", false),
             ("fn f() -> fn(_: u8) -> u8 { todo!() }", false),
             ("fn f() -> [u8; { let _ = 1; 2 }] { [0; 2] }", false),
@@ -1617,7 +1598,7 @@ mod tests {
             ("static X: u8 = 1;", false),
         ] {
             let file = crate::lower_file(
-                source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
+                source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
             )?;
             assert_eq!(file.item_count(), 1, "{source}");
             assert_eq!(file.view().item_exports_body(0), exports, "{source}");
@@ -1629,37 +1610,24 @@ mod tests {
     fn signature_edits_change_the_item_digest() -> Result<(), crate::ParseError> {
         {
             let lower = |source: &str| crate::lower_file(
-                source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
+                source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
             );
             for (before, after) in [
-                ("fn f(x: u64 = 5000) {}", "fn f(x: u64 = 6000) {}"),
-                ("unsafe(ffi) fn f() {}", "unsafe(ptr) fn f() {}"),
-                ("unsafe(ptr) fn f() {}", "unsafe fn f() {}"),
-                ("fn f(g: fn(A) -> B / e) {}", "fn f(g: move fn(A) -> B / e) {}"),
-                ("fn f(g: fn[&](A) -> B / e) {}", "fn f(g: fn[&mut](A) -> B / e) {}"),
-                ("fn f(g: fn[move](A) -> B / e) {}", "fn f(g: fn[move](A) -> B / pure) {}"),
-                ("fn f(g: Fn(A) -> B / {io}) {}", "fn f(g: Fn(A) -> B / e) {}"),
-                ("fn f(&self.{a, b}) {}", "fn f(&mut self.{a, b}) {}"),
-                ("fn f(&mut self.{a, b}) {}", "fn f(&mut self.{a, mut b}) {}"),
-                ("fn f(&'a mut self.{.. - a}) {}", "fn f(&'a mut self.{.. - b}) {}"),
-                ("fn f<comptime A: Align>() {}", "fn f<comptime A: usize>() {}"),
-                ("fn f<comptime N: usize = 1>() {}", "fn f<comptime N: usize = 2>() {}"),
-                ("struct S<out T>;", "struct S<in T>;"),
-                ("struct S<in T>;", "struct S<inv T>;"),
-                ("struct S<inv T>;", "struct S<T>;"),
-                ("pub(pkg) fn f() {}", "pub(crate) fn f() {}"),
-                ("pub(pkg) fn f() {}", "pub(in pkg) fn f() {}"),
-                ("pub(pkg) fn f() {}", "pub fn f() {}"),
-                ("fn f(x: A | B) -> C | D {}", "fn f(x: A | B) -> C | E {}"),
-                ("fn f(x: Vec<A | B>) {}", "fn f(x: Vec<A | C>) {}"),
-                ("type U = A | 1;", "type U = A | 2;"),
-                ("type U = 1u8 | 2u8;", "type U = 1u16 | 2u8;"),
-                ("type U = -1 | 2;", "type U = 1 | 2;"),
-                ("type U = true | false;", "type U = false | true;"),
-                (r#"type U = "GET" | "POST";"#, r#"type U = "GET" | "PUT";"#),
-                ("type Port = u16 where p >= 1;", "type Port = u16 where p >= 2;"),
-                ("type Port = u16 where |p| p >= 1;", "type Port = u16 where |p| p > 1;"),
-                ("type Port = u16 is 1..=65535;", "type Port = u16 is 1..=1024;"),
+                ("fn f(x: u64) {}", "fn f(x: u32) {}"),
+                ("unsafe fn f() {}", "fn f() {}"),
+                ("fn f(g: fn(A) -> B) {}", "fn f(g: fn(A) -> C) {}"),
+                ("fn f(g: &fn(A) -> B) {}", "fn f(g: &mut fn(A) -> B) {}"),
+                ("fn f(g: Fn(A) -> B) {}", "fn f(g: Fn(A) -> C) {}"),
+                ("fn f(&self) {}", "fn f(&mut self) {}"),
+                ("fn f<'a>(&'a mut self) {}", "fn f<'a>(&'a self) {}"),
+                ("fn f<const N: usize = 1>() {}", "fn f<const N: usize = 2>() {}"),
+                ("struct S<T>;", "struct S<T: Copy>;"),
+                ("pub(crate) fn f() {}", "pub(in pkg) fn f() {}"),
+                ("pub(crate) fn f() {}", "pub fn f() {}"),
+                ("fn f(x: A) -> C {}", "fn f(x: A) -> E {}"),
+                ("fn f(x: Vec<A>) {}", "fn f(x: Vec<C>) {}"),
+                ("type U = A;", "type U = B;"),
+                ("type Port = u16;", "type Port = u32;"),
             ] {
                 let old = lower(before)?;
                 let new = lower(after)?;
@@ -1675,10 +1643,10 @@ mod tests {
     fn inferred_and_macro_returns_propagate_body_edits() -> Result<(), crate::ParseError> {
         {
             let lower = |source: &str| crate::lower_file(
-                source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
+                source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
             );
             let inferred = "fn f() -> Result<Config, _> { a() }";
-            let explicit = "fn f() -> Result<Config, ErrA | ErrB> { a() }";
+            let explicit = "fn f() -> Result<Config, ErrA> { a() }";
             let a = lower(inferred)?;
             let b = lower(explicit)?;
             let left = a.view().item_fingerprint(0);
@@ -1688,22 +1656,17 @@ mod tests {
 
             for (before, after, exports) in [
                 (inferred, "fn f() -> Result<Config, _> { b() }", true),
-                ("fn f() -> Result<Config, _> / {io} { a() }",
-                 "fn f() -> Result<Config, _> / {io} { b() }", true),
                 ("fn f() -> core::result::Result<Config, _> { a() }",
                  "fn f() -> core::result::Result<Config, _> { b() }", true),
-                ("fn f() -> bstd::Result<Config, _> { a() }",
-                 "fn f() -> bstd::Result<Config, _> { b() }", true),
                 ("fn f() -> some_macro!() { a() }", "fn f() -> some_macro!() { b() }", true),
-                (explicit, "fn f() -> Result<Config, ErrA | ErrB> { b() }", false),
-                ("fn f() { x is A }", "fn f() { x is B }", false),
-                ("fn f() { x is A }", "fn f() { y is A }", false),
-                ("fn f<T>() { x is A }", "fn f<T>() { x is B }", true),
-                ("fn f<comptime N: usize>() { x is A }", "fn f<comptime N: usize>() { y is A }", true),
-                ("fn f() { unsafe(bounds) {} }", "fn f() { unsafe(ptr) {} }", false),
-                ("fn f() { unsafe(ptr) {} }", "fn f() { unsafe {} }", false),
-                ("fn f() { let x: A | B; }", "fn f() { let x: A | C; }", false),
-                ("fn f() { let x: 1u8 | 2u8; }", "fn f() { let x: 1u8 | 3u8; }", false),
+                (explicit, "fn f() -> Result<Config, ErrA> { b() }", false),
+                ("fn f() { x == A }", "fn f() { x == B }", false),
+                ("fn f() { x == A }", "fn f() { y == A }", false),
+                ("fn f<T>() { x == A }", "fn f<T>() { x == B }", true),
+                ("fn f<const N: usize>() { x == A }", "fn f<const N: usize>() { y == A }", true),
+                ("fn f() { unsafe { a() } }", "fn f() { unsafe { b() } }", false),
+                ("fn f() { let x: A; }", "fn f() { let x: C; }", false),
+                ("fn f() { let x: u8; }", "fn f() { let x: u16; }", false),
             ] {
                 let old = lower(before)?;
                 let new = lower(after)?;

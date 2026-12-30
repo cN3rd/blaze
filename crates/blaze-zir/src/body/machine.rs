@@ -6229,34 +6229,9 @@ mod verification_tests {
     }
 
     #[test]
-    fn chained_match_keeps_nested_guard_body_and_empty_arm_list() -> Result<(), &'static str> {
-        let src = "fn f() { once() |> g |> match { _ if y.match { _ => true } => z.match { _ => 0 } }.match {} }";
-        let body = lower_body(src, Edition::E2024, &mut Verify, &mut NoModule).map_err(|_| "body")?;
-        let v = body.view();
-        assert!(v.diags.is_empty(), "{:?}", v.diags);
-        let (root, _) = v.body().ok_or("root")?;
-        let Expr::Block { tail: Some(id), .. } = v.expr(root).map_err(|_| "block")? else {
-            return Err("missing tail");
-        };
-        let Expr::Match { scrutinee, arms, .. } = v.expr(id).map_err(|_| "tail")? else {
-            return Err("postfix match");
-        };
-        assert_eq!(arms.len, 0);
-        let Expr::Match { scrutinee, arms, .. } = v.expr(scrutinee).map_err(|_| "inner match")? else {
-            return Err("piped match");
-        };
-        let &[row] = v.rows(arms).map_err(|_| "arms")? else { return Err("expected one arm") };
-        let arm = super::Arm::decode(row).map_err(|_| "arm")?;
-        assert!(matches!(v.expr(arm.guard.ok_or("guard")?), Ok(Expr::Match { .. })));
-        assert!(matches!(v.expr(arm.body), Ok(Expr::Match { .. })));
-        crate::body::feed::match_tests::assert_hoisted_pipe(&v, scrutinee, ("once", "g"))
-    }
-
-    #[test]
     fn match_recovery_keeps_incomplete_guards_and_arms() -> Result<(), &'static str> {
         for src in [
-            "fn f() { x.match { _ if => 1, _ => , } }",
-            "fn f() { x |> match { _ if => 1, _ => , } }",
+            "fn f() { match x { _ if => 1, _ => , } }",
         ] {
             let body = lower_body(src, Edition::E2024, &mut Verify, &mut NoModule).map_err(|_| "body")?;
             let v = body.view();

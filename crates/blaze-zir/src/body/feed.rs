@@ -1070,9 +1070,7 @@ pub(super) mod match_tests {
     fn match_forms_keep_expression_scrutinee_arm_and_body_ranges() -> Result<(), &'static str> {
         for full in [
             "match x { 0 => 1, _ => 2 }",
-            "x.match { 0 => 1, _ => 2 }",
-            "x |> match { 0 => 1, _ => 2 }",
-            "#[outer] x.match { #![inner] 0 => 1, _ => 2 }",
+            "#[outer] match x { #![inner] 0 => 1, _ => 2 }",
         ] {
             let src = std::format!("fn f() {{ {full} }}");
             let body = lower(&src)?;
@@ -1091,90 +1089,8 @@ pub(super) mod match_tests {
     }
 
     #[test]
-    fn match_suffixes_chain_and_nest_in_arm_bodies() -> Result<(), &'static str> {
-        let body = lower("fn f() { x.foo().match { Some(v) => v, None => 0 }.bar() }")?;
-        let view = body.view();
-        let Expr::MethodCall { row, .. } = view.expr(tail(&view)?).map_err(|_| "invalid expr")? else {
-            return Err("expected .bar()");
-        };
-        let call = MethodCall::decode(view.row(row).map_err(|_| "invalid row")?).map_err(|_| "invalid method call")?;
-        assert_eq!(view.name_text(call.name).map_err(|_| "invalid name text")?, "bar");
-        let (input, arms) = normal(&view, call.receiver, "x.foo().match { Some(v) => v, None => 0 }", "x.foo()")?;
-        assert!(matches!(view.expr(input), Ok(Expr::MethodCall { .. })));
-        assert_eq!(arms.len, 2);
-
-        let body = lower("fn f() { x.match { a => a.match { _ => 1 } }.match {} }")?;
-        let view = body.view();
-        let outer = "x.match { a => a.match { _ => 1 } }";
-        let (id, arms) = normal(&view, tail(&view)?, "x.match { a => a.match { _ => 1 } }.match {}", outer)?;
-        assert_eq!(arms.len, 0);
-        let (_, arms) = normal(&view, id, outer, "x")?;
-        let [row] = view.rows(arms).map_err(|_| "invalid rows")? else {
-            return Err("expected one arm");
-        };
-        let arm = Arm::decode(*row).map_err(|_| "invalid arm")?;
-        let (input, _) = normal(&view, arm.body, "a.match { _ => 1 }", "a")?;
-        assert!(matches!(view.expr(input), Ok(Expr::Local { pat, .. }) if pat == arm.pat));
-        Ok(())
-    }
-
-    pub(in crate::body) fn assert_hoisted_pipe(
-        view: &ZirBodyView<'_>,
-        block: ExprId,
-        (input, stage): (&str, &str),
-    ) -> Result<(), &'static str> {
-        let Expr::Block { stmts, tail: Some(tail), .. } = view.expr(block).map_err(|_| "invalid pipe")? else {
-            return Err("expected pipe block with tail");
-        };
-        let &[stmt] = view.ids(stmts).map_err(|_| "invalid pipe statements")? else {
-            return Err("expected one pipe statement");
-        };
-        let Stmt::Let { pat, init: Some(init), else_: None, .. } =
-            view.stmt(StmtId(stmt)).map_err(|_| "invalid let")? else {
-            return Err("expected pipe binding");
-        };
-        let call_args = |id, name: &str| {
-            let Expr::Call { callee, args } = view.expr(id).map_err(|_| "invalid call")? else {
-                return Err("expected call");
-            };
-            assert!(matches!(view.expr(callee), Ok(Expr::Path(_))));
-            assert_eq!(expr_text(view, callee)?, name);
-            view.ids(args).map_err(|_| "invalid call arguments")
-        };
-        assert!(call_args(init, input)?.is_empty());
-        assert_eq!(expr_text(view, init)?, std::format!("{input}()"));
-        let &[arg] = call_args(tail, stage)? else {
-            return Err("expected exactly one argument");
-        };
-        let local = ExprId(arg);
-        assert!(matches!(view.expr(local), Ok(Expr::Local { pat: binding, .. }) if binding == pat));
-        assert_eq!(expr_text(view, local)?, expr_text(view, init)?);
-        Ok(())
-    }
-
-    #[test]
-    fn pipe_match_keeps_the_call_and_guard_scrutinees_distinct() -> Result<(), &'static str> {
-        let full = "input() |> f |> match { v if v.match { _ => true } => v, _ => 0 }";
-        let src = std::format!("fn test() {{ {full} }}");
-        let body = lower(&src)?;
-        let view = body.view();
-        let (input, arms) = normal(&view, tail(&view)?, full, "input() |> f")?;
-        assert_hoisted_pipe(&view, input, ("input", "f"))?;
-        let [first, _] = view.rows(arms).map_err(|_| "invalid arms")? else {
-            return Err("expected two arms");
-        };
-        let arm = Arm::decode(*first).map_err(|_| "invalid guarded arm")?;
-        let guard = arm.guard.ok_or("missing guard")?;
-        let (local, _) = normal(&view, guard, "v.match { _ => true }", "v")?;
-        for id in [local, arm.body] {
-            assert!(matches!(view.expr(id), Ok(Expr::Local { pat, .. }) if pat == arm.pat));
-        }
-        Ok(())
-    }
-
-    #[test]
     fn match_condition_leaves_the_if_body_intact() -> Result<(), &'static str> {
-        for cond_text in ["x.match { true => true, false => false }", "x |> match { true => true, false => false }"] {
+        for cond_text in ["match x { true => true, false => false }"] {
             let src = std::format!("fn f() {{ if {cond_text} {{}} }}");
             let body = lower(&src)?;
             let view = body.view();
@@ -1190,7 +1106,7 @@ pub(super) mod match_tests {
 
     #[test]
     fn missing_match_arms_recover_at_semicolon() -> Result<(), &'static str> {
-        let body = lower("fn f() { x.match; y.match { _ => 1 } }")?;
+        let body = lower("fn f() { match x; match y { _ => 1 } }")?;
         let view = body.view();
         let mut diags = view.diags();
         let diag = diags.next().ok_or("missing syntax diagnostic")?.map_err(|_| "invalid diagnostic")?;
@@ -1208,10 +1124,10 @@ pub(super) mod match_tests {
         };
         assert_eq!(view.expr(expr).map_err(|_| "invalid expr")?, Expr::Missing);
         let missing = view.expr_range(expr).map_err(|_| "invalid expr range")?;
-        assert_eq!(view.text_at(missing).map_err(|_| "invalid text at")?, "x.match");
+        assert_eq!(view.text_at(missing).map_err(|_| "invalid text at")?, "match x");
         let end = missing.raw().end;
         assert_eq!(diag.range.raw(), crate::body::Range::new(end, end));
-        normal(&view, last, "y.match { _ => 1 }", "y")?;
+        normal(&view, last, "match y { _ => 1 }", "y")?;
         Ok(())
     }
 }

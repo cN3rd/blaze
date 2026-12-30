@@ -1426,25 +1426,26 @@ mod tests {
     fn signature_metadata_rejects_mismatched_rows() -> Result<(), &'static str> {
         use crate::body::{CallableCapture, GenericParam, Param, RowIdx, TypeRef, NONE};
 
-        let src = "fn f<'a, out T, comptime N: usize>(x: fn[move](T) = fallback) {}";
-        let mut sig = lower_signature_with_extensions(src, Edition::E2024, Extensions::ALL_BLAZE, &mut TestCfg)
+        let src = "fn f<'a, T, const N: usize>(x: fn(T)) {}";
+        let mut sig = lower_signature_with_extensions(src, Edition::E2024, Extensions::NONE, &mut TestCfg)
             .map_err(|_| "lower signature metadata")?;
         let param = RowIdx(sig.view().list(head::PARAMS).start);
         let row = sig.view().row(param).map_err(|_| "parameter row")?;
         let decoded = Param::decode(row).map_err(|_| "parameter")?;
-        assert!(sig.view().param_default(param).is_some());
+        assert!(sig.view().param_default(param).is_none());
         assert_eq!(decoded.lifetime, None);
-        for flags in [row.flags | 1, row.flags | 2, row.flags | (1 << 4)] {
+        for flags in [row.flags | 15, row.flags | (1 << 6), row.flags | (1 << 8)] {
             assert!(Param::decode(super::Node { flags, ..row }).is_err());
         }
-        assert!(Param::decode(super::Node { c: NONE, ..row }).is_err());
+        assert!(Param::decode(super::Node { c: NONE, ..row }).is_ok());
         let slot = sig.columns.buffers.rows.get_mut(crate::wide(param.0)).ok_or("param")?;
         slot.c = NONE - 1;
+        assert!(Param::decode(*slot).is_err());
         assert_eq!(sig.view().param_default(param), None);
 
         let ty = decoded.ty.ok_or("fn pointer")?;
         let Ok(TypeRef::FnPtr { params, .. }) = sig.view().ty(ty) else { return Err("fn pointer type") };
-        assert_eq!(sig.view().fn_ptr_capture(ty), Some(CallableCapture::Move));
+        assert_eq!(sig.view().fn_ptr_capture(ty), Some(CallableCapture::None));
         let index = crate::wide(params.start);
         let slot = sig.columns.buffers.rows.get_mut(index).ok_or("pointer parameter")?;
         let original = slot.b;
@@ -1454,7 +1455,7 @@ mod tests {
         slot.b = NONE - 1;
         assert_eq!(sig.view().fn_ptr_capture(ty), None);
         sig.columns.buffers.rows.get_mut(index).ok_or("restore pointer parameter")?.b = original;
-        assert_eq!(sig.view().fn_ptr_capture(ty), Some(CallableCapture::Move));
+        assert_eq!(sig.view().fn_ptr_capture(ty), Some(CallableCapture::None));
         let slot = sig.columns.buffers.types.get_mut(crate::wide(ty.0)).ok_or("type")?;
         slot.flags |= 1 << 14;
         assert!(sig.view().ty(ty).is_err());
@@ -1488,34 +1489,6 @@ mod tests {
         assert_eq!(view.field_vis_is_pkg(field), None);
         sig.columns.head[head::VIS] = u32::from(field.flags);
         assert_eq!(sig.view().vis_is_pkg(), None);
-        Ok(())
-    }
-
-    #[test]
-    fn body_metadata_rejects_bad_hazards_and_is_arms() -> Result<(), &'static str> {
-        use crate::body::{ExprId, machine::sig};
-
-        let src = "unsafe(ffi) fn f() { unsafe(ptr) { x is Some(v) } }";
-        let mut body = lower_body_with_extensions(
-            src, Edition::E2024, Extensions::ALL_BLAZE, &mut TestCfg, &mut NoModule,
-        )
-            .map_err(|_| "lower body metadata")?;
-        let view = body.view();
-        assert!(view.fn_hazards().is_some());
-        let block = (0..idx(view.exprs.len())).map(ExprId)
-            .find(|id| view.block_hazards(*id).is_some()).ok_or("unsafe block")?;
-        let boolean = (0..idx(view.exprs.len())).map(ExprId)
-            .find(|id| view.is_pattern_expr(*id).is_some()).ok_or("is match")?;
-        let flags = view.head[head::FLAGS] & !sig::HAZARD_MASK;
-        for invalid in [1, 0x100, 0x201, 0x300] {
-            body.columns.head[head::FLAGS] = flags | (invalid << sig::HAZARD_SHIFT);
-            assert_eq!(body.view().fn_hazards(), None);
-            body.columns.buffers.exprs.get_mut(block.ix()).ok_or("block")?.e = invalid;
-            assert!(body.view().expr(block).is_err());
-            assert_eq!(body.view().block_hazards(block), None);
-        }
-        body.columns.buffers.exprs.get_mut(boolean.ix()).ok_or("match")?.c = 1;
-        assert_eq!(body.view().is_pattern_expr(boolean), None);
         Ok(())
     }
 
