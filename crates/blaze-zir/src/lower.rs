@@ -33,12 +33,6 @@ impl ParseError {
         }
     }
 
-    pub(super) fn record(error: crate::ZirRecordError) -> Self {
-        match error {
-            crate::ZirRecordError::Format(error) => Self::SurfaceRecord(error),
-            crate::ZirRecordError::Invalid(detail) => Self::BadExpansion(detail),
-        }
-    }
 }
 
 // The grammar limits recursive descent separately. Iterative constructs such
