@@ -226,7 +226,7 @@ pub(crate) struct VerifiedSfiWords {
 
 /// Extracts a self-contained pure `CodeRecord`'s AArch64 words for zero-fork
 /// in-process execution. Returns `Err(SfiTrapKind)` if malformed or impure.
-pub(crate) fn verify_sfi_test_record<'a>(
+pub(crate) fn verify_sfi_test_record(
     code_bytes: &[u8],
 ) -> Result<VerifiedSfiWords, SfiTrapKind> {
     if check_record_purity_detail(code_bytes).is_err() {
@@ -265,7 +265,7 @@ pub(crate) enum TestExecOutcome {
     SfiTrap { kind: SfiTrapKind, detail: String },
 }
 
-impl<'a> TestExecOutcome {
+impl TestExecOutcome {
     pub(crate) fn from_completion(completion: TestCompletion<'_>) -> Self {
         match completion {
             TestCompletion::NormalReturn => Self::Returned,
@@ -325,7 +325,7 @@ pub(crate) fn fuel_budget_for_deadline(budget: Nanos) -> i64 {
 /// extraction (`&str`, `String`, or unknown payload), guaranteeing a panic never unwinds past
 /// this test slot or corrupts sibling tests.
 #[cfg(test)]
-pub(crate) fn run_in_process_caught<'a, F>(f: F) -> TestExecOutcome
+pub(crate) fn run_in_process_caught<F>(f: F) -> TestExecOutcome
 where
     F: FnOnce(),
 {

@@ -47,7 +47,7 @@ pub enum StoreWhy {
 
 /// A version 1 or version 2 pack index, borrowed.
 #[derive(Clone, Copy)]
-pub struct Idx<'i> {
+pub(crate) struct Idx<'i> {
     bytes: &'i [u8],
     count: u32,
     large: usize,
@@ -64,7 +64,7 @@ fn be32(bytes: &[u8], at: usize) -> u32 {
 
 impl<'i> Idx<'i> {
     /// `bytes` read as a version 1 or version 2 pack index of at most `most` objects.
-    pub fn parse(bytes: &'i [u8], most: u32) -> Result<Idx<'i>, (u64, StoreWhy)> {
+    pub(crate) fn parse(bytes: &'i [u8], most: u32) -> Result<Idx<'i>, (u64, StoreWhy)> {
         if bytes.len() >= 8 && bytes.get(..4) == Some(&[0xff, b't', b'O', b'c']) {
             if bytes.len() < IDS + 40 {
                 return Err((0, StoreWhy::IdxShort));
@@ -116,12 +116,12 @@ impl<'i> Idx<'i> {
         Ok(Idx { bytes, count: last, large: 0, version: 1 })
     }
 
-    pub fn len(&self) -> u32 {
+    pub(crate) fn len(&self) -> u32 {
         self.count
     }
 
     /// Verifies the trailing 20-byte SHA-1 checksum over all preceding bytes of this index.
-    pub fn verify_checksum(&self) -> Result<(), (u64, StoreWhy)> {
+    pub(crate) fn verify_checksum(&self) -> Result<(), (u64, StoreWhy)> {
         let Some(body_len) = self.bytes.len().checked_sub(20) else {
             return Err((0, StoreWhy::IdxShort));
         };
@@ -140,7 +140,7 @@ impl<'i> Idx<'i> {
     /// Verifies that every OID lies in the fanout bucket matching its first byte and that the OID
     /// table is strictly ascending (no unsorted or duplicate entries), guaranteeing binary search
     /// in [`Idx::search`] is sound.
-    pub fn verify_ordering(&self) -> Result<(), (u64, StoreWhy)> {
+    pub(crate) fn verify_ordering(&self) -> Result<(), (u64, StoreWhy)> {
         let fanout = if self.version == 1 { 0 } else { FANOUT };
         for byte in 0..256usize {
             let low = if byte == 0 { 0 } else { be32(self.bytes, fanout + (byte - 1) * 4) };
@@ -164,7 +164,7 @@ impl<'i> Idx<'i> {
     }
 
     /// The `at`-th id in sorted order, or an empty slice outside the table.
-    pub fn id(&self, at: u32) -> &'i [u8] {
+    pub(crate) fn id(&self, at: u32) -> &'i [u8] {
         if at >= self.count {
             return &[];
         }
@@ -177,7 +177,7 @@ impl<'i> Idx<'i> {
     }
 
     /// Where `oid` sits among the sorted ids: `Ok` found, `Err` where it would go.
-    pub fn search(&self, oid: &Oid) -> Result<u32, u32> {
+    pub(crate) fn search(&self, oid: &Oid) -> Result<u32, u32> {
         let fanout = if self.version == 1 { 0 } else { FANOUT };
         let first = usize::from(oid.0[0]);
         let mut low = if first == 0 { 0 } else { be32(self.bytes, fanout + (first - 1) * 4) };
@@ -194,7 +194,7 @@ impl<'i> Idx<'i> {
     }
 
     /// The pack offset of the `at`-th id, checked to lie before `pack_end` (the trailer's start).
-    pub fn offset(&self, at: u32, pack_end: u64) -> Result<u64, (u64, StoreWhy)> {
+    pub(crate) fn offset(&self, at: u32, pack_end: u64) -> Result<u64, (u64, StoreWhy)> {
         if at >= self.count {
             return Err((0, StoreWhy::IdxOffset { entry: at }));
         }
@@ -227,7 +227,7 @@ impl<'i> Idx<'i> {
     }
 
     /// The most leading hex digits `oid` shares with any other id here.
-    pub fn shared_hex(&self, oid: &Oid) -> usize {
+    pub(crate) fn shared_hex(&self, oid: &Oid) -> usize {
         let at = match self.search(oid) {
             Ok(at) => [at.checked_sub(1), at.checked_add(1).filter(|next| *next < self.count)],
             Err(at) => [at.checked_sub(1), Some(at).filter(|next| *next < self.count)],
@@ -237,7 +237,7 @@ impl<'i> Idx<'i> {
 }
 
 /// The leading hex digits two ids share.
-pub fn shared_hex(a: &[u8], b: &[u8]) -> usize {
+pub(crate) fn shared_hex(a: &[u8], b: &[u8]) -> usize {
     for (at, (x, y)) in a.iter().zip(b).enumerate() {
         if x != y {
             return at * 2 + usize::from(x >> 4 == y >> 4);
@@ -248,7 +248,7 @@ pub fn shared_hex(a: &[u8], b: &[u8]) -> usize {
 
 /// A pack entry's base, when it is a delta.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Base {
+pub(crate) enum Base {
     Whole(Kind),
     /// The base starts this many bytes before the entry.
     Ofs { back: u64 },
@@ -257,14 +257,14 @@ pub enum Base {
 
 /// A pack entry's header: its base and its inflated size, and where its zlib starts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct EntryHead {
+pub(crate) struct EntryHead {
     pub base: Base,
     pub size: u64,
     pub data: usize,
 }
 
 /// The header of the entry at the start of `window` (the pack from the entry's offset on).
-pub fn entry_head(window: &[u8]) -> Result<EntryHead, StoreWhy> {
+pub(crate) fn entry_head(window: &[u8]) -> Result<EntryHead, StoreWhy> {
     let mut pos = 0;
     let (number, size) = pack::entry_header(window, &mut pos).ok_or(StoreWhy::Entry(PackWhy::Header))?;
     let base = match number {
@@ -281,7 +281,7 @@ pub fn entry_head(window: &[u8]) -> Result<EntryHead, StoreWhy> {
 }
 
 /// The entry's body (or delta) inflated into `out`, refused past `most` bytes.
-pub fn inflate_entry(window: &[u8], head: &EntryHead, most: u64, out: &mut Vec<u8>) -> Result<(), StoreWhy> {
+pub(crate) fn inflate_entry(window: &[u8], head: &EntryHead, most: u64, out: &mut Vec<u8>) -> Result<(), StoreWhy> {
     let input = entry_input(window, head, most)?;
     out.clear();
     let size = pack::inflated_len(input, head.size).map_err(StoreWhy::Entry)?;
@@ -314,7 +314,7 @@ fn check_consumed(input: &[u8], used: usize) -> Result<(), StoreWhy> {
 }
 
 /// `delta` applied to `base` into `out`, the result refused past `most` bytes.
-pub fn apply_delta(base: &[u8], delta: &[u8], most: u64, out: &mut Vec<u8>) -> Result<(), StoreWhy> {
+pub(crate) fn apply_delta(base: &[u8], delta: &[u8], most: u64, out: &mut Vec<u8>) -> Result<(), StoreWhy> {
     out.clear();
     let result = pack::apply(base, delta, most, |chunk| {
         out.try_reserve(chunk.len())?;
@@ -329,7 +329,7 @@ pub fn apply_delta(base: &[u8], delta: &[u8], most: u64, out: &mut Vec<u8>) -> R
 
 /// A loose object's file inflated into `out` (header and body), refused past `most` bytes:
 /// returns its kind and where its body starts. The bytes are checked to hash to `want`.
-pub fn loose(file: &[u8], want: &Oid, most: u64, out: &mut Vec<u8>) -> Result<(Kind, usize), (u64, StoreWhy)> {
+pub(crate) fn loose(file: &[u8], want: &Oid, most: u64, out: &mut Vec<u8>) -> Result<(Kind, usize), (u64, StoreWhy)> {
     out.clear();
     let most_out = most.saturating_add(32).min((file.len() as u64).saturating_mul(1032).saturating_add(4096));
     let mut zlib = flate2::bufread::ZlibDecoder::new(file);
@@ -382,7 +382,7 @@ pub fn loose(file: &[u8], want: &Oid, most: u64, out: &mut Vec<u8>) -> Result<(K
 
 /// A commit's fields that `log` and `describe` read.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Commit<'c> {
+pub(crate) struct Commit<'c> {
     pub tree: Oid,
     _body: core::marker::PhantomData<&'c [u8]>,
     /// Author timestamp in seconds since the epoch, and zone as git writes it (`+0130` is 130).
@@ -426,7 +426,7 @@ fn parse_identity_date(line: &[u8], prefix: &[u8]) -> Option<(i64, i32)> {
 impl<'c> Commit<'c> {
     /// A commit object's body read (git's header order: `tree`, `parent`*, `author`,
     /// `committer`; whatever follows is not read).
-    pub fn parse(body: &'c [u8]) -> Result<Commit<'c>, (u64, CommitWhy)> {
+    pub(crate) fn parse(body: &'c [u8]) -> Result<Commit<'c>, (u64, CommitWhy)> {
         let line_at = |at: usize| -> Option<(&'c [u8], usize)> {
             let rest = body.get(at..)?;
             let end = rest.iter().position(|b| *b == b'\n')?;

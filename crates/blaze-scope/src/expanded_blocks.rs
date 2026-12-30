@@ -106,7 +106,7 @@ pub fn tag(call: ItemKey) -> u64 {
 }
 
 /// The name of the `ordinal`th written block of the expansion of `call`.
-pub fn expansion_block_name<'a>(call: ItemKey, ordinal: u32) -> String {
+pub fn expansion_block_name(call: ItemKey, ordinal: u32) -> String {
     let mut name = String::new();
     // Writing to an own string does not fail.
     let _ = write!(name, "{EXPANSION_BLOCK}{:016x}_{ordinal}", tag(call));
@@ -118,7 +118,7 @@ pub fn expansion_block_name<'a>(call: ItemKey, ordinal: u32) -> String {
 /// `const` or `static` whose own body writes a block, so that item is the block module's and
 /// its body's blocks are modules under it) or a macro call in statement position, and every
 /// block around it.
-pub(crate) fn written<'a>(nested: &Nested) -> Vec<bool> {
+pub(crate) fn written(nested: &Nested) -> Vec<bool> {
     let blocks = &nested.blocks;
     let mut written: Vec<bool> = Vec::new();
     written.resize(blocks.len(), false);
@@ -172,7 +172,7 @@ pub(crate) fn emit_cfg_attrs(
     });
 }
 
-pub(crate) fn render<'a>(
+pub(crate) fn render(
     text: &str,
     nested: &Nested,
     written: &[bool],
@@ -279,7 +279,7 @@ pub const WRAP_OPEN: u32 = 1;
 /// The text a statement call's expansion `text` is scanned as. The Reference, "Macro
 /// invocation", "Statements": the expansion is the statements of the calling block, so one
 /// `{ .. }` around it stands for that block (block 0 of the scan).
-fn wrapped<'a>(text: &str) -> Result<String, StatementsRefused> {
+fn wrapped(text: &str) -> Result<String, StatementsRefused> {
     // The scan must be able to address both the opening and closing brace.
     if text.len() > (u32::MAX as usize).min(usize::MAX >> 1) - 3 {
         return Err(StatementsRefused::Unbalanced);
@@ -295,7 +295,7 @@ fn wrapped<'a>(text: &str) -> Result<String, StatementsRefused> {
 /// [`Outer::Inline`]: block 0 (the calling block) is inlined and has none, and every other
 /// written block takes the next number in the order of its `{` (the scan pushes blocks in
 /// that order, and `render` opens them sorted by offset). `None` for a block not written.
-fn ordinals<'a>(written: &[bool]) -> Vec<Option<u32>> {
+fn ordinals(written: &[bool]) -> Vec<Option<u32>> {
     let mut out: Vec<Option<u32>> = Vec::with_capacity(written.len());
     let mut next = 0u32;
     for (b, w) in written.iter().enumerate() {

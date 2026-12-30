@@ -477,7 +477,7 @@ impl<'n> NamesSource<'n> for DecodeLangSource<'n> {
     fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
     fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
     fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-    fn linked<'a>(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
+    fn linked(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
     fn sysroot_std(self) -> Option<Option<usize>> { None }
     fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
     fn walk(self, module: ItemKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
@@ -486,10 +486,10 @@ impl<'n> NamesSource<'n> for DecodeLangSource<'n> {
     fn written_module(self, module: ItemKey, _n: u8) -> Result<ItemKey, blaze_scope::names::PathError> {
         Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
     }
-    fn traits_in_scope<'b>(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, blaze_scope::names::PathError> {
+    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, blaze_scope::names::PathError> {
         Err::<&'static [ItemKey], _>(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
     }
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, blaze_scope::names::PathError> {
+    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, blaze_scope::names::PathError> {
         Err(blaze_scope::names::PathError { module: caller, at: 0, why: blaze_scope::names::Why::NotRead { module: target, layer: blaze_scope::names::Unheld::Step } })
     }
     fn variants(self, _owner: ItemKey) -> Option<super::super::source::VariantRows<'n>> { None }
@@ -1178,7 +1178,7 @@ impl BodyChecked {
     /// The engine's row of this answer for `task` under `name`, in `alloc`: its reads `cells`
     /// as they are (no widening), one block of their length; its one define the verdict cell
     /// unless it failed.
-    pub(crate) fn done_in<'r>(&self, task: &Task, name: Name) -> Done {
+    pub(crate) fn done_in(&self, task: &Task, name: Name) -> Done {
 
         let mut reads: SVec<(CellId, ContentId)> = SVec::with_capacity(self.cells.len());
         reads.extend_from_slice(&self.cells);
@@ -1244,7 +1244,7 @@ pub(super) fn check_body_in<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: 
 /// two allocators ([`BodyChecked`]): `work`, where the check works and which the caller frees as
 /// the body ends, and `out`, where what outlives the body (the records made inline) goes. The
 /// row is the caller's to make from the answer's `cells` (the engine widens them first).
-pub(crate) fn check_body_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, ) -> Result<BodyChecked, TaskError> {
+pub(crate) fn check_body_split<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, ) -> Result<BodyChecked, TaskError> {
     check_split(tables, task, frame, make, Coverage::WithLocals)
 }
 
@@ -1283,7 +1283,7 @@ pub struct BodyReads {
     asked: blaze_ask::Counts,
 }
 
-pub fn check_body_reads<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>) -> Result<BodyReads, TaskError> {
+pub fn check_body_reads<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>) -> Result<BodyReads, TaskError> {
     record_body(tables, task, frame, Coverage::WithLocals, false)
 }
 
@@ -1303,7 +1303,7 @@ pub fn check_body_item<'n, 'w>(
 }
 
 /// The one check behind [`check_body`], [`check_body_in`] and [`check_body_split`].
-fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, coverage: Coverage) -> Result<BodyChecked, TaskError> {
+fn check_split<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, coverage: Coverage) -> Result<BodyChecked, TaskError> {
 
     let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, read_tally, work: mut work_bytes, typed, .. } = record_body(tables, task, frame, coverage, true)?;
     let mut made = SVec::new();
@@ -1319,7 +1319,7 @@ fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFram
     Ok(BodyChecked { out: digest, failed, findings, cells, made, bytes, reads, held, said, goal_hits, read_tally, work: work_bytes, typed })
 }
 
-fn record_body<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, coverage: Coverage, sorted_report: bool) -> Result<BodyReads, TaskError> {
+fn record_body<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, coverage: Coverage, sorted_report: bool) -> Result<BodyReads, TaskError> {
 
     let mut recorder = Recorder::new(RecorderOpts {  });
     let report = if sorted_report { ReadReport::Sorted } else { ReadReport::Distinct };
@@ -1460,7 +1460,7 @@ fn asks_agree(a: &BodyReads, o: &BodyReads) -> bool {
 /// said on its own `asks-oracle SEED REFUSED` line and passes (counted apart, not a
 /// difference). `plant` is the control's (`AsksPlant::RefuseMade` must differ on a seeded body
 /// that imports a head).
-pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, plant: super::super::asks::AsksPlant) -> Result<(), AsksDiffer> {
+pub fn compare_asks<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, plant: super::super::asks::AsksPlant) -> Result<(), AsksDiffer> {
 
     use super::super::asks::AsksMet;
     let run = |met: AsksMet, heads: Option<Heads<'n>>| {
@@ -1546,7 +1546,7 @@ fn oracle_heads<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>) -> super::hea
 /// side of D161's seam, `met`, with the frame as given (its meter included, which
 /// [`compare_asks`] drops), a fresh recorder and its read list sorted.
 #[cfg(test)]
-pub(crate) fn record_body_met<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, met: super::super::asks::AsksMet) -> Result<BodyReads, TaskError> {
+pub(crate) fn record_body_met<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, met: super::super::asks::AsksMet) -> Result<BodyReads, TaskError> {
 
     let mut recorder = Recorder::new(RecorderOpts {  });
     record_body_as(tables, task, frame, &mut recorder, None, Coverage::WithLocals, ReadReport::Sorted, met, None)
@@ -1676,7 +1676,7 @@ impl core::fmt::Debug for RepeatsDiffer {
 /// tally has `memo` > 0 where a run asked a question twice. `plant` is the control's
 /// ([`RepeatsPlant::DropFirst`] must differ on any body that reads a names cell). Equal: the
 /// two sides' tallies, `Offer`'s then `Quiet`'s (zero for two equal refusals).
-pub fn compare_repeats<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, plant: RepeatsPlant) -> Result<(super::recorder::ReadTally, super::recorder::ReadTally), RepeatsDiffer> {
+pub fn compare_repeats<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, plant: RepeatsPlant) -> Result<(super::recorder::ReadTally, super::recorder::ReadTally), RepeatsDiffer> {
 
     use super::recorder::Repeats;
     let shadow = BodyFrame { frame: frame.frame, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads: frame.heads.clone(), sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
@@ -2206,7 +2206,7 @@ fn keeps_typed(types: &BodyVerdict) -> bool {
 }
 
 /// A local fn's path below the task root. The work list puts every parent before its children.
-fn local_path<'n, 'a, T>(
+fn local_path<'n, T>(
     reached: &[Reached<'n, T>],
     owners: &mut Option<CapMap<ItemKey, usize, foldhash::fast::FixedState>>,
     within: Option<(BodyRef<'n>, &'n str)>,
@@ -2670,7 +2670,7 @@ pub(crate) fn keep_frontend_body<P: crate::seam::FrontEnd>(
 #[cfg(test)]
 mod read_id_tests {
     use super::{ABSENT, BodyFrame, BodyRef, BulkKeyer, CapString, CapVec, Cell, CellId, CoarseRead, ContentId, Cost, FactKind, Front2, HeadSeed, Heads, Index, ItemKey, ItemKind, Keys, Kind, Made, Make, MakeRefused, Name, NameCell, NamesSource, NeedsMet, ObservedReads, PlacedCell, ProjectWorld, ReadIds, ReadKeyer, ReadSink, Recorder, RecorderOpts, Records, STRETCH_FRONT_MAGIC, SVec, SaidWhat, StretchFront, StretchFrontError, StretchStore, TableRead, Tables, Task, TaskError, Texts, UNKNOWN_POINTER_REASONS, cell_id, check_body_item, check_body_reads, check_body_split, encode_pointer, encode_table_read, oracle_heads, oracle_seed, record_body_met};
-    use super::super::head_tests::{CORE_AT, a, world_of};
+    use super::super::head_tests::{CORE_AT, world_of};
     use super::super::view::TablesOpts;
 
     #[test]
@@ -2851,7 +2851,7 @@ pub fn gamma_err() -> u16 {
         }
         let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
 
-        let mut scratch = crate::front2::locals::LocalSources::default();
+        let scratch = crate::front2::locals::LocalSources::default();
         let mut fresh_results = Vec::new();
         for &(label, ref task) in tasks.iter() {
             fresh_results.push((label, check_once(records, &unused, &frame, task, None)));
@@ -3047,7 +3047,7 @@ pub fn body_diag() -> u16 {
         }
 
         let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let mut scratch = crate::front2::locals::LocalSources::default();
+        let scratch = crate::front2::locals::LocalSources::default();
 
         fn assert_reads_sound_and_equal(
             got: &[TableRead],
@@ -3336,7 +3336,7 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
         }
 
         let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let mut scratch = crate::front2::locals::LocalSources::default();
+        let scratch = crate::front2::locals::LocalSources::default();
 
         let mut fresh_items = Vec::new();
         let mut fresh_bucket_facts = Vec::new();
@@ -3940,7 +3940,7 @@ pub fn body_4(x: u8) -> u8 {
             ));
         }
         let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let mut scratch = crate::front2::locals::LocalSources::default();
+        let scratch = crate::front2::locals::LocalSources::default();
 
         let run_one = |task: &Task, reuse: Option<&mut StretchStore<'static>>| {
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });

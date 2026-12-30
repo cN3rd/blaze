@@ -1294,7 +1294,7 @@ impl<'t> ProcAttr<'t> {
     }
 }
 
-impl<'t, 'a> Attrs<'t> {
+impl<'t> Attrs<'t> {
     pub(crate) fn resolve_path<'b: 't>(&mut self, edition: Edition, bump: &'b ScopeStorage<'b>) -> Result<(), AttrValueRefusal<'t>> {
         if let Some(call) = self.path_call.take() {
             self.path = Some(read_call(call, edition, bump)?);
@@ -1732,11 +1732,11 @@ pub fn unraw(name: &str) -> &str {
 }
 
 /// What `item`'s attributes say under `cfg` (`text` is its file's or expansion's).
-pub fn item_attrs<'t, 'a>(cfg: &Cfg<'_>, outline: &Outline, item: &Item, text: &'t str) -> Attrs<'t> {
+pub fn item_attrs<'t>(cfg: &Cfg<'_>, outline: &Outline, item: &Item, text: &'t str) -> Attrs<'t> {
     read_item_attrs(cfg, outline, item, text, false)
 }
 
-pub(crate) fn read_item_attrs<'t, 'a>(
+pub(crate) fn read_item_attrs<'t>(
     cfg: &Cfg<'_>, outline: &Outline, item: &Item, text: &'t str,
     include_disabled: bool,
 ) -> Attrs<'t> {
@@ -1760,7 +1760,7 @@ pub(crate) fn read_item_attrs<'t, 'a>(
 /// preceding the cfg are kept, and any crate attributes following the cfg are removed as well
 /// as removing all of the following crate contents."): a crate root's `#![no_std]` after it is
 /// not the crate's. A module file whose `#![cfg]` is false is not walked at all.
-pub fn file_attrs<'t, 'a>(cfg: &Cfg<'_>, outline: &Outline, text: &'t str) -> Attrs<'t> {
+pub fn file_attrs<'t>(cfg: &Cfg<'_>, outline: &Outline, text: &'t str) -> Attrs<'t> {
     let mut attrs = Attrs::new();
     let mut stack = Vec::new();
     for attr in outline.file_attrs() {
@@ -1885,7 +1885,7 @@ impl<'t> Iterator for PLex<'t> {
     }
 }
 
-fn path_tokens<'t, 'a>(text: &'t str) -> Option<Vec<PTok<'t>>> {
+fn path_tokens<'t>(text: &'t str) -> Option<Vec<PTok<'t>>> {
     let mut out = Vec::new();
     for tok in (PLex { text }) {
         out.push(tok.ok()?);
@@ -1895,14 +1895,14 @@ fn path_tokens<'t, 'a>(text: &'t str) -> Option<Vec<PTok<'t>>> {
 
 /// The path of `segments` as written (`abs` for a leading `::`) in the crate `krate`, its first
 /// segment written by no expansion ([`to_path_marked`] with no mark).
-pub fn to_path<'t, 'a>(abs: bool, segments: &[&'t str], krate: CrateItemKey) -> Path<&'t str> {
+pub fn to_path<'t>(abs: bool, segments: &[&'t str], krate: CrateItemKey) -> Path<&'t str> {
     to_path_marked(abs, segments, None, krate)
 }
 
 /// The path of `segments` as written in the crate `krate`; `first_mark` is the mark of its first
 /// segment's token in an expansion's text (token-mark-2): a `$crate` or `crate` root is read by it
 /// through the one resolver, [`crate::crate_roots::root_by_mark`].
-pub fn to_path_marked<'t, 'a>(abs: bool, segments: &[&'t str], first_mark: Option<blaze_expand::origin_column::TextMark>, krate: CrateItemKey) -> Path<&'t str> {
+pub fn to_path_marked<'t>(abs: bool, segments: &[&'t str], first_mark: Option<blaze_expand::origin_column::TextMark>, krate: CrateItemKey) -> Path<&'t str> {
     let (kind, taken) = to_path_head(abs, segments, first_mark, krate);
     let rest = segments.iter().skip(taken);
     Path::from_segments(kind, rest.copied())
@@ -1974,13 +1974,13 @@ pub fn to_fn_macro_path_head(
 }
 
 /// A simple path (`a::b`, `crate::a`, `$crate::a`, `::a`); `None` for anything else.
-pub fn parse_path<'t, 'a>(text: &'t str, krate: CrateItemKey) -> Option<Path<&'t str>> {
+pub fn parse_path<'t>(text: &'t str, krate: CrateItemKey) -> Option<Path<&'t str>> {
     parse_path_marked(text, krate, &|_| None)
 }
 
 /// [`parse_path`] in an expansion's text: `mark_of` gives a segment's token's mark, read for the
 /// first segment ([`to_path_marked`]).
-pub fn parse_path_marked<'t, 'a>(
+pub fn parse_path_marked<'t>(
     text: &'t str,
     krate: CrateItemKey,
     mark_of: &dyn Fn(&'t str) -> Option<blaze_expand::origin_column::TextMark>,
@@ -1990,7 +1990,7 @@ pub fn parse_path_marked<'t, 'a>(
 
 /// [`parse_path_marked`] keeping the temporary segment buffer in `scratch` and only writing the
 /// final [`Path`] into `alloc`.
-fn parse_path_marked_in<'t, 'a>(
+fn parse_path_marked_in<'t>(
     text: &'t str,
     krate: CrateItemKey,
     mark_of: &dyn Fn(&'t str) -> Option<blaze_expand::origin_column::TextMark>,
@@ -2000,7 +2000,7 @@ fn parse_path_marked_in<'t, 'a>(
 
 /// Like [`parse_path_marked_in`], applying `#[macro_export(local_inner_macros)]` token hygiene
 /// when `fn_macro` is true (function-like macro calls only).
-fn parse_path_marked_with<'t, 'a>(
+fn parse_path_marked_with<'t>(
     text: &'t str,
     krate: CrateItemKey,
     mark_of: &dyn Fn(&'t str) -> Option<blaze_expand::origin_column::TextMark>,
@@ -2044,7 +2044,7 @@ pub struct UseLeaf<'t> {
 }
 
 /// The leaves of a `use` tree, in the order written; `None` when it does not read.
-pub fn use_leaves<'t, 'a>(text: &'t str) -> Option<Vec<UseLeaf<'t>>> {
+pub fn use_leaves<'t>(text: &'t str) -> Option<Vec<UseLeaf<'t>>> {
     /// One open `{ .. }`: the length of the path before it and whether that path is absolute.
     #[derive(Clone, Copy)]
     struct Group {
@@ -2386,7 +2386,7 @@ fn has_invalid_inventory_attr_syntax(path: &str) -> bool {
 }
 
 /// A reset or an unmatched parent cannot identify a file in a relative inventory.
-pub(crate) fn inventory_target<'a>(dir: &str, path: &str) -> Option<String> {
+pub(crate) fn inventory_target(dir: &str, path: &str) -> Option<String> {
     if dir.starts_with('/') || path.starts_with('/') || has_invalid_inventory_attr_syntax(dir) {
         return None;
     }
@@ -2394,7 +2394,7 @@ pub(crate) fn inventory_target<'a>(dir: &str, path: &str) -> Option<String> {
 }
 
 /// Absolute attributes ignore the walk directory. Reject unmatched parents before they get clamped.
-pub(crate) fn module_path_target<'a>(dir: &str, path: &str) -> Option<String> {
+pub(crate) fn module_path_target(dir: &str, path: &str) -> Option<String> {
     if has_invalid_inventory_attr_syntax(path) {
         return None;
     }
@@ -3317,7 +3317,7 @@ pub fn lower_in_out<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, 
 }
 
 /// A rewritten block retains file positions for the source slices copied into it.
-pub(crate) fn lower_with_copies<'p: 't, 't, 's, 'a: 't, W: Walked + ?Sized>(
+pub(crate) fn lower_with_copies<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
     cx: LowerCx<'_, 'p, W>,
     fragment: Fragment<'_, 't>,
     copies: Option<(u32, &[crate::crate_roots::Copied])>,

@@ -205,7 +205,7 @@ fn tables_digest(directory: &[u8], no_impls_of: &[u8]) -> ContentId {
 /// THE TASK: crate `krate`'s impl tables from its impl rows `rows` (the task's input, which its
 /// key covers), each name the filing asks answered through the read-only view over `records`
 /// with its cells recorded, its buffers in `alloc`. Pure in (rows, records, alloc).
-pub fn impl_tables_task<'n, 'a>(records: &'n Records<'n>, krate: usize, rows: &[ImplRow<'n>]) -> ImplTablesDone {
+pub fn impl_tables_task<'n>(records: &'n Records<'n>, krate: usize, rows: &[ImplRow<'n>]) -> ImplTablesDone {
 
     let recorder = Recorder::new(RecorderOpts {  });
     // The writer asks no impl question and names no lang item: no tables, no lang crates.
@@ -438,7 +438,7 @@ pub fn finish_impl_tables(crate_key: CrateItemKey, chunks: &[ImplChunk]) -> Resu
 /// and the names `names` resolves them by: a pure function of the two, its buffers in
 /// `alloc`. Every row is filed once ([`file_rows`]); a row blaze-surface refuses is in
 /// [`CrateImpls::refused`], named.
-pub fn write_impl_tables<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>]) -> Result<ImplTables, TablesError> {
+pub fn write_impl_tables<'n, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>]) -> Result<ImplTables, TablesError> {
 
     let crate_key = names.crate_key(krate).ok_or(TablesError::NoCrateKey { krate })?;
     let chunk = file_impl_rows_chunk(names, krate, rows)?;

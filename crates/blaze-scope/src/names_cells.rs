@@ -1007,7 +1007,7 @@ fn distribute<T: Copy + Into<CellDelta>>(batch: &mut [T], depth: u8) -> [usize; 
     ends
 }
 
-impl<'a> CellDirectory {
+impl CellDirectory {
     pub fn new() -> Result<Self, CellsError> {
         use core::sync::atomic::Ordering::Relaxed;
 
@@ -1238,7 +1238,7 @@ impl<'a> CellDirectory {
         self.append_node(CellNode::Branch { mask, depth, prefix: prefix_at(key, depth), children_start })
     }
 
-    pub fn write_flat_rows<'b>(&self, root: DirectoryRoot) -> Result<Vec<u8>, CellsError> {
+    pub fn write_flat_rows(&self, root: DirectoryRoot) -> Result<Vec<u8>, CellsError> {
         self.check_root(root)?;
         let mut out = Vec::with_capacity(((root.rows) as usize) * TABLE_ROW);
         if let Some(id) = root.node {
@@ -1610,12 +1610,12 @@ where
 /// [`TABLE_ROW`]-byte rows. With `items`, its rows' cells too (every item and module key,
 /// every owner's members, every expansion); each of `wholes` is a [`NameCell::Whole`] over
 /// those bytes.
-pub fn table<'a, 'b>(record: &NamesRecord<'_>, items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>, wholes: &[(Section, &[u8])]) -> Result<Vec<u8>, CellsError> {
+pub fn table<'a>(record: &NamesRecord<'_>, items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>, wholes: &[(Section, &[u8])]) -> Result<Vec<u8>, CellsError> {
     let (directory, _) = CellDirectory::from_raw_table(record, items, wholes)?;
     directory.write_flat_rows(directory.current_root())
 }
 
-pub fn table_with_wholes<'i, 'b>(
+pub fn table_with_wholes<'i>(
     names: &VerifiedNames<'_>,
     items: Option<(&VerifiedItems<'i>, ReadText<'_, 'i>)>,
     expansions: Option<&VerifiedExpansions<'_>>,
@@ -1624,7 +1624,7 @@ pub fn table_with_wholes<'i, 'b>(
     directory.write_flat_rows(directory.current_root())
 }
 
-pub fn table_directory_with_wholes<'i, 'b>(
+pub fn table_directory_with_wholes<'i>(
     names: &VerifiedNames<'_>,
     items: Option<(&VerifiedItems<'i>, ReadText<'_, 'i>)>,
     expansions: Option<&VerifiedExpansions<'_>>,
@@ -1633,7 +1633,7 @@ pub fn table_directory_with_wholes<'i, 'b>(
     CellDirectory::from_snapshot(&snapshot).map(|(directory, _)| directory)
 }
 
-impl<'b> CellDirectory {
+impl CellDirectory {
     /// Raw whole cells are hashed here. The resulting root has no verified snapshot.
     pub fn from_raw_table<'i>(
         record: &NamesRecord<'_>,
@@ -1656,7 +1656,7 @@ impl<'b> CellDirectory {
 }
 
 impl TableRecords<'_, '_, '_> {
-    fn build<'b>(&self) -> Result<(CellDirectory, PublishStats), CellsError> {
+    fn build(&self) -> Result<(CellDirectory, PublishStats), CellsError> {
         let Self { record, items, hashes } = *self;
         let krate = record.key().prefix();
         // The estimate can overcount shared keys. Bound the reservation, leaving
@@ -1702,7 +1702,7 @@ impl TableRecords<'_, '_, '_> {
     }
 }
 
-fn encode_rows<'b>(rows: &mut [CellRow]) -> Result<Vec<u8>, CellsError> {
+fn encode_rows(rows: &mut [CellRow]) -> Result<Vec<u8>, CellsError> {
     let directory = CellDirectory::build_from_mut_rows(rows)?;
     directory.write_flat_rows(directory.current_root())
 }
@@ -1842,7 +1842,7 @@ fn delta(rows: &mut Vec<CellDelta>, key: [u8; 16], before: Option<[u8; 16]>, aft
 
 type ModuleCells<'m> = (bool, Option<Ancestry>, Option<ScopeView<'m>>);
 
-fn module_cells<'m, 'b>(record: &NamesRecord<'m>) -> Result<Vec<(ItemKey, ModuleCells<'m>)>, CellsError> {
+fn module_cells<'m>(record: &NamesRecord<'m>) -> Result<Vec<(ItemKey, ModuleCells<'m>)>, CellsError> {
     let mut rows = Vec::with_capacity(record.modules().len());
     each_ancestry(record, |module, anonymous, chain, scope| {
         rows.push((module, (anonymous, chain, scope)));
@@ -2057,7 +2057,7 @@ struct SectionChanges {
 }
 
 /// Compare generations even when their records live in different arenas.
-pub fn diff_dirty_cells<'b>(
+pub fn diff_dirty_cells(
     prev: DirtySnapshot<'_, '_, '_>,
     next: DirtySnapshot<'_, '_, '_>,
 ) -> Result<Vec<CellDelta>, CellsError> {
@@ -2219,7 +2219,7 @@ pub struct Log {
     keys: RefCell<BindingKeys>,
 }
 
-impl<'a> Log {
+impl Log {
     pub fn new() -> Log {
         Log {
             cells: RefCell::new(Set::with_hasher(FixedState::default())),
@@ -2234,7 +2234,7 @@ impl<'a> Log {
 
     /// Every cell logged so far, by key order, into `alloc`: each distinct cell's key derived
     /// here, once.
-    pub fn cells<'b>(&self) -> Vec<([u8; 16], NameCell)> {
+    pub fn cells(&self) -> Vec<([u8; 16], NameCell)> {
         let mut all = Vec::with_capacity(self.len());
         for cell in self.cells.borrow().iter() {
             all.push((cell.key(), *cell));
@@ -2681,13 +2681,13 @@ fn interface_digests(
 
 /// Computes per-module impl-row digests ([`InterfaceCell::ModImplRows`], tag `25`) for every
 /// module that declares at least one impl in `items`, sorted by module [`ItemKey`].
-pub fn mod_impl_rows_all<'b>(
+pub fn mod_impl_rows_all(
     items: &ItemsRecord<'_>,
 ) -> Result<Vec<(ItemKey, ContentId)>, ItemsRecordError> {
     mod_impl_rows_all_in(items)
 }
 
-fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>) -> Result<Vec<(ItemKey, ContentId)>, ItemsRecordError> {
+fn mod_impl_rows_all_in(items: &ItemsRecord<'_>) -> Result<Vec<(ItemKey, ContentId)>, ItemsRecordError> {
     let n = items.impls();
     if n == 0 {
         return Ok(Vec::new());
@@ -2782,7 +2782,7 @@ fn crate_meta_digest_inner<'a>(
 /// Builds a sorted 32-byte-row interface-grain cell table ([`InterfaceCell::ModNames`],
 /// [`InterfaceCell::ModExports`], [`InterfaceCell::CrateMeta`], and [`InterfaceCell::ModImplRows`]
 /// when `items` is supplied), searchable via [`seen_in`].
-pub fn interface_table<'a, 'b>(
+pub fn interface_table<'a>(
     record: &NamesRecord<'_>,
     items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>,
 ) -> Result<Vec<u8>, CellsError> {
@@ -2793,7 +2793,7 @@ pub fn interface_table<'a, 'b>(
 /// precomputed [`NameCell`] cell table (for text-dependent crate metadata cells `InternalSymbols`,
 /// `Extensions`, `Exports`), emitting complete `CrateMeta` and per-module `ModImplRows` without
 /// re-reading file texts.
-pub fn interface_table_with_cells<'a, 'b>(
+pub fn interface_table_with_cells<'a>(
     record: &NamesRecord<'_>,
     items: Option<&ItemsRecord<'a>>,
     cell_table: &[u8],
@@ -2801,7 +2801,7 @@ pub fn interface_table_with_cells<'a, 'b>(
     interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table))
 }
 
-fn interface_table_inner<'a, 'b>(
+fn interface_table_inner<'a>(
     record: &NamesRecord<'_>,
     items: Option<(&ItemsRecord<'a>, Option<ReadText<'_, 'a>>)>,
     cell_table: Option<&[u8]>,
@@ -2964,7 +2964,7 @@ pub fn diff_module_exports(
 /// module-key-sorted list of `(module_key, globs_or_traits_changed, changed_name_bits: u128)`
 /// tuples for every module whose bindings, globs, traits, chain, or flags changed. Unchanged
 /// modules are omitted.
-pub fn diff_module_bindings<'b>(
+pub fn diff_module_bindings(
     old: &NamesRecord<'_>,
     new: &NamesRecord<'_>,
 ) -> Vec<(ItemKey, bool, u128)> {
@@ -2982,7 +2982,7 @@ pub fn diff_module_bindings<'b>(
 /// deterministic, module-key-sorted list of `(module_key, structural_changed, changed_export_bits)`
 /// for every module whose exported surface changed. Unchanged modules (including modules with only
 /// private binding changes) are omitted.
-pub fn diff_crate_exports<'b>(
+pub fn diff_crate_exports(
     old: &NamesRecord<'_>,
     new: &NamesRecord<'_>,
 ) -> Vec<(ItemKey, bool, u128)> {

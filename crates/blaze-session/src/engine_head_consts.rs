@@ -26,7 +26,7 @@ use blaze_ladder::front2::index::{Index, LangTwice};
 use blaze_ladder::front2::keys::{Keys, MemberKind, checker_of, member_key_of};
 use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_ladder::front2::tables::head::{ConstValues, StoreConsts};
-use blaze_ladder::front2::tables::recorder::{MOST_READS, ReadSink, ReadsFull, TableRead};
+use blaze_ladder::front2::tables::recorder::{MOST_READS, ReadSink, TableRead};
 use blaze_ladder::front2::tables::view::Tables;
 use blaze_scope::names_cells::NameCell;
 use blaze_scope::prepares::Prepares;

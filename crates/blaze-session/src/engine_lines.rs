@@ -1641,7 +1641,7 @@ struct Previous<'m> {
     ids: SVec<(crate::fix::Id, bool)>,
 }
 
-impl<'m, 'a> Previous<'m> {
+impl<'m> Previous<'m> {
     fn none() -> Self {
         Previous { blocks: SMap::new(), files: SMap::new(), ids: SVec::new() }
     }

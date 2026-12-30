@@ -383,7 +383,7 @@ pub(crate) fn parts(keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>, s
 
 /// The cfg `cfg` (a world row's, sorted, each once) as the atoms a script's environment is made
 /// from, in `alloc`, in the same order.
-pub(crate) fn side_atoms<'a>(cfg: &[(&str, Option<&str>)]) -> std::vec::Vec<CfgAtom> {
+pub(crate) fn side_atoms(cfg: &[(&str, Option<&str>)]) -> std::vec::Vec<CfgAtom> {
     {
         let mut atoms = std::vec::Vec::with_capacity(cfg.len());
         for (name, value) in cfg.iter() {

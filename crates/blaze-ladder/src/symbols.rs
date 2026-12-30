@@ -342,7 +342,7 @@ fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<
     Ok(())
 }
 
-impl<'s> Forest {
+impl Forest {
     fn new() -> Forest {
         Forest {
             spans: CapVec::new(),

@@ -10,7 +10,7 @@
 use blaze_typeck::dyn_compat::{MemberVerdict, own_verdict};
 
 use super::head::{FrozenHead, freeze, import};
-use super::head_tests::{CORE_AT, a, cells, world_of};
+use super::head_tests::{CORE_AT, cells, world_of};
 use crate::front2::head_record::{Head, HeadAt};
 use crate::front2::heads::{Store, Want};
 use crate::front2::index::Index;

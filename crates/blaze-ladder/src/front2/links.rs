@@ -964,7 +964,7 @@ impl<'a, 'c> Gather<'a, 'c> {
 
     /// The attribute rows of a lowered item, their texts cut from `item_text` (so they live as
     /// long as the crate's text, not the lowering).
-    fn written<'s>(&self, low: &ZirBody<'_>, item_text: &'a str, at: ItemIndex) -> Result<Vec<Written<'a>>, LinksError<'a>> {
+    fn written(&self, low: &ZirBody<'_>, item_text: &'a str, at: ItemIndex) -> Result<Vec<Written<'a>>, LinksError<'a>> {
         let v = low.view();
         let bad = || self.attr_err(at, "an attribute row the signature's lowering does not hold");
         let mut out = Vec::new();

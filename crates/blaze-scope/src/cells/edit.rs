@@ -299,7 +299,7 @@ impl<'a, R: core::fmt::Debug + MemberRefusalOf, F:FnMut(Members<'_>) -> Result<S
 }
 
 /// Follow reverse reads from the seeds in both `seen` and `todo`, visiting each reader once.
-fn include_readers<'a, K: Copy + Ord>(
+fn include_readers<K: Copy + Ord>(
     reverse: &BTreeMap<K, Vec<K>>,
     seen: &mut BTreeSet<K>,
     todo: &mut Vec<K>,
@@ -317,7 +317,7 @@ fn include_readers<'a, K: Copy + Ord>(
 
 /// The modules outside `asked` on a cycle of reads with it: of the groups `got`'s reads reach
 /// through the records, those that read back into `asked`. Each group visited once.
-fn closing<'a>(asked: &[ItemKey], got: &[NameGroup], records: &dyn GroupRecords) -> Vec<ItemKey> {
+fn closing(asked: &[ItemKey], got: &[NameGroup], records: &dyn GroupRecords) -> Vec<ItemKey> {
     let inside = |k: ItemKey| asked.binary_search(&k).is_ok();
     // Forward: each group outside reached, by its first member.
     let mut reached: BTreeMap<ItemKey, GroupRef<'_>> = BTreeMap::new();
@@ -451,7 +451,7 @@ struct Now {
     latest: BTreeMap<[u8; 16], ContentId>,
 }
 
-impl<'a> Now {
+impl Now {
     fn add(&mut self, g: NameGroup) -> usize {
         let slot = self.slots.len();
         for &m in g.members.iter() {

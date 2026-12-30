@@ -36,7 +36,7 @@ use blaze_ids::id::ItemKey as LibKey;
 
 use super::cost::{Cost, Gauge};
 use super::head::{SeededHeads, SeededHeadsOpts};
-use super::head_tests::{CORE_AT, Src, a, cells, world_of};
+use super::head_tests::{CORE_AT, Src, cells, world_of};
 use super::recorder::{Recorder, RecorderOpts};
 use super::seeds::{Freezing, Heads};
 use super::task::{BodyFrame, BodyReads, record_body_met};

@@ -638,7 +638,7 @@ fn lib_path<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Option<String> {
 /// Complete written path, root first. Follow one written `super` at a time so each
 /// anonymous stretch is skipped once, even when the named depth exceeds u8::MAX.
 /// Only SuperPastRoot ends a complete path. Missing records must never yield a suffix.
-pub(crate) fn shown_segments<'a, 'n, S: NamesSource<'n>>(
+pub(crate) fn shown_segments<'n, S: NamesSource<'n>>(
     names: S,
     module: LibKey,
 ) -> Option<std::vec::Vec<&'n str>> {
@@ -1112,7 +1112,7 @@ mod tests {
             fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
             fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
             fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-            fn linked<'a>(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
+            fn linked(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
             fn sysroot_std(self) -> Option<Option<usize>> { None }
             fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
             fn walk(self, module: LibKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
@@ -1129,7 +1129,7 @@ mod tests {
                 chain[start..].iter().copied().filter(|m| *m != self.block_mod).nth(usize::from(n))
                     .ok_or(PathError { module, at: 0, why: Why::SuperPastRoot })
             }
-            fn traits_in_scope<'b>(self, module: LibKey) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError> {
+            fn traits_in_scope(self, module: LibKey) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError> {
                 Err::<&'static [LibKey], _>(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
             }
             fn traits_exported_for(self, target: LibKey, caller: LibKey) -> Result<Vec<LibKey>, blaze_scope::names::PathError> {

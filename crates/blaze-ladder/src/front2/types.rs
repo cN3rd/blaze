@@ -3824,7 +3824,7 @@ pub(crate) struct RegionSink {
     default_depth: u8,
 }
 
-impl<'s> RegionSink {
+impl RegionSink {
     pub(crate) fn new() -> RegionSink {
 
         RegionSink {
@@ -4755,7 +4755,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// frame gives each temporary of these walks a slot.
     #[inline(never)]
     #[expect(clippy::too_many_arguments, reason = "one resolved path: its written form, its gathered arguments and the sink")]
-    fn path_regions_found<'s>(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, p: PathIdx, (made, args): (PTy, &[PTy]), s: &mut RegionSink, r: Range, found: &crate::resolve::Target, (lifetimes, pool, index): (&[SlotKind], &[Slot], &[(u32, u32, u32)]), whole: Sub) -> Result<Laid, Why> {
+    fn path_regions_found(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, p: PathIdx, (made, args): (PTy, &[PTy]), s: &mut RegionSink, r: Range, found: &crate::resolve::Target, (lifetimes, pool, index): (&[SlotKind], &[Slot], &[(u32, u32, u32)]), whole: Sub) -> Result<Laid, Why> {
         match found.kind {
             Kind::Struct | Kind::Enum | Kind::Union => {
                 let Ok(PNode::Adt(k, l)) = tys.view().node(made) else {
@@ -5080,7 +5080,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// default AST's regions, and substitutes both `item_key`'s declared lifetimes (`item_lts`)
     /// and its earlier type arguments (`PNode::Param(p)`).
     #[expect(clippy::too_many_arguments, reason = "one defaulted argument: owner item, argument index, already-laid args, sink and output")]
-    fn lay_default_arg<'s>(
+    fn lay_default_arg(
         &self,
         tys: &mut PortableTys<'_>,
         item_key: LibKey,
@@ -5593,7 +5593,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// [`Builder::lay_default_arg`], and finally any GAT arguments on `Name`). Checked against
     /// the made type's count (`whole`), never assumed.
     #[expect(clippy::too_many_arguments, reason = "qualified projection: tables, env, view, trait path, made alias, written slots/args, expected counts, sink, site")]
-    fn qualified_slots<'s>(
+    fn qualified_slots(
         &self,
         tys: &mut PortableTys<'_>,
         env: &Env<'_>,
@@ -6341,7 +6341,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// - 0 bounds -> `TraitDefaultBound::None` (context decides).
     /// - 1 unique non-`'static` bound -> `TraitDefaultBound::Unique(kind)`.
     /// - >1 distinct non-`'static` bounds -> `TraitDefaultBound::Ambiguous` (E0228).
-    fn resolve_rfc1156_default_lifetime<'s>(
+    fn resolve_rfc1156_default_lifetime(
         &self,
         resolved_traits: &[(LibKey, usize, usize)],
         resolved_args: &[Option<SlotKind>],
@@ -6466,7 +6466,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
 
     /// Derives the RFC 1156 trait-bound default object lifetime for a single trait or trait alias
     /// `root_key` with substituted lifetime slots `root_lts`, using pre-filed `Heads` facts.
-    fn trait_object_default_bound<'s>(
+    fn trait_object_default_bound(
         &self,
         root_key: LibKey,
         root_lts: &[Slot],
@@ -6518,7 +6518,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// (e.g. `trait Super<'a> { type A; } trait Sub<'a>: Super<'a> {}` written `&Sub<'a, A = &'a u8>`)
     /// find their owner trait's lifetime slots.
     #[expect(clippy::too_many_arguments, reason = "supertrait lifetime walk: root key, root pool slice, outputs, sink, site")]
-    fn populate_supertrait_lts<'s>(
+    fn populate_supertrait_lts(
         &self,
         root_key: LibKey,
         root_start: u32,
@@ -6671,7 +6671,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// projections, use-site associated bindings (`&IterAlias<Item = &'a u8>`), omitted type/const
     /// defaults, and nested trait aliases (bounded to depth 8).
     #[expect(clippy::too_many_arguments, reason = "trait alias dyn region layout: target, made type, lifetimes, caller args/slots, assoc bindings, whole counts, sink, site, depth")]
-    fn lay_trait_alias_dyn_regions<'s>(
+    fn lay_trait_alias_dyn_regions(
         &self,
         tys: &mut PortableTys<'_>,
         made: PTy,
@@ -7655,7 +7655,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// `&Store<'a>`, `&Iterator<Item = &'a u8>`, `&Fn(&str) -> &str`, `&Alias<'a>`, `&DefaultTr`),
     /// matching [`Self::dyn_regions`] with no explicit lifetime bound.
     #[expect(clippy::too_many_arguments, reason = "one bare trait object path: target, gathered slots/arguments, whole counts, and sink")]
-    fn bare_dyn_regions<'s>(
+    fn bare_dyn_regions(
         &self,
         tys: &mut PortableTys<'_>,
         v: &ZirBodyView<'_>,
@@ -8175,7 +8175,7 @@ enum DefaultLifetimes<'l> {
     Lazy(&'l mut Vec<Option<SlotKind>>),
 }
 
-impl<'s> DefaultLifetimes<'_> {
+impl DefaultLifetimes<'_> {
     fn get(&mut self, idx: usize, s: &mut RegionSink, r: Range) -> Option<SlotKind> {
         match self {
             Self::Fixed(slice) => slice.get(idx).copied(),
@@ -8234,7 +8234,7 @@ mod const_tests {
         fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
         fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
         fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-        fn linked<'a>(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
+        fn linked(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
         fn sysroot_std(self) -> Option<Option<usize>> { None }
         fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
         fn walk(self, module: LibKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
@@ -8243,7 +8243,7 @@ mod const_tests {
         fn written_module(self, module: LibKey, _n: u8) -> Result<LibKey, blaze_scope::names::PathError> {
             Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
         }
-        fn traits_in_scope<'b>(self, module: LibKey) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError> {
+        fn traits_in_scope(self, module: LibKey) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError> {
             Err::<&'static [LibKey], _>(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
         }
         fn traits_exported_for(self, target: LibKey, caller: LibKey) -> Result<Vec<LibKey>, blaze_scope::names::PathError> {

@@ -207,7 +207,7 @@ fn take(col: &[Region], taken: &mut usize, lifetimes: u32, late: &mut Vec<(u32, 
 /// onto `out`. A trait object's one position is its own slot; its traits' slots and a fn
 /// item's arguments' are no position of the lowering's and are stepped over by the counter
 /// (`slots`). Every slot must be taken, none past the column.
-fn field_row<'a, F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion)) -> Result<(), Unlaid> {
+fn field_row<F: Arity + ?Sized>(tys: tc::PTys<'_>, root: tc::PTy, arity: &F, col: &[Region], lifetimes: u32, mut out: impl FnMut(FieldRegion)) -> Result<(), Unlaid> {
     let mut stack = Vec::new();
     let mut late = Vec::new();
     stack.push(root);

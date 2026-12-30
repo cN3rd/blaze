@@ -44,7 +44,7 @@ use crate::engine_check::EngineCheckError;
 /// `reach`: which member units reach each file (engine_body_plan.rs `Reach`, D191), made once a
 /// request by engine_bodies.rs `BodiesStage::plan_reach`: a body's row is planned at each unit
 /// that reaches its file; `None` (no crate list) plans each body's base row alone.
-pub(crate) fn file_tasks<'h>(outlined: &[crate::engine_tasks::Outlined], skipped: &[Name], external: &[Name], heads: bool, rules: Option<&blaze_lint::RuleSet>, reach: Option<&crate::engine_body_plan::Reach>, into: &mut SVec<blaze_engine::Planned>) -> Result<(), EngineCheckError> {
+pub(crate) fn file_tasks(outlined: &[crate::engine_tasks::Outlined], skipped: &[Name], external: &[Name], heads: bool, rules: Option<&blaze_lint::RuleSet>, reach: Option<&crate::engine_body_plan::Reach>, into: &mut SVec<blaze_engine::Planned>) -> Result<(), EngineCheckError> {
     for one in outlined.iter() {
         into.push(blaze_engine::Planned { name: one.name, phase: blaze_engine::Phase::new(blaze_engine::Stage::Outlines, 0), source: one.outline_source, file: one.name });
     }
@@ -137,7 +137,7 @@ pub(crate) struct Changed {
 /// The sweep's changed leaves ([`choose_driver`]'s input): each row of the stored table whose state
 /// today differs (sweep.rs `Followed::changed`), by its kind, and whether it is present both in
 /// the table and today. A moved layout with no row of its own moved is a manifest's change.
-pub(crate) fn changed_leaves<'h>(followed: &crate::sweep::Followed) -> SVec<Changed> {
+pub(crate) fn changed_leaves(followed: &crate::sweep::Followed) -> SVec<Changed> {
     changed_at(followed, 0..followed.now.rows.len())
 }
 
@@ -177,7 +177,7 @@ pub(crate) fn dirty_rows(
 }
 
 /// Row IDs belong to exactly one sweep. Journal candidates may include unchanged rows.
-pub(crate) fn changed_at<'h>(
+pub(crate) fn changed_at(
     followed: &crate::sweep::Followed,
     ids: impl IntoIterator<Item = usize>,
 ) -> SVec<Changed> {
@@ -565,7 +565,7 @@ pub(crate) fn choose_driver(facts: &DriverFacts<'_>, script_wakes: impl FnOnce()
 /// Cold discovery publishes the units rows before dispatch. A plan requiring
 /// the live names/scripts pipeline or a head without a precomputed result
 /// needs that producer before its bodies can run.
-pub(crate) fn cold_candidates<'a>(
+pub(crate) fn cold_candidates(
     planned: &[blaze_engine::Planned],
     tools: &blaze_engine::Tools,
 ) -> Result<(SVec<Name>, SVec<blaze_engine::Task>), ReadyRefused> {
@@ -939,7 +939,7 @@ fn files_of(parts: &[Part]) -> impl Iterator<Item = (Name, Locate)> + '_ {
 /// source moved: it enters by its key, as the phase path enters it) and what the wake entered.
 /// Reads the stored answer's pages in place (`page`), never a header shard, and one outline
 /// record a file from the store.
-pub(crate) fn wake<'a>(
+pub(crate) fn wake(
     store: &mut dyn crate::store::Store<'_>,
     stored: &Stored<'_>,
     tools: &blaze_engine::Tools,

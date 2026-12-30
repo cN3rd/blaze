@@ -1,13 +1,11 @@
 use super::{ITEM_RECOVERY_SET, item_or_macro};
 use crate::SyntaxKind::{
-    ASSOC_ITEM_LIST, BANG, BY_KW, COLON, COLON2, COMMA, CONST_KW, DOT, EOF, EQ, EQ2,
-    FAT_ARROW, FOR_KW, IDENT, IMPL, IMPL_DELEGATE, IMPL_KW, LIFETIME_IDENT,
-    L_ANGLE, L_CURLY, L_PAREN, POUND, PROOF_KW, R_ANGLE, R_CURLY, SEMICOLON, SPEC_CLAUSE, TRAIT,
+    ASSOC_ITEM_LIST, BANG, BY_KW, COLON, COLON2, COMMA, CONST_KW, EOF, EQ, FOR_KW, IDENT, IMPL, IMPL_DELEGATE, IMPL_KW, LIFETIME_IDENT,
+    L_ANGLE, L_CURLY, POUND, R_ANGLE, R_CURLY, SEMICOLON, TRAIT,
     TRAIT_KW, UNSAFE_KW,
 };
 use crate::grammar::{
-    Marker, Parser, Sink, attributes, depth_limit_error, error_block, expressions, generic_params,
-    name, name_r, params, paths, types,
+    Marker, Parser, Sink, attributes, error_block, expressions, generic_params, name_r, paths, types,
 };
 
 // test trait_item

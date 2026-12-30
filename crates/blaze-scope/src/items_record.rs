@@ -57,7 +57,6 @@ use hashbrown::HashMap as Map;
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::boxed::Box;
 use crate::resolve::ScopeStorage;
-use alloc::rc::Rc;
 use blaze_surface::{CallShape, Edition, FileItemsView, ImplFlags, ItemDetail, ItemIndex, ItemKind, ProcKind, RecordBytes};
 
 use crate::package_path::{NotPackagePath, PackagePath};
@@ -722,7 +721,7 @@ impl<'a> CrateNames<'a> {
 
     /// An incomplete solve still answers ordinary item queries, but cannot
     /// certify a code identity. Apply this check before discarding the evidence.
-    fn code_inventory<'b>(&self) -> Result<CodeInventory<'a>, IncompleteReason> {
+    fn code_inventory(&self) -> Result<CodeInventory<'a>, IncompleteReason> {
         use IncompleteReason::{IncompleteSolve, MissingExterns};
         use crate::resolve::{ExpandNote, MadeNote, NamesNote};
         use blaze_surface::{ExternTarget, PathKind, Rename, UseForm};
@@ -863,7 +862,7 @@ struct Strings<'s> {
     total_bytes: usize,
 }
 
-impl<'b, 's> Strings<'s> {
+impl<'s> Strings<'s> {
     fn new() -> Strings<'s> {
         Strings {
             bytes: RecordBytes::new(),
@@ -1495,14 +1494,14 @@ struct ImplOut<'s> {
 /// ([`buckets::OwnNames`]): an impl whose trait or self type is named through another crate's
 /// names is in the unfiled list (`TraitNotRead`, `SelfNotRead`), which a reader files itself.
 /// A caller that holds the names of the crate's dependencies calls [`encode_with`].
-pub fn encode<'n, 'b>(names: &'n CrateNames<'_>) -> Result<RecordBytes, ItemsRecordError> {
+pub fn encode<'n>(names: &'n CrateNames<'_>) -> Result<RecordBytes, ItemsRecordError> {
     encode_with_opts(names, &buckets::OwnNames(names), true)
 }
 
 /// [`encode`], optionally omitting the `grain` section (`include_grain = false` for non-Surface
 /// toolchain/registry crates that never have `SignatureFile` subjects, saving ~6 MB and ~130k
 /// item-chain BLAKE3 hashes on `core`/`alloc`/`std`).
-pub fn encode_for<'n, 'b>(names: &'n CrateNames<'_>, include_grain: bool) -> Result<RecordBytes, ItemsRecordError> {
+pub fn encode_for<'n>(names: &'n CrateNames<'_>, include_grain: bool) -> Result<RecordBytes, ItemsRecordError> {
     encode_for_par(names, include_grain, &SerialItemsPar)
 }
 
@@ -1524,7 +1523,7 @@ impl ItemsPar for SerialItemsPar {
 }
 
 /// Parallel row preparation with the crate's own names for the bucket index.
-pub fn encode_for_par<'b>(
+pub fn encode_for_par(
     names: &CrateNames<'_>,
     include_grain: bool,
     par: &impl ItemsPar,
@@ -1533,7 +1532,7 @@ pub fn encode_for_par<'b>(
 }
 
 /// Parallel row preparation with caller-supplied names for the bucket index.
-pub fn encode_with_par<'b, H: buckets::HeadNames>(
+pub fn encode_with_par<H: buckets::HeadNames>(
     names: &CrateNames<'_>,
     heads: &H,
     include_grain: bool,
@@ -1547,18 +1546,18 @@ pub fn encode_with_par<'b, H: buckets::HeadNames>(
 /// the crate's own with its dependencies' records). The record's bytes are a function of the
 /// solve's answers AND of what `heads` answers for the crate's impl headers: a key or read
 /// list the record is kept under must cover the names `heads` reads (rule 21).
-pub fn encode_with<'n, 'b, H: buckets::HeadNames>(names: &'n CrateNames<'_>, heads: &H) -> Result<RecordBytes, ItemsRecordError> {
+pub fn encode_with<'n, H: buckets::HeadNames>(names: &'n CrateNames<'_>, heads: &H) -> Result<RecordBytes, ItemsRecordError> {
     encode_with_opts(names, heads, true)
 }
 
-pub fn encode_with_opts<'n, 'b, H: buckets::HeadNames>(names: &'n CrateNames<'_>, heads: &H, include_grain: bool) -> Result<RecordBytes, ItemsRecordError> {
+pub fn encode_with_opts<'n, H: buckets::HeadNames>(names: &'n CrateNames<'_>, heads: &H, include_grain: bool) -> Result<RecordBytes, ItemsRecordError> {
     encode_with_effects(names, heads, include_grain, None)
 }
 
 /// [`encode_with_opts`], optionally supplying precomputed sorted `(def, MacroEffect)` pairs (D189,
 /// e.g. resolved against dependency `DepRecord`s). When `None`, effects are computed from `names`
 /// alone (conservative `ANY` for cross-crate `$crate` calls).
-pub fn encode_with_effects<'n, 'b, H: buckets::HeadNames>(
+pub fn encode_with_effects<'n, H: buckets::HeadNames>(
     names: &'n CrateNames<'_>,
     heads: &H,
     include_grain: bool,
@@ -1567,7 +1566,7 @@ pub fn encode_with_effects<'n, 'b, H: buckets::HeadNames>(
     encode_with_effects_par(names, heads, include_grain, effects, &SerialItemsPar)
 }
 
-fn encode_with_effects_par<'b, H: buckets::HeadNames>(
+fn encode_with_effects_par<H: buckets::HeadNames>(
     names: &CrateNames<'_>,
     heads: &H,
     include_grain: bool,

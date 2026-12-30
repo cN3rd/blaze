@@ -2,7 +2,7 @@ use blaze_consteval::FnKind;
 use blaze_ids::id::ContentId;
 use blaze_typeck::TypeAttrs;
 
-use super::super::head_tests::{a, world_of};
+use super::super::head_tests::world_of;
 use super::{FrozenHead, freeze};
 use crate::front2::head_record::{self, Head, HeadAt};
 use crate::front2::heads::{FnQualifiers, Want};

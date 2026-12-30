@@ -43,7 +43,7 @@ pub(crate) struct WhyBlock {
 
 }
 
-impl<'a> WhyBlock {
+impl WhyBlock {
     #[cfg(test)]
     pub(crate) fn new() -> WhyBlock {
         let lines = {

@@ -116,7 +116,7 @@ pub(crate) struct AdtFactsInput<'s> {
 
 }
 
-impl<'s, 'a> AdtFactsInput<'s> {
+impl<'s> AdtFactsInput<'s> {
     pub(crate) fn new() -> Self {
         AdtFactsInput {
             rows: Vec::new(),

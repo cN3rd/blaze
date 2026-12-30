@@ -1489,7 +1489,7 @@ fn replace_marker(line: &mut std::vec::Vec<u8>, at: usize, old: usize, marker: &
 }
 
 /// Pops the final `\n`-terminated line from `text`.
-fn pop_last_line<'a>(text: &mut Vec<u8>) -> Result<Vec<u8>, LoopError> {
+fn pop_last_line(text: &mut Vec<u8>) -> Result<Vec<u8>, LoopError> {
     let body = text.len().checked_sub(1).filter(|&end| text.get(end) == Some(&b'\n')).ok_or(LoopError::SummaryShape)?;
     let at = text.get(..body).and_then(|head| head.iter().rposition(|&b| b == b'\n')).map_or(0, |at| at + 1);
     let mut line = Vec::with_capacity(text.len() - at);

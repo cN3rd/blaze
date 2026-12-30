@@ -2613,7 +2613,7 @@ pub(crate) struct TierUpFront<'l, F> {
     opt_malformed: Cell<u32>,
 }
 
-impl<'a, 'l, F> TierUpFront<'l, F> {
+impl<'l, F> TierUpFront<'l, F> {
     pub(crate) fn new(
         inner: F,
         lent: &'l Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
@@ -2837,7 +2837,7 @@ impl<F: Front> Front for TierUpFront<'_, F> {
         self.inner.deferred_verify_parts(maker)
     }
 
-    fn verified_closed_contents<'v>(&self) -> crate::test_cache::VerifiedClosedContents {
+    fn verified_closed_contents(&self) -> crate::test_cache::VerifiedClosedContents {
         self.inner.verified_closed_contents()
     }
 
@@ -2916,7 +2916,7 @@ impl<F: Front> Front for TierUpFront<'_, F> {
 /// Resolves late-bound `core::panic::Location` source-position values for an opt `CodeRecord`
 /// into `out` via `lazy.resolve_opt_positions`. Returns `true` immediately with `out` empty when
 /// `view.positions() == 0` (zero `names()` work). Unresolved positions decline publication.
-fn resolve_opt_values_in<'r, 'a, 'm, F: Front>(
+fn resolve_opt_values_in<'r, 'm, F: Front>(
     lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     symbol: [u8; 32],
     opt_bytes: VerifiedRecordBytes<'_>,
@@ -3326,7 +3326,7 @@ fn mapped_image(
 /// Compare the signature of overrides this image can actually bind. A partial
 /// image cannot publish an omitted caller or an override targeting an omitted
 /// static or callee, even if the complete start list names all of them.
-fn image_matches_opt<'a>(
+fn image_matches_opt(
     view: &crate::boot_image::ImageView<'_>,
     overrides: &ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState>,
     mut declarations: impl FnMut(start_list::Row) -> Result<Option<hashbrown::HashSet<[u8; 32], foldhash::fast::FixedState>>, ParentError>,
@@ -6000,8 +6000,7 @@ mod tests {
         JitConfig, JitEffect, JitScheduler, JitWorkerId, LAUNCHER, LaunchHint, Lazy, Lent, LentError, Locality, LoopError, LtHashMap, LtoProducerId, Namespace, Nanos, Needed, Needs, OptLookup, OptOverride, Os, OwnError, ParentError, PoolClock, PrevWarmImage,
         PromotedOpt, Ran, ReachableRoots, ReachableWave, RecordId, RecordsDir, ReservedTag, RunSymbol,
         SLOT_FLAG_OPT, SLOT_INDEX_RECORD_DOMAIN, SOTA_EPOCH_REC_DOMAIN, Slot, SotaScanEpoch,
-        StoreAlloc, SymbolTierTable, TIERED_RUN_ID, Telemetry, TestValue, ThreadId, TierName, TierUpDispatch, TierUpFront,
-        TierUpLoweringPolicy, TierUpOutcome, TierUpUp, TierUpWork, TierUpWorkerId, TieredPool, Up, Vec,
+        StoreAlloc, SymbolTierTable, TIERED_RUN_ID, Telemetry, TestValue, ThreadId, TierName, TierUpDispatch, TierUpFront, TierUpOutcome, TierUpUp, TierUpWork, TierUpWorkerId, TieredPool, Up, Vec,
         VerifiedPromotion, WALK_END_WAIT, WARM_META_LEN, Waiter, WakePipe, WarmCheckpoint, WarmImageIdentity,
         WarmLaunchMeta, WireSymbol, attach_image, beside, cache, checked_opt_image_key,
         decide_today_warm_launch, decode_opt_inlined_deps_in, defer_image_republish, drive_tiered_with_live,
@@ -6018,7 +6017,7 @@ mod tests {
     use super::cache::{
         OptInlinedDep, encode_opt_inlined_deps_in, load_blzlir_by_base_key,
     };
-    use super::test_support::{Action as Act, EmptyForm, ScriptChild, SimFront, SimIo, SimPool, SimWork, finish_tier_up, make_entry, name_of, sym_of};
+    use super::test_support::{Action as Act, EmptyForm, ScriptChild, SimFront, SimIo, SimPool, SimWork, make_entry, name_of, sym_of};
 
     #[test]
     fn patch_and_demand_share_only_records_taken_by_the_wire_writer() {

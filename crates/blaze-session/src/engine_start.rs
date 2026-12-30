@@ -891,7 +891,7 @@ impl PageReuseOracle {
         bits.get(page / 64).map_or(true, |word| (*word & (1u64 << (page % 64))) != 0)
     }
 
-    fn collect_skipped_diff<'a>(
+    fn collect_skipped_diff(
         prev: &blaze_engine::pages::Root,
         curr: &blaze_engine::pages::Root,
     ) -> std::vec::Vec<blaze_drive::Name> {
@@ -918,7 +918,7 @@ impl PageReuseOracle {
     /// When `ug_row_unchanged` is `true`, a changed `ug_page` is treated as a hash-bucket
     /// collision (keeping `ug_page` marked changed so colliding tasks re-read fresh while allowing
     /// delta `BZRI` reuse across all untouched pages).
-    fn from_flat_pages_with_ug<'a>(
+    fn from_flat_pages_with_ug(
         bits: u8,
         prev_pages: &[Key],
         curr_pages: &[Key],
@@ -949,7 +949,7 @@ impl PageReuseOracle {
     }
 
     #[cfg(test)]
-    fn from_flat_pages<'a>(
+    fn from_flat_pages(
         bits: u8,
         prev_pages: &[Key],
         curr_pages: &[Key],

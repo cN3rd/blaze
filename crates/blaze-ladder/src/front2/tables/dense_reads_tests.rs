@@ -3,7 +3,6 @@
 use core::hash::{Hash, Hasher};
 
 use super::dense_reads::{BodyReadScratch, DenseReadIndex};
-use super::head_tests::a;
 use super::recorder::{MOST_READS, ReadKey, TableRead};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,7 +64,7 @@ fn worker_resets_spilled_words_and_reuses_dense_capacity() {
             let read = TableRead::File { krate: [0; 8], file };
             assert!(scratch.seen.insert(ReadKey::Raw(read)));
             assert!(scratch.mapped.insert(read));
-            assert_eq!(scratch.seen.as_slice()[(file as usize)], ReadKey::Raw(read));
+            assert_eq!(scratch.seen.as_slice()[file as usize], ReadKey::Raw(read));
         }
         let buffers = (scratch.bytes(), scratch.seen.as_slice().as_ptr());
         assert_eq!(buffers, *first.get_or_insert(buffers));

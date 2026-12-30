@@ -60,7 +60,7 @@ use blaze_typeck::region_facts::{
     ClauseRegions, ClauseView, ColView, HeadRegions, Outlives as ROutlives, ParamsView, RegionFacts, RegionsUnread, SigRegions, UnreadWhy,
 };
 use blaze_typeck::regions::{Arity, Count, LifetimeParams, Region as RRegion, RegionCol, RegionError, each_slot_node};
-use blaze_typeck::{FloatTy, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PClause, PNode, PTy, PTys, PortableTys, UintTy};
+use blaze_typeck::{FloatTy, IntTy, ItemKey, List, Mutbl, Name, PClause, PNode, PTy, PTys, PortableTys, UintTy};
 
 use crate::sorted::dedup_sorted;
 use super::gat::{AssocWhere, Outlived, Outlives};
@@ -892,7 +892,7 @@ fn life_ref<T>(l: &Option<Result<T, LifeRefusal>>) -> Option<Result<&T, LifeRefu
 }
 
 /// Every head the store has made, by where it is filed, sorted (no map order leaves here).
-pub fn heads_in<'a>(store: &Store<'_>) -> Vec<HeadAt> {
+pub fn heads_in(store: &Store<'_>) -> Vec<HeadAt> {
     let mut out = Vec::new();
     for &k in store.fns.keys() {
         out.push(HeadAt::Fn(k));
@@ -1044,7 +1044,7 @@ fn self_same(a: SelfTy, b: SelfTy, l: &impl Fn(List, List) -> bool) -> bool {
 
 /// A head with no opaque references as a record. To encode the terms of a stored head
 /// together with their defining cells, use [`encode_with_origins`].
-pub fn encode<'b>(head: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<RecordBytes, HeadRecordError> {
+pub fn encode(head: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<RecordBytes, HeadRecordError> {
     encode_with_origins(head, tys, &missing_origin)
 }
 
@@ -1053,7 +1053,7 @@ fn missing_origin(key: ItemKey) -> Result<OpaqueOrigin, E> {
 }
 
 /// Encode a stored head, resolving only opaque terms reached by its type walk.
-pub fn encode_with_origins<'b>(
+pub fn encode_with_origins(
     head: HeadRef<'_, '_>, tys: PTys<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
 ) -> Result<RecordBytes, HeadRecordError> {
@@ -1155,7 +1155,7 @@ pub struct EncodeScratch {
     erased_skip_ranges: CapVec<(usize, usize)>,
 }
 
-impl<'b> EncodeScratch {
+impl EncodeScratch {
     pub(crate) fn new() -> EncodeScratch {
     let alloc = std::alloc::Global;
 
@@ -1232,7 +1232,7 @@ fn hash_body_with_edits(h: &mut blaze_ids::Hasher, body: &[u8], zeros: &[(usize,
 /// Single-pass equivalent of [`encode_with_origins`], [`reader_digest_with_origins`], and
 /// [`regions_digest_with_origins`]: appends the encoded record bytes directly into `out`, reuses
 /// `scratch` across heads, and returns `(reader_digest, regions_digest)`.
-pub fn encode_with_digests_into<'b>(
+pub fn encode_with_digests_into(
     head: HeadRef<'_, '_>,
     tys: PTys<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
@@ -1288,7 +1288,7 @@ pub fn encode_with_digests_into<'b>(
 /// `scratch` with `Text::InProcess` and zero BLAKE3 digest computations (`TEXT_DOMAIN`,
 /// `REGIONS_DOMAIN`, `DIGEST_DOMAIN`). Never persisted to CAS; paired with
 /// [`decode_with_origins_boxed_inline_verified`] in the same process over the same `NamesSource`.
-pub(crate) fn encode_in_process_into<'b>(
+pub(crate) fn encode_in_process_into(
     head: HeadRef<'_, '_>,
     tys: PTys<'_>,
     origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, HeadRecordError>,
@@ -1318,7 +1318,7 @@ struct EncodedMeta {
     trait_had_laid_assoc: bool,
 }
 
-fn encode_with<'b>(
+fn encode_with(
     head: HeadRef<'_, '_>, tys: PTys<'_>, slot: Text, parts: Parts, origin: &dyn Fn(ItemKey) -> Result<OpaqueOrigin, E>,
 ) -> Result<RecordBytes, HeadRecordError> {
     let alloc = std::alloc::Global;
@@ -1340,7 +1340,7 @@ fn encode_with<'b>(
     Ok(out)
 }
 
-fn encode_into_scratch<'b>(
+fn encode_into_scratch(
     head: HeadRef<'_, '_>,
     tys: PTys<'_>,
     slot: Text,
@@ -3044,7 +3044,7 @@ impl<'n> DecodedHead<'n> {
         (*self.head).as_ref()
     }
 
-    pub fn encode<'b>(&self, tys: PTys<'_>) -> Result<RecordBytes, HeadRecordError> {
+    pub fn encode(&self, tys: PTys<'_>) -> Result<RecordBytes, HeadRecordError> {
         encode_with_origins(self.as_ref(), tys, &|key| {
             let at = self.origins.binary_search_by_key(&key, |&(k, _)| k).map_err(|_| E::MissingOpaqueOrigin { key })?;
             self.origins.get(at).map(|entry| entry.1).ok_or(E::MissingOpaqueOrigin { key })
@@ -3065,7 +3065,7 @@ enum SmallPTys<const N: usize> {
     Heap(CapVec<PTy>),
 }
 
-impl<'s, const N: usize> SmallPTys<N> {
+impl<const N: usize> SmallPTys<N> {
     #[inline(always)]
     fn new() -> Self {
         Self::Inline { len: 0, buf: [PTy(0); N] }
@@ -3147,7 +3147,7 @@ enum ReadText<'n> {
     Embedded,
 }
 
-fn decode_retaining_body<'n, 's>(
+fn decode_retaining_body<'n>(
     bytes: &[u8],
     text: ReadText<'n>,
     tys: &PortableTys<'_>,
@@ -6727,13 +6727,13 @@ mod region_tests {
 
 use super::{
         AdtHeadInput, AdtRow, Arity, AssocSides, CapVec, ClauseRegions, CoherenceMarks, ContentId,
-        Count, CtorSig, DefOrigin, E, EncodeScratch, ExtendedHeadInput, FiledRegions,
-        FnHead, FnRowFacts, Head, HeadRecordError, HeadRef, HeadRegions, HeadView, HeadViewKind,
+        Count, CtorSig, E, EncodeScratch, FiledRegions,
+        FnHead, Head, HeadRecordError, HeadRef, HeadRegions, HeadViewKind,
         ItemKey, LibKey, LifetimeParams, List, Name, NotLaidWhy, PNode, PTy,
         PortableTys, ROutlives, RRegion, RecordBytes, RegionCol, RegionError, RegionFacts,
         RegionTable, RegionsUnread, ReprAttrs, SelfTy, SigPart, SuperLifetime, SuperLifetimes,
         TraitHead, UintTy, Unlaid, UnreadWhy, VERSION, checker_of, decode, decode_adt_head_view,
-        encode, encode_adt_head_input, encode_extended_head, encode_with_digests_into, form_of,
+        encode, encode_adt_head_input, encode_with_digests_into, form_of,
         missing_origin, reader_digest, regions_digest, same, tc,
     };
     use blaze_typeck::{Abi, FnPtrHeader, Mutbl, Safety};

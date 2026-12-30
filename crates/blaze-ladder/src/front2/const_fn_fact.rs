@@ -303,7 +303,7 @@ pub(crate) fn const_call_status<'n, S: NamesSource<'n>>(
 mod tests {
     use crate::front2::project::{BodyRef, ProjectWorld};
     use crate::front2::source::NamesSource;
-    use crate::front2::tables::head_tests::{a, world_of};
+    use crate::front2::tables::head_tests::world_of;
     use blaze_ids::id::ItemKey as LibKey;
 
     fn find_item(names: crate::front2::tables::head_tests::Src, name: &str) -> LibKey {

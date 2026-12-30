@@ -264,7 +264,7 @@ pub struct BodyReads {
     pub reach: Reach,
 }
 
-impl<'a> BodyReads {
+impl BodyReads {
     /// The list of a body whose check did not run.
     pub(crate) fn not_checked() -> BodyReads {
         BodyReads { rows: Vec::new(), reach: Reach::NotChecked }
@@ -320,7 +320,7 @@ pub struct Asked {
     pub questions: Vec<Question>,
 }
 
-impl<'a> Asked {
+impl Asked {
     pub fn new() -> Asked {
         Asked { finished: None, questions: Vec::new() }
     }

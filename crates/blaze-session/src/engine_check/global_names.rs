@@ -11,7 +11,6 @@ use blaze_drive::{Key, Name, record::Stored};
 use blaze_engine::Task;
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
-use std::vec::Vec;
 use blaze_scope::expansion_records::Directory;
 
 use crate::{CliError, names::Resolved, store::Store};

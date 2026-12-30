@@ -1343,7 +1343,7 @@ impl<'a> Stored<'a> {
 
     /// Clones this answer's `TaskTable` into `alloc` (for incremental `encode_changes_compact`),
     /// or returns an empty `TaskTable` when this root is non-compact.
-    pub(crate) fn clone_task_table<'b>(&self) -> Result<blaze_engine::TaskTable, PagesError> {
+    pub(crate) fn clone_task_table(&self) -> Result<blaze_engine::TaskTable, PagesError> {
         match self.task_table()? {
             Some(table) => Ok(table.clone_in()),
             None => Ok(blaze_engine::TaskTable::new()),
@@ -1498,7 +1498,7 @@ impl<'a> Stored<'a> {
     /// `Script`) when `Headers::Current` is present, and reads directly from the content page for
     /// all other kinds (`Signature`, `ImplBucket`, `BodyCheck`, `CrateScope`, ...) and when
     /// headers are absent — eliminating the class of silent `Ok(None)` bugs on non-planner kinds.
-    pub(crate) fn row<'r>(&self, name: Name) -> Result<Option<blaze_engine::Row>, PagesError> {
+    pub(crate) fn row(&self, name: Name) -> Result<Option<blaze_engine::Row>, PagesError> {
         if matches!(
             name.kind,
             blaze_drive::Kind::Units
@@ -2399,7 +2399,7 @@ const HEADER_PAR_MIN: usize = 2;
 /// Runs independent encoding jobs in parallel when `jobs.len() >= min_par` and more than one
 /// worker is active, returning results in exact `jobs` index order (Rule 25). Below `min_par` or
 /// on 1 worker, runs inline with zero thread-spawn or atomic overhead.
-fn run_jobs_par<'a, J, R, F>(
+fn run_jobs_par<J, R, F>(
     workers: core::num::NonZeroU32,
     min_par: usize,
     _span: &'static str,
@@ -2469,7 +2469,7 @@ struct VerifiedRecords {
     children: std::vec::Vec<blaze_cas::Key>,
 }
 
-impl<'a> VerifiedRecords {
+impl VerifiedRecords {
     fn new() -> Self {
         Self {
             generation: None,
@@ -4398,7 +4398,7 @@ type BesideCache<'a> = hashbrown::HashMap<[u8; 32], blaze_cas::Key, foldhash::fa
 
 /// Decodes one radix leaf shard already stored (in arena or committed segment) in `lent` without
 /// lending its bytes (never pins an uncommitted shared arena) or re-hashing store-proved bytes.
-fn decode_lent_radix_shard<'a>(
+fn decode_lent_radix_shard(
     lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::StoreAlloc>,
     shard_key: Key,
     shard_idx: usize,
@@ -4410,7 +4410,7 @@ fn decode_lent_radix_shard<'a>(
 /// [`decode_lent_radix_shard`] with the shard's own refusal apart from the store's: `Ok(Err(..))`
 /// is a shard that is not there (`Missing`) or does not decode, an answer [`verify_reach_roots`]
 /// reads as unreadable; `Err` is the store failing to read it, which no caller reads as absent.
-fn read_lent_radix_shard<'a>(
+fn read_lent_radix_shard(
     lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::StoreAlloc>,
     shard_key: Key,
     shard_idx: usize,
@@ -4530,7 +4530,7 @@ fn prove_last_reach<'a>(
 
 /// Merges the changed pages between `old` and `now` into `carried` (the previous sorted root
 /// bytes), returning the updated sorted page-index list and how many pages moved.
-fn merge_carried_indexes<'h>(
+fn merge_carried_indexes(
     carried: &[u8],
     old: &[Key],
     now: &[Key],
@@ -4585,7 +4585,7 @@ fn merge_carried_indexes<'h>(
 /// blaze-cas `beside_key`), sorted, and what was keyed for them. Used for answers with at most
 /// [`REACH_SHARD_PAGES`] pages (single `{name}.reach` root); larger answers use
 /// [`publish_reach_shards`].
-fn page_indexes<'h>(
+fn page_indexes(
     lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::StoreAlloc>,
     names: (&str, &str),
     last: Option<(&[Key], Key)>,

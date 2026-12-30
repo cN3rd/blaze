@@ -117,7 +117,7 @@ pub(crate) fn sysroot_dir_key(
 }
 
 /// Deterministic directory basename `<tc_id_16>-<dir_key_16>` under `<store>/native-sysroot-v1/`.
-pub(crate) fn native_sysroot_dir_name<'a>(
+pub(crate) fn native_sysroot_dir_name(
     host_triple: &str,
     tc_id: ToolchainId,
     producers: &Producers,

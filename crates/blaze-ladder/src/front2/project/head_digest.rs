@@ -22,22 +22,19 @@
 //! A body's read list (reads.rs) names heads by checker key under the head kinds of
 //! [`FactKind`]; [`ProjectWorld::want_of_fact`] gives each such fact its want.
 
-use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::{ContentId, Hasher};
 use std::vec::Vec;
 use crate::sorted::dedup_sorted;
-use blaze_scope::resolve::At;
-use blaze_surface::{ItemIndex, ItemKind};
+use blaze_surface::ItemKind;
 use blaze_typeck::ItemKey;
 
 use super::ProjectWorld;
-use crate::front2::by_origin;
 use crate::front2::fill::FillError;
 use crate::front2::head_record::{self, Head, HeadAt, HeadRecordError, OpaqueOrigin};
 use crate::front2::heads::{HeadError, Store, Want};
 use crate::front2::keys::{Keys, MemberKind, Origin, checker_of, member_key_of, member_kind};
 use crate::front2::project_records::BodySource;
-use crate::front2::reads::{Fact, FactKind};
+use crate::front2::reads::Fact;
 use crate::front2::source::NamesSource;
 use crate::front2::tables::head::{FreezeError, FreezeFailure, FrozenHead};
 

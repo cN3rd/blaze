@@ -11,9 +11,6 @@
 use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_scope::body_macros::Prepares;
-use hashbrown::HashMap as Map;
-use indexmap::IndexMap as OrderMap;
-use hashbrown::HashSet as Set;
 use std::boxed::Box as CapBox;
 use std::string::String;
 use std::vec::Vec;
@@ -36,7 +33,6 @@ use super::spell::Spelling;
 use super::types::Why;
 use super::world_items::Gap;
 use crate::refusal::SourceFile;
-use blaze_typeck::{ExprId, PatId};
 use blaze_typeck::{ItemKey as Ck, PNode, PTy};
 
 /// A head as the drive's `Signature` record (D114): the unit, its digest, its place.
@@ -528,7 +524,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
     /// Every body of the program's own crate, in key order (free fns, then each container's
     /// fn members), each with where it is written.
-    pub fn bodies<'a>(&self) -> Vec<(BodyRef<'n>, Option<BodyAt>)> {
+    pub fn bodies(&self) -> Vec<(BodyRef<'n>, Option<BodyAt>)> {
         let listed = list_bodies(self.front.names);
         let mut out = { Vec::with_capacity(listed.len()) };
         for l in listed.iter() {
@@ -538,13 +534,13 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     }
 
     /// [`ProjectWorld::bodies`] with each body's entry in its file's outline.
-    pub fn listed<'a>(&self) -> Vec<Listed<'n>> {
+    pub fn listed(&self) -> Vec<Listed<'n>> {
         list_bodies(self.front.names)
     }
 
     /// [`ProjectWorld::listed`] holding what `listing` names (project_records.rs `Listing`):
     /// with `FnsAndInitializers`, each `const` and `static` initializer too.
-    pub fn listed_with<'a>(&self, listing: super::project_records::Listing) -> Vec<Listed<'n>> {
+    pub fn listed_with(&self, listing: super::project_records::Listing) -> Vec<Listed<'n>> {
         super::project_records::list_with(self.front.names, listing)
     }
 
@@ -1206,8 +1202,8 @@ fn local_non_exhaustive_enum_requires_named_variants() {
     assert_eq!(finding.lint, "wildcard-enum-match");
     assert!(finding.text.contains("model::State`"), "{finding:?}");
     let item = crate::must_some(names.item_text(ready), "ready source").text;
-    let start = (finding.start as usize);
-    let end = (finding.end as usize);
+    let start = finding.start as usize;
+    let end = finding.end as usize;
     assert_eq!(item.get(start..end), Some("_"));
 }
 

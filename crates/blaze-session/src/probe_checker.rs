@@ -225,7 +225,7 @@ impl BlazeProbeChecker {
         Ok(Arc::clone(entry))
     }
 
-    fn check_print<'a>(&self, p: &PrintProbe<'_>) -> ProbeAnswer {
+    fn check_print(&self, p: &PrintProbe<'_>) -> ProbeAnswer {
         if let PrintKind::Other("target-features") = p.what {
             return match { blaze_build_script::probe::target_features(p.target) } {
                 Some(text) => ProbeAnswer::Printed(text),
@@ -264,7 +264,7 @@ impl BlazeProbeChecker {
         }
     }
 
-    fn check_compile<'a>(&self, c: &CompileProbe<'_>) -> ProbeAnswer {
+    fn check_compile(&self, c: &CompileProbe<'_>) -> ProbeAnswer {
 
         let rejected = |msg: &str| checked(1, Some(msg), &[]);
         let incomplete = |item: &str, why: &str| {

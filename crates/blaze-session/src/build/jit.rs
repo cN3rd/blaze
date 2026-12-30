@@ -3,20 +3,16 @@
 //! linear [`JitRootBudget`] token, pins the cert's `.answer`/`.reach*` roots, renews the launch descriptor
 //! without reading its held keys, and emits a directly-executable self-describing `blaze-launcher` binary.
 
-use blaze_ladder::body_ids::{EntryBuffer, RowKind, Scratch, Stepped};
+use blaze_ladder::body_ids::{EntryBuffer, RowKind, Scratch};
 use blaze_ladder::front2::program::WorldImage;
 use blaze_ladder::front2::program::lazy::SharedLazyFrontHandle;
 use blaze_ladder::run::closure::SharedTyping;
-use blaze_ladder::run::make_one::MOST_WALKED;
 use blaze_ladder::run::special::run_roots;
 use std::vec::Vec;
-use blaze_run::guarded::GuardedVec;
-use foldhash::fast::FixedState;
-use hashbrown::HashSet as Set;
 use std::io::Write as _;
 
 use crate::body_types::{SyncPackDirs, TreesSeen};
-use crate::code_pool::{CodePool, DepBodyIrPool, DepBodyIrWriteback, MAX_WORKERS};
+use crate::code_pool::{CodePool, DepBodyIrPool, MAX_WORKERS};
 use crate::compile_stats::CompileTopStats;
 use crate::engine_check::{DeclaredCalls, Standing};
 use crate::engine_records::EngineRecords;
@@ -25,7 +21,6 @@ use crate::phases::Phases;
 use crate::{CliError, program, run_names, run_package};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
 
-use super::assemble::crate_of_item;
 use super::error::{ExportCliError, box_err, owned_fmt, owned_str};
 use super::link::{ensure_output_parent_dir, write_executable};
 use super::walk::{
@@ -33,8 +28,8 @@ use super::walk::{
     report_unbuilt_stubs, seed_export_walk_roots, stage_export_walk,
 };
 use super::walk_cache::{
-    EXPORT_VERIFIED_DOMAIN, JIT_BUILD_SHAPE, LazyVerifyMaker,
-    WalkEdgeRecorder, checkpoint_export_roots, record_verified_made, step_row_serial_with_edges,
+    EXPORT_VERIFIED_DOMAIN, JIT_BUILD_SHAPE,
+    WalkEdgeRecorder,
 };
 use super::{build_program_shape, report_build_activity};
 

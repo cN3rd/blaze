@@ -732,7 +732,7 @@ impl PartialEq for CanonicalArgs {
 
 impl Eq for CanonicalArgs {}
 
-impl<'a> CanonicalArgs {
+impl CanonicalArgs {
     /// The canonicalized generic arguments, in parameter order.
     #[inline]
     pub(crate) fn as_slice(&self) -> &[CanonTy] {
@@ -780,7 +780,7 @@ impl<'a> CanonicalArgs {
 /// - `LayoutOnly` -> `CanonTy::Layout(shape)` iff this is a type with a known layout and
 ///   `!(u.contains(DROP_GLUE) && arg.needs_drop)`, else `CanonTy::Concrete(arg.ty)`.
 /// - `Concrete` -> always `CanonTy::Concrete(arg.ty)`.
-pub(crate) fn canonicalize_args<'a>(
+pub(crate) fn canonicalize_args(
     usage: &[ParamUse],
     args: &[ArgInfo],
 ) -> Result<CanonicalArgs, PolyError> {
@@ -811,7 +811,7 @@ fn canonical_arg(u: ParamUse, arg: ArgInfo, plant: PolyGuardPlant) -> CanonTy {
 }
 
 #[cfg(test)]
-fn map_canonical_args<'a, T: Copy>(
+fn map_canonical_args<T: Copy>(
     usage: &[ParamUse],
     args: &[T],
     map: impl Fn(ParamUse, T) -> CanonTy,
@@ -841,7 +841,7 @@ fn check_arg_count(usage: &[ParamUse], got: usize) -> Result<(), PolyError> {
 ///
 /// Satisfies strict idempotency: for any `usage` and `args`,
 /// `canonicalize_canon(usage, canonicalize_args(usage, args)?.as_slice()) == canonicalize_args(usage, args)?`.
-pub(crate) fn canonicalize_canon<'a>(
+pub(crate) fn canonicalize_canon(
     usage: &[ParamUse],
     canon: &[CanonTy],
 ) -> Result<CanonicalArgs, PolyError> {
@@ -1036,7 +1036,7 @@ pub(crate) struct AdtGraphSummary {
     uses: CapVec<AdtParamUse>,
 }
 
-impl<'a> AdtGraphSummary {
+impl AdtGraphSummary {
     /// Looks up `(param_uses, may_have_drop)` for `adt` in `O(log N)`.
     pub(crate) fn get(&self, adt: ItemKey) -> Option<(&[AdtParamUse], bool)> {
         AdtGraphView { keys: self.keys.as_slice(), uses: self.uses.as_slice() }.get(adt)
@@ -1045,7 +1045,7 @@ impl<'a> AdtGraphSummary {
 
 /// Computes the fixed-point [`AdtGraphSummary`] for a set of mutually referencing ADTs
 /// (e.g. `Vec<T>` -> `RawVec<T>` -> `Unique<T>` -> `NonNull<T>` + `PhantomData<T>`).
-pub(crate) fn analyze_adt_graph<'a>(
+pub(crate) fn analyze_adt_graph(
     adts: &[AdtDefInput<'_>],
     external_facts: &dyn AnalysisFacts,
 ) -> Result<AdtGraphSummary, PolyError> {
@@ -1575,7 +1575,7 @@ pub(crate) struct FnAnalysis {
     pub(crate) edge_args: CapVec<PTy>,
 }
 
-impl<'a> FnAnalysis {
+impl FnAnalysis {
     /// Generic arguments passed on `edge`, empty for an invalid range.
     #[inline]
     pub(crate) fn edge_arg_slice(&self, edge: &CallEdge) -> &[PTy] {
@@ -1649,7 +1649,7 @@ pub(crate) struct PropagatedUsage {
     pub(crate) iterations: u32,
 }
 
-impl<'a> PropagatedUsage {
+impl PropagatedUsage {
 
     /// Final [`ParamUse`] slice for function `item` in `O(log N)`.
     #[inline]
@@ -1671,7 +1671,7 @@ impl<'a> PropagatedUsage {
 ///   where `S` has a custom `Drop` impl (`has_drop_impl == true`), `G<S<T>>` will not canonicalize
 ///   `S<T>` (since `needs_drop(S<T>) == true`), so `T` in `F` is promoted to `Concrete`!
 /// - Handles mutual recursion (`A -> B -> A`) cleanly and terminates within [`MAX_FIXED_POINT_ITERS`].
-pub(crate) fn propagate_call_graph<'a, 't>(
+pub(crate) fn propagate_call_graph<'t>(
     analyses: &[FnAnalysis],
     tys_of: &dyn Fn(usize) -> PTys<'t>,
     facts: &dyn AnalysisFacts,
@@ -2018,7 +2018,7 @@ pub(crate) fn canonical_representative_pty(
 ///
 /// Soundness: preserves every guard of [`canonicalize_args`] and [`canonical_representative_pty`]
 /// (Rule 4 `superset-of-rust`, Rule 21 `keys-cover-every-input`, Rule 25 `deterministic-output`).
-pub(crate) fn canonicalize_instance_to_ground<'a>(
+pub(crate) fn canonicalize_instance_to_ground(
     usage: &[ParamUse],
     args: &[ArgInfo],
     ground: &mut PortableTys<'_>,
@@ -2048,7 +2048,7 @@ struct GroundArgs {
     rep_changed: bool,
 }
 
-fn ground_args<'a, 's>(
+fn ground_args(
     usage: &[ParamUse],
     args: &[ArgInfo],
     ground: &mut PortableTys<'_>,
@@ -2124,7 +2124,7 @@ pub(crate) struct CanonicalInstance {
 /// input arguments already equal their canonical ground representatives (e.g. `u64` or `&()` or
 /// `OpaqueThin`), so a subsequent layout-identical instantiation (e.g. `*const MyStruct` or `&Foo`)
 /// computes the EXACT SAME [`CanonicalInstance::symbol`] and hits the shared code entry cache.
-pub(crate) fn canonicalize_instance_key<'a>(
+pub(crate) fn canonicalize_instance_key(
     item: ItemKey,
     usage: &[ParamUse],
     args: &[ArgInfo],
@@ -2133,7 +2133,7 @@ pub(crate) fn canonicalize_instance_key<'a>(
     canonicalize_instance_key_planted(item, usage, args, ground, PolyGuardPlant::None)
 }
 
-fn canonicalize_instance_key_planted<'a>(
+fn canonicalize_instance_key_planted(
     item: ItemKey,
     usage: &[ParamUse],
     args: &[ArgInfo],
@@ -2263,7 +2263,7 @@ fn planted_arg(mut u: ParamUse, mut arg: ArgInfo, plant: PolyGuardPlant) -> (Par
 }
 
 /// Evaluate witness-free sharing with one explicit allocator for the decision's lifetime.
-pub(crate) fn evaluate_poly_dedup<'a>(
+pub(crate) fn evaluate_poly_dedup(
     item: ItemKey,
     args: &[ArgInfo],
     usage: &[ParamUse],
@@ -2274,7 +2274,7 @@ pub(crate) fn evaluate_poly_dedup<'a>(
 }
 
 /// The same production decision seam with a typed plant supplied by deterministic simulation.
-pub(crate) fn evaluate_poly_dedup_planted<'a>(
+pub(crate) fn evaluate_poly_dedup_planted(
     item: ItemKey,
     args: &[ArgInfo],
     usage: &[ParamUse],
@@ -2535,7 +2535,7 @@ fn witness_tail<'s, 't>(
 ///   closure, `const { .. }`, `inline for`, `asm!`, or reflection stays `CanonLevel::Concrete`.
 /// - Every canonicalizable parameter is guaranteed `lir_signature_invariant` (`Unused` -> `()`,
 ///   `OpaquePtr` -> `Foreign(OPAQUE_THIN_FOREIGN_KEY)` for thin pointees).
-pub(crate) fn analyze_witness_free_text<'a>(
+pub(crate) fn analyze_witness_free_text(
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
     is_impl_method: bool,
@@ -2545,7 +2545,7 @@ pub(crate) fn analyze_witness_free_text<'a>(
     witness_text_usage(sig, abi, is_impl_method, WitnessSource::Text(text), phantom_data, )
 }
 
-fn witness_text_usage<'a>(
+fn witness_text_usage(
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
     is_impl_method: bool,
@@ -2888,9 +2888,9 @@ pub(crate) enum WitnessFreePlan {
     SliceThinElem,
 }
 
-impl<'a> WitnessFreePlan {
+impl WitnessFreePlan {
     /// Copies this plan into allocator `alloc`.
-    pub(crate) fn clone_in<'b>(&self) -> WitnessFreePlan {
+    pub(crate) fn clone_in(&self) -> WitnessFreePlan {
         match self {
             WitnessFreePlan::Usage { usage, adt_deps, can_canon, shared_witness_eligible } => {
                 WitnessFreePlan::Usage {
@@ -2916,7 +2916,7 @@ impl<'a> WitnessFreePlan {
 /// method from its immutable `(sig, abi, is_impl_method, text, impl_header)` and ADT-field
 /// summaries `facts` alone (zero `check_one`, Rule 25).
 #[expect(clippy::too_many_arguments, reason = "pure sans-IO entry taking immutable head facts + scratch/output allocators")]
-pub(crate) fn analyze_witness_free_plan<'a>(
+pub(crate) fn analyze_witness_free_plan(
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
     is_impl_method: bool,
@@ -3344,7 +3344,7 @@ fn where_clause_trivial_for_param(where_toks: &[(&str, parser::SyntaxKind)], t_n
 }
 
 #[expect(clippy::too_many_arguments, reason = "pure structural recognizer taking parsed header/body token slices")]
-fn match_special_witness_free_plan<'a>(
+fn match_special_witness_free_plan(
     facts: &dyn AnalysisFacts,
     sig: &blaze_typeck::FnSig<'_>,
     is_impl_method: bool,
@@ -3781,7 +3781,7 @@ fn is_zero_arg_intrinsic_of_param(
 /// - Only emits `BY_VALUE | DROP_GLUE` (`LayoutOnly`), which [`canonicalize_args`] restricts to
 ///   sized `!needs_drop` types and [`AbiClass::Ptr64`] vs [`AbiClass::Int64`] keeps 100%
 ///   `lir_signature_invariant`.
-fn analyze_witness_free_pure_layout<'a>(
+fn analyze_witness_free_pure_layout(
     sig: &blaze_typeck::FnSig<'_>,
     is_impl_method: bool,
     own_params: &[OwnGenericParam<'_>],
@@ -4059,7 +4059,7 @@ enum BodyFormMatch {
 ///   `&ManuallyDrop<T>`) is strictly `LayoutOnly` (never `OpaquePtr`), preserving exact
 ///   `LayoutShape` (`size`, `align`, `AbiClass`, `NicheShape`, `uninhabited`).
 #[expect(clippy::too_many_arguments, reason = "pure sans-IO analyzer taking parsed impl/fn headers, body tokens, and ADT facts")]
-fn analyze_witness_free_impl_and_adts<'a>(
+fn analyze_witness_free_impl_and_adts(
     sig: &blaze_typeck::FnSig<'_>,
     parent_params: &[OwnGenericParam<'_>],
     impl_gen_span: Option<(usize, usize)>,
@@ -4248,7 +4248,7 @@ struct WitnessWalk<'f> {
     adt_deps: CapVec<ItemKey>,
 }
 
-impl<'f, 's, 'a> WitnessWalk<'f> {
+impl<'f> WitnessWalk<'f> {
     fn new(facts: Option<&'f dyn AnalysisFacts>, phantom_data: Option<ItemKey>, ) -> Self {
         Self {
             facts,
@@ -5622,7 +5622,7 @@ fn push_sig_list(l: List, tys: PTys<'_>, stack: &mut CapVec<PTy>, out: &mut CapV
 /// - Every local, parameter, return type, and expression type is walked for implicit drop glue
 ///   (`ParamUse::DROP_GLUE`), so `T: Drop` stays concrete while `!needs_drop` types canonicalize
 ///   cleanly and `&T`/`*const T`/`&[T]` stay `OpaquePtr`.
-pub(crate) fn analyze_checked_body<'a>(
+pub(crate) fn analyze_checked_body(
     item: ItemKey,
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
@@ -5734,7 +5734,7 @@ struct CheckedWalkCx<'r, 'f, 's> {
     record_edges: bool,
 }
 
-impl<'e> CheckedWalkCx<'_, '_, '_> {
+impl CheckedWalkCx<'_, '_, '_> {
     fn pack_edges(&mut self) -> Result<(), PolyError> {
         let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut unique = 0;
@@ -6556,7 +6556,7 @@ fn mark_compound_embedded_params(
 /// and `1..=MAX_WITNESS_BOUNDS` witness tables. The maker checks the erased target against AIR's
 /// witness ABI before publishing a trampoline.
 #[expect(clippy::too_many_arguments, reason = "pure checked-body witness-plan analysis over signature, HIR view, typeck record, and world facts")]
-pub(crate) fn analyze_witness_plan<'a>(
+pub(crate) fn analyze_witness_plan(
     item: ItemKey,
     sig: &blaze_typeck::FnSig<'_>,
     abi: blaze_build::Abi,
@@ -6959,7 +6959,7 @@ pub(crate) struct CanonTable {
     stats: CanonStats,
 }
 
-impl<'a> CanonTable {
+impl CanonTable {
     #[cfg(test)]
     pub(crate) fn new() -> CanonTable {
         CanonTable { symbols: CapVec::new(), slots: CapVec::new(), stats: CanonStats::default() }

@@ -3239,7 +3239,7 @@ mod slab_tests {
         DependencyFinder, Difference, Entry, FailedEntry, Globals, HeadRecords, HeadsOnce,
         KEY_BYTES, Key, Keyed, Known, KnownClaim, KnownHeads, LibKey, LocalHeads, MOST_CELLS, Name,
         OnceConsts, OnceError, OncePlant, Ordering, Pointers, Put, Recorder,
-        RecorderOpts, Records, ShardOutcomes, SliceRef, SliceSlab, Sources,
+        RecorderOpts, ShardOutcomes, SliceRef, SliceSlab, Sources,
         TableRead, Tables, Vec, WHOLE, Want, eval_unit, project_head_interface_cell, publish_head,
         want_bytes,
     };

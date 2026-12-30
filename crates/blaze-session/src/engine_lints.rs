@@ -90,7 +90,7 @@ fn rule_key(rules: Option<&RuleSet>) -> [u8; 32] {
     rules.map_or_else(|| RuleSet::only(&[]).id(), RuleSet::id)
 }
 
-pub(crate) fn plan<'h>(outlined: &[Outlined], external: &[Name], rules: Option<&RuleSet>) -> SVec<Planned> {
+pub(crate) fn plan(outlined: &[Outlined], external: &[Name], rules: Option<&RuleSet>) -> SVec<Planned> {
     let mut planned = SVec::new();
     let Some(rules) = rules else { return planned };
     let set = rules.id();
@@ -638,7 +638,7 @@ impl LintsStage {
 
     /// The Lints phase: each entered file linted at once on the workers, each task's row in `buffer`.
     #[expect(clippy::too_many_arguments, reason = "a phase's edge: each argument one handle of it")]
-    pub(crate) fn run_phase<'a>(
+    pub(crate) fn run_phase(
         &mut self,
         root: &Path,
         outlined: &[Outlined],

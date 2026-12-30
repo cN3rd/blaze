@@ -635,7 +635,7 @@ impl<'b> ImageView<'b> {
     }
 
     /// Stub slots are callable on demand but carry no start-list proof.
-    pub(crate) fn bound_symbols<'a>(&self) -> ByHash<[u8; 32], (), foldhash::fast::FixedState> {
+    pub(crate) fn bound_symbols(&self) -> ByHash<[u8; 32], (), foldhash::fast::FixedState> {
         let mut bound = ByHash::with_capacity_and_hasher(self.slot_count(), foldhash::fast::FixedState::default());
         for index in 0..self.slot_count() {
             let slot = self.slot(index);
@@ -732,7 +732,7 @@ pub(crate) fn build_image_par(
 type Workers<'a> = (crate::store::CxPar, std::alloc::Global);
 
 // Each chunk reuses one EH buffer. Only its completed rows cross the scope boundary.
-fn image_rows<'a, T: Copy + Send>(
+fn image_rows<T: Copy + Send>(
     count: usize,
     workers: Option<&Workers<'_>>,
     row: impl Fn(usize, &mut Vec<u8>) -> Result<T, BootImageError> + Sync,
@@ -1913,7 +1913,7 @@ pub(crate) fn standing(
     named.all(|s| s.0 == descriptor || available(&s.0) || own.contains(&s.0))
 }
 
-pub(crate) fn filter_standing_groups<'b, 'a>(
+pub(crate) fn filter_standing_groups<'b>(
     groups: impl Iterator<Item = TodayGroup<'b>>,
 ) -> Vec<TodayGroup<'b>> {
     let mut available = Set::with_hasher(BuildKeyHasher::default());
@@ -1945,7 +1945,7 @@ struct StagedGroup<'s> {
 
 /// Both the exit walk and a mapped start list use the same ordered admission pass.
 #[expect(clippy::too_many_arguments, reason = "image builder with optional opt record overrides")]
-pub(crate) fn build_from_groups_with_opt<'g, 'a, F: Front, I: Iterator<Item = Group<'g>>>(
+pub(crate) fn build_from_groups_with_opt<'g, F: Front, I: Iterator<Item = Group<'g>>>(
     head: StartHead,
     groups: I,
     front: &F,
@@ -1980,7 +1980,7 @@ pub(crate) fn build_from_today_groups_with_opt<F: Front>(
 }
 
 #[expect(clippy::too_many_arguments, reason = "image builder with optional opt record overrides")]
-fn build_admitted<'g, 'a, F: Front, D, N, V>(
+fn build_admitted<'g, F: Front, D, N, V>(
     head: StartHead,
     groups: impl Iterator<Item = (Row, D, N, V)>,
     front: &F,

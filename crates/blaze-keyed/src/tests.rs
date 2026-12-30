@@ -35,10 +35,7 @@
 //! The remaining planted regression checks are exercised by name, and
 //! `every_case_is_reached` fails by name for a case no run reaches.
 
-use alloc::{
-    alloc::Global,
-    collections::{BTreeMap, BTreeSet, VecDeque},
-};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use core::marker::PhantomData;
 
 

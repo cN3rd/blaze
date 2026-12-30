@@ -78,7 +78,7 @@ pub trait BodySources {
     /// What `file!()` gives for the file at `path` (package-relative) in the crate: the item
     /// host's answer (`blaze_scope::crate_env::CrateEnv::shown_file`, D96 (4)). `None`: no
     /// environment naming the package, and the read is refused.
-    fn shown_file<'b>(&self, krate: usize, path: &str) -> Option<String> {
+    fn shown_file(&self, krate: usize, path: &str) -> Option<String> {
     let alloc = std::alloc::Global;
 
         let _ = (krate, path, alloc);
@@ -90,7 +90,7 @@ pub trait BodySources {
     /// under it (or the crate has no joined record).
     fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, HostError>>;
     /// Runs the proc macro `def` on `call`, written in the crate at `krate`.
-    fn run_proc_macro<'b>(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError>;
+    fn run_proc_macro(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError>;
     /// Decision D111: files, as findings at `call`, the reads of `reads` in `span` a member's
     /// proc macro made outside its own dir, through blaze-scope's one filing
     /// (`blaze_scope::left_reads::file_left_reads`), the item host's own; returns how many.
@@ -148,7 +148,7 @@ where
         self.0.crate_env(krate).map(|env| env.seen())
     }
 
-    fn shown_file<'b>(&self, krate: usize, path: &str) -> Option<String> {
+    fn shown_file(&self, krate: usize, path: &str) -> Option<String> {
         let text = self.0.crate_env(krate)?.shown_file(path)?;
         Some({ String::from(text.as_str()) })
     }
@@ -161,7 +161,7 @@ where
         script.file_at(path).map(|file| file.map(|file| script.bytes_of(file).map_err(unreadable)).transpose())
     }
 
-    fn run_proc_macro<'b>(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         self.0.run_proc_macro(krate, def, call)
     }
 

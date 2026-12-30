@@ -127,7 +127,7 @@ pub const CARGO_ALWAYS: &[&str] = &[
 /// name holds no `/` (the cargo book, "The `name` field": alphanumerics, `-` and `_`), nor
 /// does a binary's, so one (package, binary) is one path. The run side serves a launcher stub
 /// there (docs/plan/design/test.md piece 17); this is the one place the path is spelled.
-pub fn bin_exe<'b>(package: &str, name: &str) -> String {
+pub fn bin_exe(package: &str, name: &str) -> String {
     let capacity = (BIN_EXE_ROOT.len() + 1).saturating_add(package.len()).saturating_add(name.len());
     let mut out = String::with_capacity(capacity);
     out.push_str(BIN_EXE_ROOT);

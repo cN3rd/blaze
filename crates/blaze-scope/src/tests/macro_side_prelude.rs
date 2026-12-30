@@ -24,7 +24,7 @@ use blaze_manifest::lock::{Lock, LockId};
 use blaze_surface::Namespace;
 use blaze_toolchain::ToolchainView;
 
-use super::macro_side_names::{HOST, LOCK, a, graph, index_of, toolchain};
+use super::macro_side_names::{HOST, LOCK, graph, index_of, toolchain};
 use super::{Member, UnitCrates, unit_crates};
 use crate::resolve::{Names, SourceTexts, resolve_crates};
 use crate::task::Serial;

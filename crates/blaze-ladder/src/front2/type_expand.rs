@@ -153,7 +153,7 @@ pub(super) fn expand_type_text<'n, 't, S: NamesSource<'n>>(
 #[cfg(test)]
 mod tests {
     use super::{NamesSource, Range, expand_type_text};
-    use crate::front2::tables::head_tests::{a, world_of};
+    use crate::front2::tables::head_tests::world_of;
     use crate::resolve::{Ns, Paths};
 
     #[test]

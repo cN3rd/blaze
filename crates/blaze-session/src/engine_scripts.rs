@@ -169,7 +169,7 @@ struct PatchedScript {
     output: build_scripts::BuildScriptPatchOutput,
 }
 
-fn try_patched_build_script<'a>(
+fn try_patched_build_script(
     handles: &Handles<'_, '_>,
     world: &crate::names::Names<'_>,
     made: &crate::names::NamesWorld<'_>,
@@ -1737,7 +1737,7 @@ impl<'f> ScriptsStage<'f> {
 
     /// The `Given` tasks of the build scripts' reads of the checkout, one a script-read row of
     /// today's leaf rows (engine_check.rs hook H1: `planned.extend(scripts.plan_reads(&followed.now, alloc))`).
-    pub(crate) fn plan_reads<'h>(&mut self, rows: &crate::sweep::Rows) -> SVec<Planned> {
+    pub(crate) fn plan_reads(&mut self, rows: &crate::sweep::Rows) -> SVec<Planned> {
         self.reads_planned = true;
         let reads = crate::engine_script_reads::plan(rows);
         let mut planned = SVec::with_capacity(reads.len());
@@ -1808,7 +1808,7 @@ impl<'f> ScriptsStage<'f> {
     /// when the graph was not made (no lock, or its task failed): no crate then has names.
     /// When `scoped` is `Some`, only the build scripts (and their transitive `links` producers),
     /// build-script modules, and proc-macro modules needed by crates in `scoped` are planned.
-    pub(crate) fn plan<'h>(
+    pub(crate) fn plan(
         &mut self,
         names: &NamesStage<'f>,
         discovered: &Discovered<'_>,
@@ -2560,7 +2560,7 @@ impl<'f> ScriptsStage<'f> {
     }
 
     /// File the logical frontier's chosen task, independent of worker delivery order.
-    fn finish<'s, 'a>(
+    fn finish<'s>(
         &mut self, names: &mut NamesStage<'f>, queue: &mut ScriptQueue<'s>, name: Name,
         buffer: &mut Buffer, times: &mut crate::engine_times::Times
     ) -> Result<EngineTask, CliError>
@@ -3284,7 +3284,7 @@ impl<'s, 'f: 's> Pipeline<'s, 'f> {
     /// A publication can expose any of its readers. Submit every newly ready
     /// batch before choosing a result to file. An unsettled candidate stays in
     /// the engine without consuming a pool slot.
-    pub(crate) fn admit<'a, 'r: 's>(
+    pub(crate) fn admit<'r: 's>(
         &mut self, engine: &mut blaze_engine::Engine<blaze_engine::Everything, blaze_engine::Answer<'_>>,
         scripts: &mut ScriptsStage<'f>, names: &mut NamesStage<'f>, store: &mut dyn crate::store::Store<'r>,
         read: &mut crate::engine_records::EngineRecords<'r>, handles: &Handles<'s, 'f>

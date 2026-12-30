@@ -1984,7 +1984,7 @@ pub(super) fn trim_marks(
     tail.get(..keep).unwrap_or_default()
 }
 
-fn copy_scratch<'a, T: Copy>(src: &[T]) -> CapVec<T> {
+fn copy_scratch<T: Copy>(src: &[T]) -> CapVec<T> {
     <[_]>::to_vec(src)
 }
 
@@ -3029,7 +3029,7 @@ mod legacy_const_read_tests {
     use crate::front2::heads::Store;
     use crate::front2::keys::{Keys, checker_of};
     use crate::front2::source::NamesSource;
-    use crate::front2::tables::head_tests::{a, world_of};
+    use crate::front2::tables::head_tests::world_of;
     use crate::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
     use crate::front2::tables::view::{Tables, TablesOpts};
 
@@ -3278,7 +3278,7 @@ mod closure_param_regions_tests {
         }
     }
 
-    fn region_rows<'a>(body: &TypeckBody) -> CapVec<RegionRow> {
+    fn region_rows(body: &TypeckBody) -> CapVec<RegionRow> {
         let mut out = CapVec::with_capacity(body.closure_param_regions.len());
         for r in body.closure_param_regions.iter() {
             out.push((r.param, r.path, r.own, r.kind));
@@ -3286,7 +3286,7 @@ mod closure_param_regions_tests {
         out
     }
 
-    fn lower_regions<'a>(source: &str, fn_name: &str) -> CapVec<RegionRow> {
+    fn lower_regions(source: &str, fn_name: &str) -> CapVec<RegionRow> {
 
         crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();

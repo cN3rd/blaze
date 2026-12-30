@@ -270,7 +270,7 @@ fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>) ->
 }
 
 /// The indices `0..n` in increasing order of `key`; two equal keys are [`BuildError::Twice`].
-fn order<'b>(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str) -> Result<Vec<usize>, BuildError> {
+fn order(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str) -> Result<Vec<usize>, BuildError> {
     let mut order = Vec::from_iter(0..n);
     order.sort_unstable_by_key(|&i| key(i));
     if let Some(w) = order.windows(2).find(|w| key(w[0]) == key(w[1])) {
@@ -280,7 +280,7 @@ fn order<'b>(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str) -> R
 }
 
 /// The record of `parts`, its working buffers and its bytes in `alloc`.
-pub(crate) fn write<'b>(parts: &Parts<'_>) -> Result<RecordBytes, BuildError> {
+pub(crate) fn write(parts: &Parts<'_>) -> Result<RecordBytes, BuildError> {
     let mut scratch = Vec::new();
     assemble(parts, |i| {
         let m = &parts.modules[i];

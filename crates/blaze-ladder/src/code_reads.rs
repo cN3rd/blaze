@@ -334,7 +334,7 @@ pub struct ReadLog {
     plant: ReadPlant,
     }
 
-impl<'a> ReadLog {
+impl ReadLog {
     pub fn new(plant: ReadPlant) -> ReadLog {
 
         ReadLog {
@@ -483,7 +483,7 @@ impl<'a> ReadLog {
     /// `ground` and named by `encode_instance_into`), sorted by its bytes, each once. A question
     /// asked twice with two answers is refused, as is a log that stopped.
     /// `'s` is the list's allocator's, apart from the log's own `'a`.
-    pub fn seal<'s>(&self, ground: &mut PortableTys<'_>) -> Result<ReadList, ReadsError> {
+    pub fn seal(&self, ground: &mut PortableTys<'_>) -> Result<ReadList, ReadsError> {
         if let Some(error) = self.stopped.get() {
             return Err(error);
         }

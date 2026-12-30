@@ -1,7 +1,7 @@
 use blaze_typeck::borrow_air::FieldRegion::{Arg, Bound, Lifetime, Static};
 use blaze_ids::id::ContentId;
 
-use super::super::head_tests::{a, world_of};
+use super::super::head_tests::world_of;
 use super::{FreezeFailure, FrozenError, FrozenHead, file_frozen, freeze};
 use crate::front2::heads::{CoherenceMarks, Store, Want};
 use crate::front2::keys::{Keys, checker_of};

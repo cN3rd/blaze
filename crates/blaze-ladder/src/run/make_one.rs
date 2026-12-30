@@ -49,7 +49,6 @@
 //! `BuiltParts` coroutine stash, `Needs`) outlive a single function.
 
 use super::{Adts, At, BackLangs, Bodies, BuildError, BuiltParts, Checked, CheckedExecBody, ClosureTable, ContentId, FnKind, FnLang, Front2Refusal, FrontAdts, FrontEnd, Instance, Isa, ItemKey, LangItem, LayoutCx, LayoutFacts, Layouts, List, MOST_HELD_COROUTINES, Named, OverflowChecks, PNode, PTy, PTys, PortableTys, ResolveError, RunError, Shape, StaticItem, Subst, Vtable, VtableFail, VtableRef, VtableTarget, asks_again, build_error_asks_again, callee_refusal, language_owner, missing_row, note_refusal, published_exec, resolve_refusal, with_name};
-use blaze_build::compiled_world::FnEmitView;
 use blaze_build::shape_mono::{QuotientKey, ShapeDeduper, TargetAbi};
 use blaze_build::vtable::{MAX_WITNESS_BOUNDS, PolyWitnessBound};
 use hashbrown::HashMap as CapMap;
@@ -207,7 +206,7 @@ use super::{BuiltCallee, BuiltForeignStatic, BuiltLir, Callee, CapVec, CodeRecor
     }
 
     /// Return the guard intact so the caller can release it before moving the text.
-    pub(super) fn reconstruct<'a, 't>(
+    pub(super) fn reconstruct<'t>(
         text: &'t [u8],
         funcs: &[BuiltCallee],
         statics: &[BuiltForeignStatic],
@@ -392,7 +391,7 @@ use hashbrown::HashSet as CapSet;
             }
 
             /// x64 legalization reports calls through its emitted function targets.
-            fn x64_called<'a, 'd>(
+            fn x64_called<'d>(
                 routines: Routines<'d>,
                 targets: &[CodeTarget],
                 declarations: &mut MachineDeclarations<'_, 'd>,
@@ -452,7 +451,7 @@ use hashbrown::HashSet as CapSet;
 
             /// Deferred emission has already computed liveness. Immediate emission also
             /// records the called routines as edges in the live graph.
-            pub(in crate::run::make_one) fn extra_declarations<'a>(
+            pub(in crate::run::make_one) fn extra_declarations(
                 called: &[Declared<'_>],
                 mut record_live: Option<&mut dyn FnMut(Symbol)>,
             ) -> (SharedRows, CapSet<Symbol, foldhash::fast::FixedState>) {
@@ -2447,7 +2446,7 @@ fn finish_make_timing(core: &mut MakerCore, made_from: Option<core::time::Durati
 /// [`Maker::build_lir`] (LIR extraction for export LTO). All per-function transient data
 /// allocates in `fn_alloc` (the worker tile or [`MakerState::fn_frame`]).
 #[expect(clippy::too_many_arguments, reason = "The shared lowering loop takes its explicit worker state and output sink")]
-fn run_instance_loop<'f, P: FrontEnd, T: Typing<P>>(
+fn run_instance_loop<P: FrontEnd, T: Typing<P>>(
     program: &mut P,
     typing: &mut T,
     core: &mut MakerCore,
@@ -3323,7 +3322,7 @@ struct AskProgress {
     seen: CapSet<AskKey, foldhash::fast::FixedState>,
 }
 
-impl<'a> AskProgress {
+impl AskProgress {
     fn new() -> Self {
         Self { rounds: 0, stalled: 0, seen: CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
@@ -3384,7 +3383,7 @@ fn object_missing(e: &RunError) -> Option<ItemKey> {
 /// a closure's parent arguments included), each once, whose row the make takes from its head.
 /// Each distinct node is visited once (ground types are interned: one id per type), so the
 /// walk is linear in the arguments' distinct nodes; bounded (rule 18).
-fn held_owners<'a, P: FrontEnd>(program: &P, ground: blaze_typeck::PTys<'_>, args: blaze_typeck::List, tabled: ItemKey) -> Result<Held, RunError> {
+fn held_owners<P: FrontEnd>(program: &P, ground: blaze_typeck::PTys<'_>, args: blaze_typeck::List, tabled: ItemKey) -> Result<Held, RunError> {
     let malformed = |_| RunError::OneBody { key: tabled, why: "an instance's ground arguments refer past their table (make_one.rs `held_owners`)" };
     let slice = ground.list(args).map_err(malformed)?;
     held_owners_slice(program, ground, slice, Some(tabled), tabled)
@@ -3392,7 +3391,7 @@ fn held_owners<'a, P: FrontEnd>(program: &P, ground: blaze_typeck::PTys<'_>, arg
 
 const MOST_NODES: usize = 1 << 20;
 
-fn held_owners_slice<'a, P: FrontEnd>(
+fn held_owners_slice<P: FrontEnd>(
     program: &P,
     ground: blaze_typeck::PTys<'_>,
     roots: &[blaze_typeck::PTy],
@@ -4656,7 +4655,7 @@ fn verify_instance_in<P: FrontEnd, T: Typing<P>>(
 
 /// A reference may be used both by a call and as a value. The value wins.
 /// Mark by directory place, since several RefIds can name the same target.
-fn address_uses<'a>(
+fn address_uses(
     view: blaze_lir::View<'_>, count: usize
 ) -> Result<CapVec<bool>, BuildError> {
     use blaze_lir::func::{AsmOperandKind, RefId};
@@ -4696,7 +4695,7 @@ enum DirectCalls {
 
 /// Extracts sorted, deduplicated direct `Space::Func` callee symbols from a verified LIR view
 /// (`Op::Call`, `Op::Invoke`, `Op::TailCall`), excluding `Op::FuncAddr` and C externs.
-fn extract_lir_direct_calls<'f>(
+fn extract_lir_direct_calls(
     view: blaze_lir::View<'_>,
     funcs: &[Callee<'_>],
     selection: DirectCalls,
@@ -4715,7 +4714,7 @@ fn extract_lir_direct_calls<'f>(
     resolve_direct_calls(places, funcs)
 }
 
-fn resolve_direct_calls<'f>(
+fn resolve_direct_calls(
     places: impl Iterator<Item = usize>,
     funcs: &[Callee<'_>],
 ) -> CapVec<[u8; 32]> {
@@ -5319,7 +5318,7 @@ fn parse_max_state_bytes_budget(text: &str) -> blaze_lir::coroutine_machine::Mac
 /// entry (`(state: ptr, answer: ptr, out: ptr) -> (DO_STATUS_ASK | DO_STATUS_DONE, point)`),
 /// verifying both `step` and `on_cancel` plus `zero_pin_proven` before handing the built LIR to
 /// Phase 2 emission.
-fn build_do_machine_instance<'a>(
+fn build_do_machine_instance(
     view: &blaze_typeck::BodyView<'_>,
     checked: &Checked<'_>,
     sig: &blaze_typeck::FnSig<'_>,
@@ -5967,7 +5966,7 @@ enum Named1<'p> {
 /// build_from's reference loop for one reference, by name: a closure's, a coroutine's or a
 /// shim's instance tabled as its owner; a trait's fn as the selected impl's; an outside fn by
 /// its C name. A reference with no instance is this instance's refusal (no stub on this path).
-fn name_ref<'p, 'f, P: FrontEnd>(
+fn name_ref<'p, P: FrontEnd>(
     program: &'p P,
     asking: &Asking<'_, P>,
     ground: &mut PortableTys<'static>,
@@ -6212,7 +6211,7 @@ const MAX_WALK_NODES: usize = crate::front2::poly_canon::MAX_TYPE_WALK_NODES;
 ///
 /// Complexity: O(|reachable|) time and space instead of O(|tys.nodes()|), completely independent
 /// of unrelated types interned in a shared `Store.tys` arena (Rules 16, 18, 25).
-fn walk_ty_roots<'a>(
+fn walk_ty_roots(
     tys: blaze_typeck::PTys<'_>,
     roots: &[PTy],
     lists: &[List],
@@ -6423,7 +6422,7 @@ impl AnalysisFacts for LangFacts {
 
 /// Keep the field buffers alive only for analysis. The resulting graph borrows
 /// scratch independently of the program and the temporary input slices.
-fn analyze_loaded_adts<'a, P: FrontEnd>(
+fn analyze_loaded_adts<P: FrontEnd>(
     program: &P,
     flags: &[(ItemKey, bool)],
     facts: &LangFacts,
@@ -6599,7 +6598,7 @@ impl<P: FrontEnd> AnalysisFacts for WitnessFreeFacts<'_, '_, P> {
 /// worker-local `QueryCache::poly_walk_plan` and command-scoped `SharedLazyFront::poly_witness_free`
 /// using ONLY immutable head/signature/item-text/impl-header/ADT-field facts (zero `check_one`,
 /// zero `try_ensure`, Rule 25).
-fn cached_witness_free_poly_plan<'f, P: FrontEnd>(
+fn cached_witness_free_poly_plan<P: FrontEnd>(
     program: &P,
     cache: &core::cell::RefCell<QueryCache>,
     callee_key: ItemKey,
@@ -7425,7 +7424,7 @@ impl<P: FrontEnd> crate::front2::poly_canon::AnalysisFacts for WitnessFacts<'_, 
     }
 }
 
-fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
+fn prepare_witness_trampoline_plan<P: FrontEnd>(
     program: &mut P,
     core: &mut MakerCore,
     i: usize,
@@ -7635,8 +7634,8 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
                         let crate::front2::poly_canon::WitnessEnumPayload::Parameter(idx) = p else {
                             return false;
                         };
-                        args.get((idx as usize)).is_some_and(|&arg| {
-                            matches!(tys.node(arg), Ok(PNode::Param(gp)) if active_witness.as_slice().get((gp as usize)).copied().flatten() == Some(CanonLevel::WitnessByVal))
+                        args.get(idx as usize).is_some_and(|&arg| {
+                            matches!(tys.node(arg), Ok(PNode::Param(gp)) if active_witness.as_slice().get(gp as usize).copied().flatten() == Some(CanonLevel::WitnessByVal))
                         })
                     });
                     if !has_byval {
@@ -7646,11 +7645,11 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
                         let crate::front2::poly_canon::WitnessEnumPayload::Parameter(idx) = p else {
                             continue;
                         };
-                        let Some(&arg) = args.get((idx as usize)) else {
+                        let Some(&arg) = args.get(idx as usize) else {
                             bad_enum = true;
                             return;
                         };
-                        if matches!(tys.node(arg), Ok(PNode::Param(gp)) if active_witness.as_slice().get((gp as usize)).copied().flatten() == Some(CanonLevel::WitnessByVal)) {
+                        if matches!(tys.node(arg), Ok(PNode::Param(gp)) if active_witness.as_slice().get(gp as usize).copied().flatten() == Some(CanonLevel::WitnessByVal)) {
                             continue;
                         }
                         let Ok(concrete) = blaze_build::instance::ground(
@@ -7860,7 +7859,7 @@ fn quotient_signature<P: FrontEnd>(program: &P, row: usize) -> bool {
 /// instance)` BEFORE lowering/building/emitting an identical-layout generic instantiation.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "Reuse planning needs the worker context and the exact instance and sink")]
-fn prepare_poly_instance_reuse<'f, P: FrontEnd, T: Typing<P>>(
+fn prepare_poly_instance_reuse<P: FrontEnd, T: Typing<P>>(
     program: &mut P,
     typing: &mut T,
     core: &mut MakerCore,
@@ -8372,7 +8371,7 @@ fn checked_quotient(
     Ok(Some((canonical.rep_list, canonical.shape_key)))
 }
 
-fn poly_arg_infos<'f, P: FrontEnd>(
+fn poly_arg_infos<P: FrontEnd>(
     (args, usage): (&[PTy], &[ParamUse]),
     program: &P,
     world: &Recorded<'_>,
@@ -8489,7 +8488,7 @@ fn trivial_thin_pointee(node: PNode) -> bool {
 
 /// Computes concrete [`ArgInfo`] through `world`, propagating lazy-load gaps as
 /// `asks_again` errors so Phase 2 loads missing facts deterministically before retrying.
-fn poly_arg_info<'f, P: FrontEnd>(
+fn poly_arg_info<P: FrontEnd>(
     ty: PTy,
     (need_level, observes_drop): (CanonLevel, bool),
     program: &P,
@@ -8582,7 +8581,7 @@ fn poly_arg_info<'f, P: FrontEnd>(
 /// One canonical home (Rule 30) shared by [`vtable_rows`] (mapping all `!needs_drop` vtable
 /// drop slots to ONE canonical `drop_glue::<()>` symbol) and [`canonicalize_callee`] (collapsing
 /// `drop_glue` / `drop_in_place` calls).
-fn is_noop_drop_ty<'f, P: FrontEnd>(
+fn is_noop_drop_ty<P: FrontEnd>(
     ty: PTy,
     program: &P,
     world: &Recorded<'_>,
@@ -8661,7 +8660,7 @@ enum PointeeUse {
 
 /// Thin pointees share `()`, slices and `str` share `[u8]`. Other DSTs stay concrete.
 /// Only drop glue observes the destructor. Check the ABI first to avoid speculative reads.
-fn canonical_pointee<'f, P: FrontEnd>(
+fn canonical_pointee<P: FrontEnd>(
     (ty, usage): (PTy, PointeeUse),
     program: &P,
     world: &Recorded<'_>,
@@ -8744,7 +8743,7 @@ fn canonical_size_align_carrier_ty(
 ///   transitive closure plus `Adt` / `DropImpl` reads for every ADT in `adt_deps` and every
 ///   canonicalized ground argument via `world` (`Recorded`).
 #[expect(clippy::too_many_arguments, reason = "Callee resolution uses explicit front-end facts, layout state, and call identity")]
-fn canonicalize_callee<'f, P: FrontEnd>(
+fn canonicalize_callee<P: FrontEnd>(
     program: &P,
     asking: &Asking<'_, P>,
     world: &Recorded<'_>,
@@ -8973,7 +8972,7 @@ fn bodied<P: FrontEnd>(program: &P, checked: &[Option<Checked<'static>>], c: usi
 /// to `untabled`, as an untabled callee of a call does ([`Named1::Untabled`]): checked, then
 /// the instance made again. Each table's DATUM goes onto `data` by its symbol, each once (the
 /// entry carries it: code_records.rs `VtableDatum`), when every word of it is named.
-fn vtable_rows<'f, P: FrontEnd>(
+fn vtable_rows<P: FrontEnd>(
     program: &P,
     asking: &Asking<'_, P>,
     ground: &mut PortableTys<'static>,
@@ -9760,7 +9759,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
 
     /// Builds verified LIR and resolved outside references for one instance without emitting
     /// machine code yet (used by [`export_lto`] for whole-program cross-function inlining).
-    pub(crate) fn build_lir<'a>(&mut self, grant: &G, tabled: ItemKey, name: &[u8]) -> Result<BuiltLir, RunError> {
+    pub(crate) fn build_lir(&mut self, grant: &G, tabled: ItemKey, name: &[u8]) -> Result<BuiltLir, RunError> {
 
         self.build_lir_in(grant, tabled, name)
     }

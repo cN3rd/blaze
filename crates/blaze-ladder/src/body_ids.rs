@@ -519,7 +519,7 @@ pub(super) fn slice_range<T>(buf: &[T], range: (u32, u32)) -> Option<&[T]> {
     buf.get(start..end)
 }
 
-impl<'a> WalkEdgeCache {
+impl WalkEdgeCache {
     /// Creates an empty edge cache backed by `alloc`.
     pub fn new() -> WalkEdgeCache {
         WalkEdgeCache {
@@ -658,7 +658,7 @@ impl<'a> WalkEdgeCache {
 
     /// Encodes the entire edge cache into a deterministic `BLZCEG01` byte image (entries sorted
     /// ascending by `(symbol, content_digest)`, Rule 25).
-    pub fn encode<'b>(&self) -> Result<CapVec<u8>, EntryError> {
+    pub fn encode(&self) -> Result<CapVec<u8>, EntryError> {
         let mut order = {
             let mut order = CapVec::with_capacity(self.entries.len());
             order.extend(0..self.entries.len());
@@ -1060,7 +1060,7 @@ pub struct DeclaredList {
     thread_locals: CapVec<ItemKey>,
 }
 
-impl<'a> DeclaredList {
+impl DeclaredList {
     pub fn new() -> DeclaredList {
         DeclaredList {
             rows: CapVec::new(),

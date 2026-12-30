@@ -38,7 +38,6 @@
 //! The set of pairs asked is the set met; each answer is the buckets' own (asked again, it is a
 //! lookup), and nothing else is kept.
 
-use std::alloc::Global;
 use std::boxed::Box;
 use std::format;
 use std::vec::Vec;

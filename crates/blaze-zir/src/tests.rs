@@ -1,8 +1,8 @@
-use super::{ Bodies, Edition, Extensions, HeaderError, ItemIdx, ItemKind, ItemMetadata, NONE,
+use super::{ Edition, Extensions, HeaderError, ItemIdx, ItemKind, ItemMetadata, NONE,
     OutlineScratch, ParseError, RangeU32, RenderedItems, ReprMetadata,
     VerificationEnabled, ZirFile, ZirFlatView, ZirInst, ZirRecord, ZirRecordError, ZirSlab,
-    ZirTag, ZirView, blaze_flags, body, body_paths, detect_verification_enabled, file_items,
-    fingerprint, impl_header, inst_flags, item_flags, lower, lower_file, nested, record,
+    ZirTag, ZirView, blaze_flags, body, body_paths, detect_verification_enabled,
+    fingerprint, impl_header, inst_flags, item_flags, lower_file, nested, record,
     repr_flags,
 };
 

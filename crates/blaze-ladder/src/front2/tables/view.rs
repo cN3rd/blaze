@@ -305,7 +305,7 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     /// Each crate whose link facts (`proc_macro`, extern prelude, `Origin::ExternCrate` bindings)
     /// are inspected by the link closure gets one [`NameCell::Links`] read, instead of recording
     /// every crate's names and items sections whole.
-    fn linked<'a>(self, roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> {
+    fn linked(self, roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> {
         self.records.linked_logged(roots, |krate| {
             if let Some(prefix) = self.prefix(krate) {
                 self.cell(NameCell::Links { krate: prefix });
@@ -350,7 +350,7 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.module_origin(module)
     }
 
-    fn traits_in_scope<'b>(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
         self.records.traits_in_scope_logged(&NamesInto(self.reads), module)
     }
 

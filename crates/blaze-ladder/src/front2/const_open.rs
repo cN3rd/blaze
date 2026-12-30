@@ -397,7 +397,7 @@ pub(super) fn local_arg<'n, H: Heads + ?Sized, S: NamesSource<'n>>(
 mod tests {
     use crate::front2::project::{BodyRef, ProjectWorld};
     use crate::front2::source::NamesSource;
-    use crate::front2::tables::head_tests::{a, world_of};
+    use crate::front2::tables::head_tests::world_of;
     use std::format;
     use std::string::String;
 

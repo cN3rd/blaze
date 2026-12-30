@@ -1164,7 +1164,7 @@ mod tests {
     }
 
     /// Up to 200 drawn texts (ASCII) and columns.
-    fn drawn<'a>(tape: &Tape) -> Vec<(Vec<u8>, Vec<u8>)> {
+    fn drawn(tape: &Tape) -> Vec<(Vec<u8>, Vec<u8>)> {
         let count = tape.index(if cfg!(miri) { 20 } else { 201 }, "calls");
         let mut data = Vec::with_capacity(count);
         for _ in 0..count {

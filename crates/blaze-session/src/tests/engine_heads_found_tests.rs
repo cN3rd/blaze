@@ -19,7 +19,6 @@
 //! reader handed to the store before its commit is durable) and a key that omits the features
 //! (two values under one key) are each caught by the oracle.
 
-use super::engine_check_tests::{TestWorld, opts};
 
 use blaze_drive::Key;
 use blaze_drive::key::Tool;

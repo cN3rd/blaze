@@ -1089,7 +1089,7 @@ struct ExtraWalkSink<'w> {
     tls: Vec<ItemKey>,
 }
 
-impl<'w, 'wa, 'a> ExtraWalkSink<'w> {
+impl<'w> ExtraWalkSink<'w> {
     fn new_in(
         walk: &'w Walk,
         tls_getter: Symbol,
@@ -1197,7 +1197,7 @@ struct PgoLog {
     hot_call_edges: CapVec<(Symbol, Symbol)>,
 }
 
-impl<'a> PgoLog {
+impl PgoLog {
     fn with_capacity_in(cap: usize) -> Self {
         Self {
             body_heats: CapVec::with_capacity(cap),
@@ -1305,7 +1305,7 @@ fn hash_lto_callees<T: Copy>(
 
 /// Computes deterministic bottom-up Merkle `lto_key`s for every SCC in `sccs` (Rule 21, Rule 25).
 #[expect(clippy::too_many_arguments, reason = "bottom-up Merkle key computation over SCC graph, node table, options, routines, and persisted PGO")]
-fn compute_scc_lto_keys<'a>(
+fn compute_scc_lto_keys(
     nodes: &NodeTable,
     adj_offsets: &[u32],
     adj: &[u32],
@@ -1478,7 +1478,7 @@ fn classify_body_emit_profile(
 /// Classifies every body in the current SCC into its 3-tier [`EmitProfile`], returning
 /// `(batch_profiles, pre_loop_heats)` in exact `0..bn` order (Rule 21, Rule 25).
 #[expect(clippy::too_many_arguments, reason = "pre-batch 3-tier EmitProfile classification over mod_bodies, origins, policy, persisted PGO, runner, and allocators")]
-fn classify_batch_emit_profiles<'a, R: LtoRunner>(
+fn classify_batch_emit_profiles<R: LtoRunner>(
     mod_bodies: &[ModuleBody],
     batch_origins: &[BatchOrigin],
     policy: AotTierPolicy,
@@ -3128,7 +3128,7 @@ const EMPTY_CALLEES: &[usize] = &[];
 ///   `> 8` FP) helpers whose every caller in the entire program lives in the same SCC and passes
 ///   `can_use_internal_fast_a64(..., Caller)`.
 #[expect(clippy::too_many_arguments, reason = "Zero-ABI module planning over post-LTO SCC, external-ref proof, hot mask, frontier, and machine")]
-fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
+fn plan_batch_zero_abi<F: FrontierView + ?Sized>(
     lto_slice: &[BatchLtoBody],
     origins_slice: &[BatchOrigin],
     batch_by_sym: &SymIndexMap,
@@ -3420,7 +3420,7 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
 
 /// Ranks hot symbols across all optimized bodies from precomputed [`BodyHeat`]s and post-LTO
 /// direct call edges (deterministic: hot leaves first, then 1-hop callers, then other hot bodies; Rule 25).
-fn rank_hot_symbols_from_heats<'a, 's>(
+fn rank_hot_symbols_from_heats(
     body_heats: &[BodyHeat],
     call_edges: &[(Symbol, Symbol)],
 ) -> CapVec<Symbol> {
@@ -3582,7 +3582,7 @@ fn lpt_sort_missed_sccs(
 /// where `self_weight(scc) = sum_{u in scc} body_bytes_est[u] + out_deg * 32 + comp_len * 64`.
 /// Heavy straggler SCCs and deep critical chains always launch first while tiny leaves fill the
 /// gaps beside them (Rule 100: zero batch barriers, minimal tail latency).
-fn compute_scc_lpt_critical_path_priorities<'a>(
+fn compute_scc_lpt_critical_path_priorities(
     sccs: &SccOrder,
     adj_offsets: &[u32],
     scc_callers_offsets: &[usize],
@@ -3626,7 +3626,7 @@ fn compute_scc_lpt_critical_path_priorities<'a>(
 /// machine-code emission: hot opt bodies first, then descending by post-LTO `(insts, blocks)` so
 /// the largest post-inline functions always start at `t = 0`, breaking ties by `(node_idx, b_idx)`
 /// ascending (Rule 25).
-fn lpt_emit_order<'a, T: HasLirView>(
+fn lpt_emit_order<T: HasLirView>(
     lto_bodies: &[T],
     origins: &[BatchOrigin],
 ) -> CapVec<usize> {
@@ -3908,7 +3908,7 @@ struct ForeignStaticData {
     seen: CapSet<ItemKey, foldhash::fast::FixedState>,
 }
 
-impl<'a> ForeignStaticData {
+impl ForeignStaticData {
     fn copy(
         symbol: Symbol,
         text: &[u8],
@@ -3954,7 +3954,7 @@ struct VtableData {
     sources: CapSet<[usize; 2], foldhash::fast::FixedState>,
 }
 
-impl<'a> VtableData {
+impl VtableData {
     fn copy(source: &[VtableDatum], ) -> Self {
 
         let mut data = Self {
@@ -4120,7 +4120,7 @@ impl CompileSession {
     }
 
     #[expect(clippy::too_many_arguments, reason = "shared LTO machine emission, declaration and target verification")]
-    fn emit_lto<'a, 'd>(
+    fn emit_lto<'d>(
         plan: EmitPlan,
         heat: BodyHeat,
         hot_callees: Vec<Symbol>,
@@ -5053,7 +5053,7 @@ enum ParDecodeErr {
 }
 
 #[expect(clippy::too_many_arguments, reason = "upfront zero-decode LIR source routing + LPT size hints + coordinator fallback batch build")]
-fn prepare_missed_lir_sources<'a, B, R, C>(
+fn prepare_missed_lir_sources<B, R, C>(
     missed_nodes: &[usize],
     num_nodes: usize,
     walk_len: usize,
@@ -5328,7 +5328,7 @@ fn propagate_live_deps(
 }
 
 #[expect(clippy::too_many_arguments, reason = "Phase D transitive liveness, dead-strip skipping, and parallel surviving deferred emit")]
-fn finish_deferred_emit_phase<'w, 'wa, 'a, B, R, C>(
+fn finish_deferred_emit_phase<'w, B, R, C>(
     num_nodes: usize,
     eligible_rows: &[usize],
     nodes: &mut NodeTable,
@@ -5588,7 +5588,7 @@ where
 }
 
 #[expect(clippy::too_many_arguments, reason = "global upfront parallel + serial BLZOLT01 SCC cache-hit probe (zero wavefront barriers)")]
-fn probe_all_sccs_cache_hits<'w, 'wa, 'a, R, C>(
+fn probe_all_sccs_cache_hits<'w, R, C>(
     sccs: &SccOrder,
     node_lto_keys: &[Option<[u8; 32]>],
     eligible_rows: &[usize],
@@ -5904,7 +5904,7 @@ fn node_has_pgo_data(sym: Symbol, persisted_pgo: Option<&PgoSiteTable>) -> bool 
 
 /// Computes longest-path SCC depth (`0` for leaf SCCs, `1 + max(callee_depth)` otherwise) in
 /// `O(V + E)` over Tarjan's reverse-topological SCC order (`0..num_sccs`).
-fn compute_scc_depths<'a>(
+fn compute_scc_depths(
     num_sccs: usize,
     scc_callers_offsets: &[usize],
     scc_callers: &[u32],
@@ -6045,7 +6045,7 @@ fn quotient_lir_hash(
 /// - Guards every fold with `scc_depths[rep_scc] == scc_depths[dup_scc]` so redirecting
 ///   `dup_scc -> caller` edges to `rep_scc -> caller` is strictly acyclic by construction.
 #[expect(clippy::too_many_arguments, reason = "pre-emit parallel BLAKE3 content-hash dedup over missed singleton SCCs")]
-fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
+fn pre_emit_dedup_missed_singletons<R: LtoRunner>(
     walk: &Walk,
     machine: Machine,
     missed_nodes: &[usize],
@@ -6350,7 +6350,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
 /// remain addressable. Compact blaze-export layout folds these identical
 /// records and resolves relocations through the final ICF representative.
 #[expect(clippy::too_many_arguments, reason = "deterministic post-Phase-D materialization of pre-emit LIR dedup duplicates")]
-fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
+fn materialize_dedup_duplicates<C: ExportLtoCache>(
     num_nodes: usize,
     eligible_rows: &[usize],
     nodes: &mut NodeTable,
@@ -7115,7 +7115,7 @@ enum EmitPhase {
 }
 
 #[expect(clippy::too_many_arguments, reason = "coordinator outputs shared by DAG and surviving deferred emission")]
-fn absorb_emitted<'w, 'wa, 'a>(
+fn absorb_emitted<'w>(
     item: EmittedBatchItem,
     phase: EmitPhase,
     nodes: &mut NodeTable,
@@ -7249,7 +7249,7 @@ fn absorb_emitted<'w, 'wa, 'a>(
 }
 
 #[expect(clippy::too_many_arguments, reason = "deterministic ascending-SCC absorption of continuous Kahn DAG outputs and batched BLZOLT01 persistence")]
-fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
+fn absorb_dag_scc_outputs<'w, C: ExportLtoCache>(
     dag_results: Vec<SccDagOutput>,
     nodes: &mut NodeTable,
     adj_offsets: &[u32],
@@ -7466,7 +7466,7 @@ fn build_singleton_sccs(num_nodes: usize) -> SccOrder {
 /// (opaque `(sym, 0)` for non-inlineable callees; `(sym, 1, summary_hash, callee_lir_key)` for
 /// inlineable direct callees — zero transitive Merkle cascade and zero global state!).
 #[expect(clippy::too_many_arguments, reason = "item-incremental ThinLTO key computation over node table, direct call edges, per-item summaries, options, routines, and PGO")]
-fn compute_thin_lto_keys<'a>(
+fn compute_thin_lto_keys(
     nodes: &NodeTable,
     adj_offsets: &[u32],
     adj: &[u32],
@@ -7587,7 +7587,7 @@ fn build_pre_inline_body(
 /// Loads `BuiltLir` payloads for `nodes_to_load` once into `dest_slab` with zero double-decode
 /// and zero double-`take` from `in_memory_lir` or `lir_builder`.
 #[expect(clippy::too_many_arguments, reason = "loads missing BuiltLir rows into one reusable slab for ThinLTO summary + emit")]
-fn load_lirs_into_slab<'a, B, R, C>(
+fn load_lirs_into_slab<B, R, C>(
     nodes_to_load: &[usize],
     num_nodes: usize,
     walk_len: usize,
@@ -7689,7 +7689,7 @@ struct SccCallers {
     callers: CapVec<u32>,
 }
 
-impl<'a> SccCallers {
+impl SccCallers {
     fn from_edges(degrees: &[u32], edges: &[(u32, u32)]) -> Self {
         let num_sccs = degrees.len();
         let mut scc_callers_offsets = {

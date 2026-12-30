@@ -379,7 +379,7 @@ pub(super) fn ctor_world<'n, S: NamesSource<'n>, T>(
 #[test]
 fn variant_attributes_and_indexed_field_visibility_across_crates() {
     use super::index::IndexIn;
-    use super::tables::head_tests::{a, cells, world_of};
+    use super::tables::head_tests::{cells, world_of};
 
     let (names, sized, frame) = world_of(r#"#![no_std]
         pub enum Message {
@@ -433,7 +433,7 @@ fn variant_attributes_and_indexed_field_visibility_across_crates() {
 #[test]
 fn variant_construction_checks_the_marker_and_the_defining_crate() {
     use super::project::{BodyRef, ProjectWorld};
-    use super::tables::head_tests::{CORE, CORE_AT, a, paired_world_with_core};
+    use super::tables::head_tests::{CORE, CORE_AT, paired_world_with_core};
 
     const ENUMS: &str = r#"
         pub enum Message {
@@ -486,7 +486,7 @@ fn variant_construction_checks_the_marker_and_the_defining_crate() {
 #[test]
 fn checked_scopes_partition_one_cache_and_track_impl_edits() {
     use super::index::IndexIn;
-    use super::tables::head_tests::{Src, a, world_of};
+    use super::tables::head_tests::{Src, world_of};
 
     const WITH_IMPL: &str = "#![no_std]\npub trait Marker        {} impl Marker for u8 {}";
     let initial = world_of(WITH_IMPL);

@@ -14,7 +14,7 @@
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_toolchain::ToolchainView;
 
-use super::macro_side_names::{HOST, LOCK, Texts, a, graph, index_of, seen, toolchain};
+use super::macro_side_names::{HOST, LOCK, Texts, graph, index_of, seen, toolchain};
 use super::{Member, UnitsError, unit_crates};
 use crate::names::Why;
 use crate::resolve::resolve_crates;

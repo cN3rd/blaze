@@ -13,20 +13,17 @@ use blaze_code::record::Symbol as CodeSymbol;
 use blaze_export::{Entry, InitStatic};
 use blaze_ladder::body_ids::{self, BodyIds as _, LIR_STUB_MAGIC, RowKind, Scratch, Stepped, Walk};
 use blaze_ladder::code_records::{
-    CodeClass, CodeKey, Declared, EntryError, EntryView, ForeignStatic, InstanceNames, StoreError,
-    entry_under,
+    CodeClass, CodeKey, EntryError, EntryView, StoreError,
 };
 use blaze_ladder::front2::program::lazy::SharedLazyFrontHandle;
 use blaze_ladder::run::RunError;
 use blaze_ladder::run::closure::SharedTyping;
 use blaze_ladder::run::make_one::export_lto::{
-    ExportLtoMachine, LtoProducerId, prepare_built_lir_in_place,
+    ExportLtoMachine, LtoProducerId,
 };
 use blaze_ladder::run::make_one::{EmitMode, MOST_WALKED, Maker, RecordsProgram, Typing};
 use blaze_ladder::run::special::{EntryForm, Roots};
 use std::vec::Vec;
-use blaze_run::guarded::GuardedVec;
-use blaze_tier::record::{Declare, DeclaredKind, Declares, declare, encode, seal};
 use blaze_typeck::ItemKey;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -2911,7 +2908,7 @@ pub(super) fn stage_export_walk(
             }
         }
     }
-    let mut walk_ns = inputs.phases.since(walk_began);
+    let walk_ns = inputs.phases.since(walk_began);
     drop(serial_made_buf);
 
     if !failures.is_empty() {

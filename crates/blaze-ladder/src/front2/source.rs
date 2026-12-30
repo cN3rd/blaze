@@ -69,7 +69,7 @@ enum BoundedMemoTryError<E> {
     Memo,
 }
 
-impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<K, V> {
+impl<K: core::hash::Hash + Eq, V: Copy> BoundedMemo<K, V> {
     fn new(most: usize) -> Self {
 
         Self { map: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))), most }
@@ -282,7 +282,7 @@ pub trait NamesSource<'n>: Copy {
     /// rule): each crate's extern prelude and each `extern crate` it writes, transitively, a
     /// proc-macro unit reached never linked. `None`: a fact of a crate's links not answered
     /// (filed in the log).
-    fn linked<'a>(self, roots: &[usize]) -> Option<Result<super::linked::Linked, super::linked::RootsError>>;
+    fn linked(self, roots: &[usize]) -> Option<Result<super::linked::Linked, super::linked::RootsError>>;
 
     /// The index of Rust's `std` among the crates (`Some(None)`: the program has none).
     fn sysroot_std(self) -> Option<Option<usize>>;
@@ -311,11 +311,11 @@ pub trait NamesSource<'n>: Copy {
     }
 
     /// Question 2: the traits method resolution may use in `module`, sorted.
-    fn traits_in_scope<'b>(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError>;
+    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError>;
 
     /// Traits a glob of `target` can import at `caller`. Sources must establish
     /// visibility from the caller before returning any traits.
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError>;
+    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError>;
 
     /// Question 3: an enum's variants, in declaration order, as the source holds them: read in
     /// place, never copied per question ([`VariantRows`]).
@@ -759,7 +759,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         self.crates().get(krate).map(|c| c.crate_root.features.binary_search(&name).is_ok())
     }
 
-    fn linked<'a>(self, roots: &[usize]) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
+    fn linked(self, roots: &[usize]) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         Some(super::linked::Linked::of(self, roots))
     }
 
@@ -793,11 +793,11 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         Some(if self.anonymous(module) { ModuleOrigin::AnonBlock } else { ModuleOrigin::Named })
     }
 
-    fn traits_in_scope<'b>(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
         Names::traits_in_scope(self, module)
     }
 
-    fn traits_exported_for<'b>(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
         Names::traits_exported_for(self, target, caller)
     }
 
@@ -2161,13 +2161,13 @@ impl<'n> Records<'n> {
     }
 
     /// [`NamesSource::traits_in_scope`] with every cell consulted put in `sink`.
-    pub(crate) fn traits_in_scope_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    pub(crate) fn traits_in_scope_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey) -> Result<Vec<ItemKey>, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         names::traits_in_scope::<&'n str, _>(&logged, module)
     }
 
     /// [`NamesSource::traits_exported_for`] with every cell consulted put in `sink`.
-    pub(crate) fn traits_exported_for_logged<'b>(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    pub(crate) fn traits_exported_for_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         names::traits_exported_for::<&'n str, _>(&logged, target, caller)
     }
@@ -2370,7 +2370,7 @@ impl<'n> Records<'n> {
     /// whose `NamesRecord` / `ItemsRecord` is inspected (both reached crates and `proc_macro`
     /// checks on their targets), so [`super::tables::view::Tables::linked`] records exact
     /// [`blaze_scope::names_cells::NameCell::Links`] cells instead of whole-crate sections.
-    pub(in crate::front2) fn linked_logged<'a>(
+    pub(in crate::front2) fn linked_logged(
         &'n self,
         roots: &[usize],
         touch: impl Fn(usize),
@@ -2607,7 +2607,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     /// the names library's, already made) adds no link. `extern crate name as _;` binds no
     /// name, so no scope holds it: such a crate is linked only if something else names it
     /// (the end form: the items record's `extern crate` row with its target crate).
-    fn linked<'a>(self, roots: &[usize]) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
+    fn linked(self, roots: &[usize]) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         self.linked_logged(roots, |_| {})
     }
 
@@ -2661,7 +2661,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         names::written_module::<&'n str, _>(self, module, n)
     }
 
-    fn traits_in_scope<'b>(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
         names::traits_in_scope::<&'n str, _>(self, module)
     }
 

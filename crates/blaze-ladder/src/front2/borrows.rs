@@ -470,7 +470,7 @@ pub struct BorrowVerdict {
     pub within: Option<(u32, u32)>,
 }
 
-impl<'a> BorrowVerdict {
+impl BorrowVerdict {
     fn new() -> BorrowVerdict {
         BorrowVerdict { findings: Vec::new(), refused: None, within: None }
     }
@@ -712,7 +712,7 @@ pub(crate) struct ReadBy<'f> {
     tys: tc::PTys<'f>,
 }
 
-impl<'a> BorrowFacts {
+impl BorrowFacts {
     /// These facts with `regions`, the head records' region facts, and `tys`, the table their
     /// columns are laid over (`r.store.tys.view()`), as the lowering's [`Facts`].
     pub(crate) fn read_by<'f>(&'f self, regions: &'f dyn RegionFacts, tys: tc::PTys<'f>) -> ReadBy<'f> {
@@ -1449,7 +1449,7 @@ pub enum ImplsUnknown {
 /// fn's text is read: the lowering reads the signature column itself, [`BorrowFacts::read_by`]).
 /// THE ONE HOME of this gathering: the command
 /// ([`ProjectWorld::check_borrows`]) and the census (tests/flow_census.rs) both call it.
-pub(crate) fn gather_facts<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, c: &tc::Checked<'_>, langs: BorrowLangs) -> BorrowFacts {
+pub(crate) fn gather_facts<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, c: &tc::Checked<'_>, langs: BorrowLangs) -> BorrowFacts {
     gather_facts_planted(r, owner, c, langs, FactsPlant::None)
 }
 
@@ -1491,7 +1491,7 @@ pub enum FactsPlant {
 
 /// [`gather_facts`] with one provider turned off ([`FactsPlant`]).
 #[doc(hidden)]
-pub(crate) fn gather_facts_planted<'n, 'a, S: NamesSource<'n>>(
+pub(crate) fn gather_facts_planted<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: tc::ItemKey,
     c: &tc::Checked<'_>,
@@ -1516,7 +1516,7 @@ struct GatherWork {
     selected: Vec<(u128, Option<tc::Name>)>,
 }
 
-impl<'a> GatherWork {
+impl GatherWork {
     fn new() -> Self {
         Self {
             items: Vec::new(),
@@ -1527,7 +1527,7 @@ impl<'a> GatherWork {
     }
 }
 
-fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
+fn gather_facts_in<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: tc::ItemKey,
     c: &tc::Checked<'_>,
@@ -1625,7 +1625,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
 // `L: LoadItems<'a>` where `trait LoadItems<'a>: 'a` implies `L: 'a`). Each inspected
 // trait's direct `Self` supertraits and `Self: 'r` outlives bounds are filed as a
 // `BorrowHead` read row (rule 21).
-fn collect_owner_param_traits<'n, 'a, S: NamesSource<'n>>(
+fn collect_owner_param_traits<'n, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     owner: tc::ItemKey,
     langs: BorrowLangs,
@@ -1737,7 +1737,7 @@ struct CopySupers {
     recorded: Set<tc::ItemKey, foldhash::fast::FixedState>,
 }
 
-impl<'a> CopySupers {
+impl CopySupers {
     fn new() -> Self {
         Self {
             direct: Vec::new(),
@@ -1764,7 +1764,7 @@ impl<'a> CopySupers {
     }
 }
 
-fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
+fn gather_owner_param_bounds<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: tc::ItemKey,
     langs: BorrowLangs,
@@ -1904,7 +1904,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
 // Ensure callees, FnDef value items, selected impls, and supertrait heads BEFORE collecting
 // ADTs so every ADT named inside a signature, selected impl header/assoc value, or supertrait
 // clause gets its `AdtFacts` and variances (preventing `Count/Contract/AdtLifetimes`).
-fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
+fn gather_callees_and_seeds<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     g: &mut BorrowFacts,
@@ -2138,7 +2138,7 @@ impl super::body_host::BodySources for ViewSources<'_> {
     fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
         self.inner.seen(krate)
     }
-    fn shown_file<'a>(&self, krate: usize, path: &str) -> Option<std::string::String> {
+    fn shown_file(&self, krate: usize, path: &str) -> Option<std::string::String> {
         self.observe();
         self.inner.shown_file(krate, path)
     }
@@ -2146,7 +2146,7 @@ impl super::body_host::BodySources for ViewSources<'_> {
         self.observe();
         self.inner.script_file(krate, path)
     }
-    fn run_proc_macro<'a>(&self, krate: usize, def: &blaze_expand::MacroDefinition, call: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
+    fn run_proc_macro(&self, krate: usize, def: &blaze_expand::MacroDefinition, call: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
         self.observe();
         self.inner.run_proc_macro(krate, def, call)
     }
@@ -2363,7 +2363,7 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
     Ok(summary)
 }
 
-fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
+fn gather_callee_param_views<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, items: &[u128],
     out: &mut Vec<(u128, u16, tc::FieldView)>,
 ) -> Result<(), FactUnread> {
@@ -2445,7 +2445,7 @@ fn callee_facts(tys: tc::PTys<'_>, f: &super::heads::FnHead<'_>) -> CalleeFacts 
     CalleeFacts { writes_lifetimes: f.qualifiers.writes_lifetimes(), self_ref, c_variadic: f.c_variadic }
 }
 
-fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
+fn gather_selected_impls_and_traits<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     g: &mut BorrowFacts,
@@ -2595,7 +2595,7 @@ fn ensure_selected_impls<'n, S: NamesSource<'n>>(
 // Ensure trait heads transitively through supertraits, trait where-clauses, associated-type
 // item bounds, and nested alias traits so `regions.clauses` and `assoc_items` are loaded for
 // supertrait elaboration in `blaze-borrow`.
-fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
+fn gather_transitive_trait_heads<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: tc::ItemKey,
     g: &mut BorrowFacts,
@@ -2707,7 +2707,7 @@ fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
 // key bounded by `Copy` (or a subtrait of `Copy`) in the owner's `where` clauses (e.g. `where
 // UInt<Ui, Bi>: Copy` in `typenum`) so `gather_inst_drop_and_copy` routes that ADT through
 // per-instantiation `eval_body_copy` instead of the generic `copy_args` fast path.
-fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
+fn gather_alias_copy<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     copy_tr: tc::ItemKey,
@@ -2835,7 +2835,7 @@ fn copy_subject(node: tc::PNode) -> Option<(tc::ItemKey, Option<tc::Name>)> {
 // Gather RPITIT synthetic metadata (`rpitit_opaques`, overriding `impl_fns`, and `Twin`
 // default opaque regions) before ADT/read collection so every overriding impl fn and Twin
 // opaque participates in ADT variance/outlives, read tracking (Rule 21), and signature facts.
-fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
+fn gather_rpitit_metadata<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts,
     work: &mut GatherWork,
@@ -3025,7 +3025,7 @@ fn clause_roots(regions: &dyn RegionFacts, key: tc::ItemKey, visit: &mut impl Fn
     }
 }
 
-fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
+fn collect_body_adts<'n, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     c: &tc::Checked<'_>,
     g: &BorrowFacts,
@@ -3052,7 +3052,7 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
     adts
 }
 
-fn gather_adt_rows<'n, 'a, S: NamesSource<'n>>(
+fn gather_adt_rows<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     adts: &[u128],
@@ -3073,7 +3073,7 @@ fn gather_adt_rows<'n, 'a, S: NamesSource<'n>>(
     }
 }
 
-fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
+fn gather_copy_drop<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     key: tc::ItemKey,
@@ -3117,7 +3117,7 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
     (copy, copy_need, drop_impl.ok())
 }
 
-fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
+fn gather_one_adt<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     k: u128,
@@ -3379,7 +3379,7 @@ fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
     }
 }
 
-fn ensure_deref_selected_impls<'n, 'a, S: NamesSource<'n>>(
+fn ensure_deref_selected_impls<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts,
     selected: &mut Vec<(u128, Option<tc::Name>)>
@@ -3394,7 +3394,7 @@ fn ensure_deref_selected_impls<'n, 'a, S: NamesSource<'n>>(
     }
 }
 
-fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
+fn gather_head_reads_and_shapes<'n, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     param_outlives: &[(u32, tc::regions::Region)],
@@ -3513,7 +3513,7 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
 // blaze-borrow one_call.rs `clause_of`), whether or not such a node was interned
 // yet. The census (wave-1119): 54,907 `Count` refusals named an alias's lifetimes "not
 // filed". The count itself is the one read below (rule 21).
-fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
+fn gather_trait_and_alias_counts<'n, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     work: &GatherWork,
@@ -3577,7 +3577,7 @@ struct TypeWalk {
     seen: Set<u32, foldhash::fast::FixedState>,
 }
 
-impl<'a> TypeWalk {
+impl TypeWalk {
     fn new() -> Self {
         Self { stack: Vec::new(), seen: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
@@ -3649,7 +3649,7 @@ impl<'a> TypeWalk {
     }
 }
 
-fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
+fn walk_store_trait_and_alias_counts<'n, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     owner: tc::ItemKey,
     work: &GatherWork,
@@ -3983,7 +3983,7 @@ fn adt_variances_in(table: &super::adt_facts::AdtFactsTable, key: u128, list: &m
 /// parameters first, as the impl does: heads_regions.rs `impl_header_regions`). A trait's member
 /// assumes no header. Each laid by the one region counter; one not read is the answer's
 /// refusal, by name ([`super::adt_facts::ImpliedRefusal`]).
-fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: tc::ItemKey) -> super::adt_facts::ImpliedInput {
+fn owner_implied_input<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: tc::ItemKey) -> super::adt_facts::ImpliedInput {
     let mut input = super::adt_facts::ImpliedInput::new();
     let arity = super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names };
     let reader = r.store.regions.reader();
@@ -4021,7 +4021,7 @@ fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner
 /// fields' region columns (head_record.rs `RegionReader::field`, the one home of a field's
 /// regions) and solved group by group. An ADT whose head cannot be made is a typed refusal,
 /// and so is every ADT whose answer needs it.
-fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128]) -> super::adt_facts::AdtFactsTable {
+fn adt_facts_of<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128]) -> super::adt_facts::AdtFactsTable {
     use super::adt_facts::{AdtFactsInput, AdtFactsRefusal, MOST_ADTS};
     use super::adt_variance::{AdtLang, MOST_LAID_NODES, children};
     let cell = r.index.lang("unsafe_cell").map(checker_of);
@@ -4295,7 +4295,7 @@ fn append_fact_reads(facts: &BorrowFacts, reads: &mut impl Extend<Read>) {
 /// (rule 21). A body whose table cannot be viewed, or whose facts were not all read
 /// ([`BorrowFacts::unread`], [`BorrowFacts::unknown`]), lowers no block: each stalled row is
 /// then `FutureWitness` by `decide_stalled_goals`, never a pass (rule 3).
-pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
+pub(super) fn witness_and_decide<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     done: &tc::Checked<'_>,
@@ -4431,7 +4431,7 @@ impl CallArguments {
 /// A checked record retains the resolved callee but omits the extras report.
 /// Replay the checker binder for labels. Positional omissions need no plan:
 /// both lowerers map the supplied prefix and use the full signature for the tail.
-pub(super) fn call_arguments<'a>(
+pub(super) fn call_arguments(
     store: &super::heads::Store<'_>, body: &Body<'_>, view: tc::BodyView<'_>, done: &tc::Checked<'_>,
     project: impl Fn(tc::ExprId) -> Option<tc::ExprId>
 ) -> Result<CallArguments, super::check::CheckFail> {
@@ -4729,7 +4729,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
 /// is a closure's and blaze-borrow `requirement` maps it) or else a `NestedOutlives`
 /// refusal. `true`: the body's check stops here (`verdict.refused` is set, `within` with it).
 #[expect(clippy::too_many_arguments, reason = "the flow, its parameters, which flow, the body's view, the closure's externals and env-escape list, the two outputs and the allocator")]
-fn file_flow<'a>(
+fn file_flow(
     flow: &Flow,
     params: &[blaze_typeck::borrow_air::ParamOrigin],
     of: FlowOf,
@@ -4898,20 +4898,20 @@ fn show_facts(facts: ReadBy<'_>, out: &mut (dyn core::fmt::Write + '_)) -> core:
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// As [`ProjectWorld::check_borrows`], writing each flow the borrow check ran over to `show`
     /// ([`show_flow`]'s form) before its check: a test's view of why a finding was made.
-    pub fn check_borrows_shown<'a>(&mut self, body: BodyRef<'n>, show: &mut (dyn core::fmt::Write + '_)) -> (BodyVerdict, BorrowVerdict) {
+    pub fn check_borrows_shown(&mut self, body: BodyRef<'n>, show: &mut (dyn core::fmt::Write + '_)) -> (BodyVerdict, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::Flow(show), FactsPlant::None)
     }
 
     /// As [`ProjectWorld::check_borrows`] with one fact provider turned off ([`FactsPlant`]):
     /// a test's control only.
     #[doc(hidden)]
-    pub fn check_borrows_planted<'a>(&mut self, body: BodyRef<'n>, plant: FactsPlant) -> (BodyVerdict, BorrowVerdict) {
+    pub fn check_borrows_planted(&mut self, body: BodyRef<'n>, plant: FactsPlant) -> (BodyVerdict, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::None, plant)
     }
 
     /// Checks one body's types ([`ProjectWorld::check`]: its verdict unchanged) and then, when
     /// they were checked clean, its moves and borrows (as [`ProjectWorld::check_borrows_in`]).
-    pub fn check_borrows<'a>(&mut self, body: BodyRef<'n>) -> (BodyVerdict, BorrowVerdict) {
+    pub fn check_borrows(&mut self, body: BodyRef<'n>) -> (BodyVerdict, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::None, FactsPlant::None)
     }
 
@@ -4924,11 +4924,11 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// a required typing side effect cannot be restored. `Some` can contain errors/refusals.
     /// The returned type verdict holds fresh borrow facts, with `reads: None`: canonical
     /// records omit type reads and lint findings, which the caller must retain separately.
-    pub fn check_borrows_from_checked<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>) -> Option<(BodyVerdict, BorrowVerdict)> {
+    pub fn check_borrows_from_checked(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>) -> Option<(BodyVerdict, BorrowVerdict)> {
         self.replay_borrows(body, checked, Inspection::None)
     }
 
-    fn replay_borrows<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>) -> Option<(BodyVerdict, BorrowVerdict)> {
+    fn replay_borrows(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>) -> Option<(BodyVerdict, BorrowVerdict)> {
         let mut outcome = None;
         let mut reads = Vec::new();
         let verdict = self.check_from_checked_then(body, checked, |r, lowered, done| {
@@ -4941,7 +4941,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// they were checked clean, its moves and borrows over the same lowered body and `Checked`
     /// record (nothing lowered or checked twice). A body whose types were not checked clean is
     /// [`BorrowRefused::Untyped`]: not checked, never clean.
-    fn check_borrows_in<'a>(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant) -> (BodyVerdict, BorrowVerdict) {
+    fn check_borrows_in(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant) -> (BodyVerdict, BorrowVerdict) {
         let mut outcome = None;
         let mut reads = Vec::new();
         let mut typed = None;
@@ -4970,7 +4970,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     }
 }
 
-fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
+fn borrow_and_decide<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, body: &Body<'n>, done: &tc::Checked<'_>, reads: &mut Vec<Read>,
     inspection: Inspection<'_, '_>, plant: FactsPlant
 ) -> (BorrowVerdict, Decision) {

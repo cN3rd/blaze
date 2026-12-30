@@ -786,7 +786,7 @@ impl<'w> TestTuiBridge<'w> {
 /// Continue driving an already-begun [`TestLoop`] whose initial `Effect::Look`s have been
 /// resolved and whose pending `Effect::Run`s are in `out`.
 #[expect(clippy::too_many_arguments, reason = "the driver's edge: each argument one seam of it")]
-fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes>(
+fn drive_pending<'a, 'r, 'm, Z: Zygotes>(
     machine: &mut TestLoop<'a, 'r>,
     mut out: Vec<Effect>,
     steps_left: usize,
@@ -916,7 +916,7 @@ struct OutputStream {
     hasher: Hasher,
 }
 
-impl<'o> OutputStream {
+impl OutputStream {
     fn new() -> Self {
         Self { tail: std::vec::Vec::new(), total: 0, hasher: Hasher::new(OUTPUT_DOMAIN) }
     }
@@ -941,7 +941,7 @@ impl<'o> OutputStream {
     }
 }
 
-impl<'o> Output {
+impl Output {
     pub(crate) fn new() -> Self {
         Self { stdout: OutputStream::new(), stderr: OutputStream::new() }
     }
@@ -1726,7 +1726,7 @@ mod pool_tests {
                 IsolationRoute::InProcessJitSfi
             }
 
-            fn run_in_process_row<'a>(&self, _: u32, _: Nanos) -> Option<TestExecOutcome> {
+            fn run_in_process_row(&self, _: u32, _: Nanos) -> Option<TestExecOutcome> {
                 Some(TestExecOutcome::Returned)
             }
         }
@@ -2299,7 +2299,7 @@ mod pool_tests {
     }
 }
 
-fn entry_roots<'a>(harness: bool, names: NamesRecords<'_>, test: LibKey, exports: &[LibKey], builder: Builder, )
+fn entry_roots(harness: bool, names: NamesRecords<'_>, test: LibKey, exports: &[LibKey], builder: Builder, )
     -> Result<Roots, blaze_ladder::run::special::RootsError>
 {
     let panic = builder.settings.panic;
@@ -2318,7 +2318,7 @@ pub(crate) struct RootsCache<T = Roots> {
     rows: hashbrown::HashMap<u32, T, foldhash::fast::FixedState>,
 }
 
-impl<'a, T> RootsCache<T> {
+impl<T> RootsCache<T> {
     pub(crate) fn new() -> Self {
         Self { rows: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
@@ -2946,7 +2946,7 @@ impl StderrCapture<'_> {
 
     /// Reads the last `min(self.bytes, OUTPUT_CAP)` bytes of captured stderr for panic message
     /// extraction after the child has exited and pipes have been drained.
-    fn tail_bytes<'a>(&self) -> Result<Vec<u8>, OneError> {
+    fn tail_bytes(&self) -> Result<Vec<u8>, OneError> {
         let want_u64 = self.bytes.min(OUTPUT_CAP as u64);
         let want = usize::try_from(want_u64).map_err(|_| OneError::CaptureBounds)?;
         let mut buf = { Vec::with_capacity(want) };
@@ -4128,7 +4128,7 @@ enum ChildCompletion {
     Other(How),
 }
 
-impl<'a> ChildCompletion {
+impl ChildCompletion {
     fn report(self, stderr: &str, expected: blaze_scope::tests_record::ShouldPanic<'_>) -> (How, std::string::String) {
         // The plan accepts any string for an empty expectation. Missing text cannot prove it.
         let needs_text = matches!(expected, blaze_scope::tests_record::ShouldPanic::WithMessage(""));

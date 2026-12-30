@@ -717,7 +717,7 @@ fn write_rust_str_escaped(out: &mut String, s: &str) {
 }
 
 /// Extracts the string literal argument of `#[blaze::tag("...")]` or `#[blaze::tag = "..."]`.
-fn parse_tag_attr_str<'a>(args: &str) -> Option<String> {
+fn parse_tag_attr_str(args: &str) -> Option<String> {
     {
         let mut inner = args.trim();
         if let Some(stripped) = inner.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
@@ -900,7 +900,7 @@ fn head_spelling<'n, S: NamesSource<'n>>(
 }
 
 /// Extracts all variants of an `AdtKind::Enum` in declaration order.
-fn extract_enum_variants<'n, 'a, S: NamesSource<'n>>(
+fn extract_enum_variants<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     spellings: &mut InlineForSpellings,
     adt_key: ItemKey,
@@ -961,7 +961,7 @@ fn extract_enum_variants<'n, 'a, S: NamesSource<'n>>(
 
 /// Computes a valid path prefix (`<E>` / `<Self>` / `crate::...::Enum` / `::dep::...::Enum` / `LocalEnum`)
 /// for matching variants of `adt_key` inside `body`.
-fn spell_enum_prefix<'n, 'a, S: NamesSource<'n>>(
+fn spell_enum_prefix<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     spellings: &mut InlineForSpellings,
     body: &Body<'n>,
@@ -1033,7 +1033,7 @@ fn spell_enum_prefix<'n, 'a, S: NamesSource<'n>>(
     }
 }
 
-fn concrete_enum_prefix<'n, 'a, S: NamesSource<'n>>(
+fn concrete_enum_prefix<'n, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     body: &Body<'n>,
     adt_key: ItemKey,
@@ -1366,7 +1366,7 @@ fn pty_type_tag<'n, S: NamesSource<'n>>(
             }
             Some(PNode::Param(i)) => {
                 return param_tags
-                    .get(((*i) as usize))
+                    .get((*i) as usize)
                     .copied()
                     .unwrap_or("opaque");
             }
@@ -1404,7 +1404,7 @@ impl LayoutFacts for ReflectionFacts<'_, '_> {
 
     fn discriminant(&self, key: ItemKey, variant: u32) -> Result<Option<i128>, Missing> {
         self.0.adts.get(&key)
-            .and_then(|row| row.discrs.as_slice().get((variant as usize)))
+            .and_then(|row| row.discrs.as_slice().get(variant as usize))
             .copied().map(Some).ok_or(Missing { item: key })
     }
 
@@ -1762,7 +1762,7 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
 }
 
 /// Extracts the concrete field list of `ty` (peeling one `&` / `&mut` if present).
-fn extract_fields<'n, 'a, S: NamesSource<'n>>(
+fn extract_fields<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     spellings: &mut InlineForSpellings,
     tys: PTys<'_>,
@@ -1827,7 +1827,7 @@ fn write_field_access(
 }
 
 /// Formats one unrolled `inline for` expansion into `out`.
-fn render_unrolled<'a>(
+fn render_unrolled(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
     ref_mutbl: Option<Mutbl>,
@@ -2031,7 +2031,7 @@ fn slice_pat_elem<'v>(
 
 /// Parses a `Pat::Record` for either value-level enum reflection (`allow_payload = true`) or
 /// `variants::<E>()` (`allow_payload = false`).
-fn parse_enum_record_pat<'v, 'a>(
+fn parse_enum_record_pat<'v>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     fields: blaze_zir::body::List,
     allow_payload: bool,
@@ -2076,7 +2076,7 @@ fn parse_enum_record_pat<'v, 'a>(
 /// Converts a 2-, 3-, or 5-element tuple pattern `(name, last)`, `(name, lower, last)`, or
 /// `(name, lower, snake, index, last)` into `EnumRecordBind` entries, omitting wildcard `_`
 /// payload/value slots so non-Copy or payload enums work cleanly without `#![blaze::records]`.
-fn parse_enum_tuple_pat<'v, 'a>(
+fn parse_enum_tuple_pat<'v>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     ids: &[u32],
     last_kind: EnumFieldKind,
@@ -2107,7 +2107,7 @@ fn parse_enum_tuple_pat<'v, 'a>(
 }
 
 /// Parses the loop pattern of a value-level `inline for pat in enum_val { body }`.
-fn parse_enum_value_pat<'v, 'a>(
+fn parse_enum_value_pat<'v>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     pat: tc::PatId,
 ) -> Result<EnumValuePat<'v>, EnumRenderError> {
@@ -2144,7 +2144,7 @@ fn parse_enum_value_pat<'v, 'a>(
 }
 
 /// Parses the loop pattern of `inline for pat in variants::<E>() { body }`.
-fn parse_variants_pat<'v, 'a>(
+fn parse_variants_pat<'v>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     pat: tc::PatId,
 ) -> Result<VariantsPat<'v>, EnumRenderError> {
@@ -2293,7 +2293,7 @@ fn write_enum_payload_expr(
 }
 
 /// Formats one value-level `inline for pat in enum_val { body }` into an exhaustive `match`.
-fn render_enum_unrolled<'a>(
+fn render_enum_unrolled(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
     prefix: &EnumPrefix,
@@ -2395,7 +2395,7 @@ fn render_enum_unrolled<'a>(
 }
 
 /// Formats one type-level `inline for pat in variants::<E>() { body }` into straight-line blocks.
-fn render_variants_unrolled<'a>(
+fn render_variants_unrolled(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
     ty_arg: blaze_zir::body::TypeId,
@@ -2548,7 +2548,7 @@ impl FieldsMetaError {
 
 /// Parses the loop pattern of `for const pat in fields_of::<T>() { body }` /
 /// `inline for pat in fields::<T>() { body }`.
-fn parse_fields_meta_pat<'v, 'a>(
+fn parse_fields_meta_pat<'v>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     pat: tc::PatId,
 ) -> Result<FieldsMetaPat<'v>, FieldsMetaError> {
@@ -2632,7 +2632,7 @@ fn refers_to_pat(view: &blaze_zir::body::ZirBodyView<'_>, mut expr: tc::ExprId, 
 /// A descriptor that escapes a projection or a reflected access can be observed through
 /// another binding, a call, or a destructuring pattern. Keep all its metadata in that case.
 /// For direct uses, also collect the suffix spans that need rewriting to concrete fields.
-fn descriptor_uses<'a>(
+fn descriptor_uses(
     view: &blaze_zir::body::ZirBodyView<'_>,
     body_sr: blaze_zir::body::Range,
     bound_pat: tc::PatId,
@@ -2770,7 +2770,7 @@ struct FieldsMetaSite<'v> {
     reflected_spans: Vec<(usize, usize)>,
 }
 
-fn fields_meta_site<'v, 'a>(
+fn fields_meta_site<'v>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     site: InlineForSite,
 ) -> Result<FieldsMetaSite<'v>, FieldsMetaError> {
@@ -2804,7 +2804,7 @@ fn fields_meta_site<'v, 'a>(
     Ok(FieldsMetaSite { pat, need, body_src, reflected_spans })
 }
 
-fn render_fields_unrolled<'a>(
+fn render_fields_unrolled(
     view: &blaze_zir::body::ZirBodyView<'_>,
     meta: &FieldsMetaSite<'_>,
     ty_arg: blaze_zir::body::TypeId,
@@ -2902,7 +2902,7 @@ fn render_fields_unrolled<'a>(
 }
 
 /// Formats one unrolled `inline for pat in zip_fields(lhs, rhs) { body }` expansion into `out`.
-fn render_zip_unrolled<'a>(
+fn render_zip_unrolled(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
     lhs: tc::ExprId,
@@ -3449,7 +3449,7 @@ const fn ref_prefix(mutbl: Option<Mutbl>) -> &'static str {
 
 /// Formats a single-iterable `inline for` as a strict definition-time type-check block binding
 /// the field pattern to a rigid synthetic field type parameter `__BlazeForField{synth_idx}`.
-fn render_for_fields_single<'a>(
+fn render_for_fields_single(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
     ref_mutbl: Option<Mutbl>,
@@ -4752,12 +4752,12 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
 #[cfg(test)]
 mod tests {
 
-use super::{AggShape, FieldLayouts, FieldSpec, InlineForKind, ItemKey, Mutbl, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, fields_meta_site, parse_tag_attr_str, render_fields_unrolled, render_zip_unrolled, retain_outermost_sites, synth_spec_key, tc, write_ascii_lower, write_kebab_case, write_screaming_case, write_snake_case, zip_fields_match};
+use super::{FieldLayouts, FieldSpec, ItemKey, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, parse_tag_attr_str, retain_outermost_sites, synth_spec_key, tc, write_ascii_lower, write_kebab_case, write_screaming_case, write_snake_case};
     use crate::refusal::SourceFile;
     use crate::run::{NewFront, RunError, run};
-    use blaze_typeck::zir::{Refused, Types, no_const_arg, to_typeck};
+    use blaze_typeck::zir::{Refused, Types, no_const_arg};
     use blaze_zir::body::{
-        Cfg, CfgAnswer, ConstIdx, Edition, ExprId, NoModule, TypeId, ZirBodyView, lower_body,
+        Cfg, CfgAnswer, ConstIdx, ExprId, TypeId, ZirBodyView,
     };
 
     pub(super) enum Work {

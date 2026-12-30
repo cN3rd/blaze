@@ -2,7 +2,7 @@
 
 use blaze_engine::Stage;
 
-pub(crate) use blaze_driver::memory_frames::{BodyFrames, InStretch, LARGEST};
+pub(crate) use blaze_driver::memory_frames::InStretch;
 
 use crate::engine_names::NamesStage;
 use crate::engine_store::Ledger;

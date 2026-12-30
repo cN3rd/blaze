@@ -19,7 +19,6 @@
 //!    - Passing `` to `mem::forget` -> `LinearKind::Forgotten`.
 //!    - Capturing `` by value in an `Fn` / `FnMut` closure -> `LinearKind::HeldByFnClosure`.
 
-use alloc::vec::Vec;
 use std::string::String;
 use std::vec;
 

@@ -615,7 +615,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
     where
         F: Fn(usize) -> T + Sync,
     {
-        use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
+
 
         let mut out = Vec::with_capacity(count);
         if count == 0 {
@@ -2039,7 +2039,7 @@ pub(super) fn run_export_lto_phase<'n>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_cas::plain::{Liveness, Namespace, Settings as StoreSettings};
+    use blaze_cas::plain::{Namespace, Settings as StoreSettings};
     use blaze_core::FileName;
     use blaze_cas::storage::StoreIo as Sim;
     use blaze_ids::ContentId;

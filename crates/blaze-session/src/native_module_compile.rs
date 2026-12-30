@@ -2688,7 +2688,7 @@ where
             .map(|(_, key)| *key)
     }
 
-    fn run_proc_macro<'b>(
+    fn run_proc_macro(
         &self,
         krate: usize,
         def: &blaze_expand::MacroDefinition,
@@ -4509,7 +4509,7 @@ struct NativeUnitKeyInputs<'i> {
     dep_script_bytes: &'i HashMap<UnitId, &'i [u8], foldhash::fast::FixedState>,
 }
 
-fn compute_native_unit_keys<'a>(
+fn compute_native_unit_keys(
     inputs: &NativeUnitKeyInputs<'_>,
 ) -> Result<(std::vec::Vec<CrateItemKey>, std::vec::Vec<bool>), SelfCompileError> {
     let NativeUnitKeyInputs {
@@ -5568,7 +5568,7 @@ fn compile_unit_in(
 
 /// Computes deterministic link order (reverse post-order DFS: every dependent crate strictly before
 /// every dependency it links against, matching `native_image::closure`) over `0..unit_order.len()`.
-fn native_module_link_order<'a>(
+fn native_module_link_order(
     graph: &UnitGraph,
     unit_order: &[UnitId],
     unit_to_pos: &std::collections::BTreeMap<UnitId, usize>,
@@ -5654,7 +5654,7 @@ struct NativeBodyIdsConfig<'c> {
     mode: CompileMode,
 }
 
-impl<'a> NativeToolchainBodyIds {
+impl NativeToolchainBodyIds {
     #[cfg(test)]
     fn new(
         keys: &[CrateItemKey],
@@ -6377,7 +6377,7 @@ fn entry_of_roots(roots: &Roots) -> Entry {
     }
 }
 
-fn encode_bare_instance<'a>(
+fn encode_bare_instance(
     item: ItemKey,
 ) -> Result<(CodeSymbol, std::vec::Vec<u8>), SelfCompileError> {
     {
@@ -7948,7 +7948,7 @@ use crate::own_process::TestValue;
         assert!(!script_deps_error("example", DepsDigestError::InvalidPackage(LockId(1))).is_hole());
     }
 
-    fn static_entry<'a>(byte: u8, outside: Option<&str>) -> Vec<u8> {
+    fn static_entry(byte: u8, outside: Option<&str>) -> Vec<u8> {
         use blaze_ladder::code_records::statics;
         let mut datum = blaze_code::datum::Datum::new(super::DatumPlace::ReadOnly, 3);
         {
@@ -7972,7 +7972,7 @@ use crate::own_process::TestValue;
         }
     }
 
-    fn make_plain_code_record<'a>() -> OwnVec<u8> {
+    fn make_plain_code_record() -> OwnVec<u8> {
         let mut rec = Emitted::new();
         for inst in [0xD503_201Fu32, 0xD503_201F, 0xD503_201F, 0xD65F_03C0] {
             rec.code.extend_from_slice(&inst.to_le_bytes());
@@ -7982,7 +7982,7 @@ use crate::own_process::TestValue;
         bytes
     }
 
-    fn make_outside_code_record<'a>(sym: &str) -> OwnVec<u8> {
+    fn make_outside_code_record(sym: &str) -> OwnVec<u8> {
         let mut rec = Emitted::new();
         let insts: [u32; 4] = [
             0x9000_0010, // adrp x16, sym
@@ -8004,18 +8004,18 @@ use crate::own_process::TestValue;
         out
     }
 
-    fn wrap_as_code_entry<'a>(record_bytes: &[u8]) -> Vec<u8> {
+    fn wrap_as_code_entry(record_bytes: &[u8]) -> Vec<u8> {
         wrap_as_code_entry_with_reads(record_bytes, &[])
     }
 
-    fn wrap_as_code_entry_with_reads<'a>(
+    fn wrap_as_code_entry_with_reads(
         record_bytes: &[u8],
         read_items: &[ItemKey],
     ) -> Vec<u8> {
         entry_with_reads(record_bytes, blaze_ladder::code_records::reads::ReadKind::Repr, read_items)
     }
 
-    fn entry_with_reads<'a>(
+    fn entry_with_reads(
         record_bytes: &[u8],
         kind: blaze_ladder::code_records::reads::ReadKind,
         read_items: &[ItemKey],
@@ -8350,7 +8350,7 @@ use crate::own_process::TestValue;
         drop((g1, g2, g3, g4));
     }
 
-    fn host_unit<'a>(
+    fn host_unit(
         edition: edition::PackageEdition,
         package: LockId,
         name: &str,

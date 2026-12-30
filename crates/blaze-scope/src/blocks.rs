@@ -108,7 +108,7 @@ pub fn is_block_module(name: &str) -> bool {
 /// Which blocks of `nested` are written as modules: one that holds an item that makes a
 /// module ([`blaze_zir::nested::NestedKind::makes_module`]) or a macro call in
 /// statement position, and every block around it ([`crate::expanded_blocks::written`]).
-fn written_blocks<'a>(nested: &Nested) -> Vec<bool> {
+fn written_blocks(nested: &Nested) -> Vec<bool> {
     crate::expanded_blocks::written(nested)
 }
 
@@ -120,7 +120,7 @@ fn written_blocks<'a>(nested: &Nested) -> Vec<bool> {
 /// `(the fragment or the written block around it, "mod", its name, 0)`, its name
 /// [`BLOCK_MODULE`] and its ordinal among the written blocks in text order (the order of
 /// [`Nested::blocks`], which is the order their `{` is written).
-pub fn block_modules<'a>(krate: CrateItemKey, body: ItemKey, nested: &Nested) -> Vec<Option<ItemKey>> {
+pub fn block_modules(krate: CrateItemKey, body: ItemKey, nested: &Nested) -> Vec<Option<ItemKey>> {
     let written = written_blocks(nested);
     let fragment = crate::task::key_of(krate, body, "blocks", "", 0);
     let mut keys: Vec<Option<ItemKey>> = Vec::new();

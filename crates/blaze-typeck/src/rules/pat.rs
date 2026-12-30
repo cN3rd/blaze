@@ -30,7 +30,7 @@ use crate::error::{CheckError, Malformed, Stop, table_alloc};
 use crate::ids::{Edition, ItemKey, LangItem, Mutbl, Name, PatId};
 use crate::machine::{FieldNameSet, Frame, Lower, Machine};
 use crate::ty::{Cause, Ty, TyList, TyView, TypeCtx, Var, VarKind};
-use crate::world::{Adt, AdtKind, CtorKind, Def, Field, Question, TypeAttrs, World};
+use crate::world::{Adt, AdtKind, CtorKind, Def, Field, Question, World};
 
 /// One binding of an or-pattern's alternative ([`Machine::or_alt_bindings`]): its name, its
 /// annotation as written, and its pattern (whose type is `local_ty`'s row).

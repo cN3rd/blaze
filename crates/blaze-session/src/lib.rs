@@ -29,7 +29,7 @@ extern crate self as blaze_cli_core;
 #[cfg(test)]
 mod legacy_spec;
 #[cfg(test)]
-pub(crate) use legacy_spec::{blaze_app, clap_app, FLAG_WORKSPACE};
+pub(crate) use legacy_spec::{blaze_app, clap_app};
 mod env;
 mod emit_mode;
 pub use emit_mode::{EmitMode, LinkMode, LtoMode, Profile};
@@ -219,8 +219,6 @@ pub(crate) use util::{adjacent_runs, metric};
 pub(crate) use blaze_cli_core::env::ManifestRefused;
 use blaze_cli_core::env::SwarmWorkerLease;
 use env::push_shell_arg;
-#[cfg(any(windows, test))]
-pub(crate) use blaze_cli_core::env::{WINDOWS_EXPERIMENTAL_BANNER, show_windows_banner};
 
 /// The variable `name` of the command's environment as read at its edge (rule 75): `None`
 /// when there is no environment grant or the variable is unset. A name that is no variable's,
@@ -1387,7 +1385,7 @@ fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool) -> (
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, CliError, View, engine_check, engine_store, fetch, fix, graph, home, lints, print, toolchain, work};
+    use super::{CliError, View, engine_check, engine_store, fix, graph, home, lints, print, toolchain, work};
     use crate::phases::Phases;
     use std::vec::Vec;
     use std::fmt::Write as _;

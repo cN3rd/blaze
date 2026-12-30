@@ -16,7 +16,7 @@ use blaze_cas::plain::{Liveness, Settings as StoreSettings};
 use blaze_code::record::{Space, Target};
 use blaze_core::FileName;
 use blaze_cas::storage::StoreIo as Sim;
-use blaze_ladder::body_ids::{BodyId, DeclaredList, EntryBuffer, Make, Read, RowKind};
+use blaze_ladder::body_ids::{BodyId, DeclaredList, EntryBuffer, Make, Read};
 use blaze_ladder::code_records::MemoryStore;
 use blaze_ladder::run::special::EntryForm as LineForm;
 use blaze_ladder::run::special::EntryLine;
@@ -26,11 +26,10 @@ use blaze_tier::record::{self, BasicDeclares, Emitted, Reloc, RelocKind};
 use super::{
     BodyIds, Builder, Built, ByHash, COLD_DEPTH2_MAX_TEXT_BYTES, COLD_PREFETCH_FANOUT,
     COLD_SPEC_MAX_TEXT_BYTES, CapVec, CodeBuilder, CodeKey, CodeRefusal, CodeStore,
-    CodeSymbol, Codes, Datum, Down, EntryError, ExecutedSym, Exit, Folder, Form, Front, Gate, Isa,
+    CodeSymbol, Codes, Datum, Down, EntryError, Exit, Folder, Form, Front, Gate, Isa,
     ItemKey, Kept, Lazy, List, ListHeld, Met, Needed, Needs, NotRunnable, OptOverride, Os,
-    OverflowChecks, ParentError, PooledJob, PooledLookup, Publication, RecordId,
-    Resolve, Resolved, Row, RunError, Runnable, Sent, Settings, Slot, SpecGroup, SpecialMade,
-    SpeculatedSym, Start, StartHead, Symbol, Tally, Tier, TierName, TodayGroup, TodayRows, Up,
+    OverflowChecks, ParentError, PooledLookup, Publication, RecordId,
+    Resolve, Resolved, Row, RunError, Runnable, Sent, Settings, Slot, SpecGroup, SpecialMade, Start, StartHead, Symbol, Tally, Tier, TierName, TodayGroup, TodayRows, Up,
     VerifiedRecordBytes, WireOut, ahead_of, ahead_of_closed, cold_spec_limit, content_key, split,
     start_list, status_of, wire_out,
 };

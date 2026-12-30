@@ -158,7 +158,7 @@ impl<'e> DecodedEntry<'e> {
 
 /// These are the exact names that Walk::step_placed will reconstruct.
 /// The optimized record's own declarations cannot certify a cold edge.
-fn baseline_functions<'a>(
+fn baseline_functions(
     front: &impl Front, symbol: [u8; 32], entry: DecodedEntry<'_>
 ) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
     let mut declarations = blaze_ladder::body_ids::DeclaredList::new();
@@ -172,7 +172,7 @@ fn baseline_functions<'a>(
 
 /// A staged image keeps just the entry slice and its proof per row. Only a
 /// promoted target with a cold edge needs the full declarations again.
-pub(crate) fn staged_functions<'a>(
+pub(crate) fn staged_functions(
     front: &impl Front, symbol: [u8; 32], bytes: &[u8], proof: Option<VerifiedRecordBytes<'_>>
 ) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
     let view = proof.map(|checked| EntryView::read_pinned(bytes, Some(checked)))

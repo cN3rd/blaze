@@ -60,7 +60,7 @@ pub(crate) fn member_entry(owner: Name, kind: blaze_surface::ItemKind, name: &st
 }
 
 #[cfg(test)]
-fn item_cells<'a>(
+fn item_cells(
     file: crate::signature::SignatureFile,
     view: blaze_surface::FileItemsView<'_>,
     defines: &mut SVec<(Cell, ContentId)>,
@@ -74,7 +74,7 @@ fn member_owner(view: blaze_surface::FileItemsView<'_>, entry: &blaze_surface::F
     (!entry.name.is_empty() && matches!(view.item(up)?.kind(), ItemKind::Trait | ItemKind::Impl)).then_some(up)
 }
 
-fn item_cells_in<'a>(
+fn item_cells_in(
     file: crate::signature::SignatureFile,
     view: blaze_surface::FileItemsView<'_>,
     defines: &mut SVec<(Cell, ContentId)>,
@@ -231,7 +231,7 @@ pub(crate) struct Tasks<'p> {
 
 impl Tasks<'_> {
     /// Runs `task` into `buffer`, its result's lists in `alloc`; a panic is the task's failure.
-    pub(crate) fn work<'a>(&self, _cx: &(), _view: View<'_, blaze_engine::Answer<'_>>, task: &Task, buffer: &mut Buffer) {
+    pub(crate) fn work(&self, _cx: &(), _view: View<'_, blaze_engine::Answer<'_>>, task: &Task, buffer: &mut Buffer) {
 
         let ran = work::unwinding(|| match task.planned.phase.stage {
             Stage::Outlines => self.outline_in(task),
@@ -249,12 +249,12 @@ impl Tasks<'_> {
 
     /// The `Outlines` task: the planner's outline of the task's file, published. One code for
     /// both drivers: the phase path's [`Tasks::work`] and the `Ready` kind (engine_ready_check.rs).
-    pub(crate) fn outline<'a>(&self, task: &Task) -> Done {
+    pub(crate) fn outline(&self, task: &Task) -> Done {
 
         self.outline_in(task)
     }
 
-    fn outline_in<'a>(&self, task: &Task) -> Done {
+    fn outline_in(&self, task: &Task) -> Done {
         let Ok(at) = self.outlined.binary_search_by(|one| one.name.cmp(&task.planned.name)) else {
             return failed(task);
         };

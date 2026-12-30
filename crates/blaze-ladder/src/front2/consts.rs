@@ -813,7 +813,7 @@ fn arbitrary_width_literals_use_the_declared_bits() {
 #[cfg(test)]
 #[test]
 fn literal_ranges_borrow_only_the_lowered_source() {
-    use super::tables::head_tests::{a, world_of};
+    use super::tables::head_tests::world_of;
 
     let (names, sized, frame) = world_of("#![no_std]\npub const PAIR: (char, char) = ('λ', 'Ω');");
     let mut pair = None;

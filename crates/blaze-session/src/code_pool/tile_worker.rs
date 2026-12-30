@@ -2,7 +2,6 @@
 //! independently owned records leave the worker on the completion channel.
 
 use blaze_build::compiled_world::CompiledWorldView;
-use blaze_build::l1_tile::L1TileArena;
 use blaze_ladder::front2::program::WorldBridge;
 use blaze_ladder::front2::source::NamesSource;
 use arrayvec::ArrayVec;

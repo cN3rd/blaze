@@ -61,7 +61,7 @@ pub(super) struct TiesTable {
     traits: Vec<u128>,
 }
 
-impl<'a> TiesTable {
+impl TiesTable {
     pub(super) fn new() -> TiesTable {
         TiesTable {
             index: Vec::new(),

@@ -119,7 +119,7 @@ pub(crate) struct SuiteDigestContext {
     places_by_unit: Vec<([u8; 32], blaze_drive::Name)>,
 }
 
-impl<'a> SuiteDigestContext {
+impl SuiteDigestContext {
     pub(crate) fn new(
         engine_root: Option<&blaze_engine::pages::Root>,
         standing_errors: u32,
@@ -651,7 +651,7 @@ impl VerifiedCache {
 
     /// Returns the proof set of verified closed entry content keys (`under`), for O(1) filtering
     /// of closed groups in `start_list::Symbols::closed_groups`.
-    pub(crate) fn closed_contents<'a>(&self) -> VerifiedClosedContents {
+    pub(crate) fn closed_contents(&self) -> VerifiedClosedContents {
         let mut out = Set::with_capacity_and_hasher(self.closed.len(), BuildKeyHasher::default());
         for &(_, under) in self.closed.iter() {
             out.insert(under);
@@ -719,7 +719,7 @@ impl VerifiedCache {
 /// only from [`VerifiedCache::closed_contents`] (rules 21, 73, 74).
 pub(crate) struct VerifiedClosedContents(Set<[u8; 32], BuildKeyHasher>);
 
-impl<'a> VerifiedClosedContents {
+impl VerifiedClosedContents {
     pub(crate) fn empty() -> Self {
         Self(Set::with_hasher(BuildKeyHasher::default()))
     }
@@ -805,7 +805,7 @@ pub(crate) fn execution_digest(grants: [u8; 32], page_size: core::ffi::c_long, o
 /// - Otherwise both tables' [`BodyIds::body_check`] proofs are compared; if either table cannot
 ///   produce a proof (e.g. an unread `prev_ids`) or `(key, reads)` differ, the item is
 ///   conservatively reported as changed (Rule 21: never miss a moved item).
-pub(crate) fn compute_changed_items<'a>(
+pub(crate) fn compute_changed_items(
     prev_ids: &RunIds<'_>,
     curr_ids: &RunIds<'_>,
     oracle: &dyn crate::run_ids::ReuseOracle,
@@ -1136,7 +1136,7 @@ impl CheckoutHash {
 
 /// Formats the logical per-checkout head name `test.head.<checkout_hash>.<suite_id>`.
 #[cfg_attr(not(test), allow(dead_code, reason = "diagnostic and cache-naming helper"))]
-pub(crate) fn suite_head_name<'a>(checkout: CheckoutHash, suite: ContentId) -> String {
+pub(crate) fn suite_head_name(checkout: CheckoutHash, suite: ContentId) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     {
         let mut out = String::with_capacity(10 + 64 + 1 + 64);
@@ -1205,7 +1205,7 @@ fn read_pass(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, test: TestId,
 const PASS_OUTPUT_HEADER: usize = 44;
 const PASS_OUTPUT_MAGIC: &[u8; 4] = b"BZTO";
 
-pub(crate) fn encode_pass_output<'a>(output: result::Captured<'_>) -> Vec<u8> {
+pub(crate) fn encode_pass_output(output: result::Captured<'_>) -> Vec<u8> {
     {
         let mut bytes = Vec::with_capacity(PASS_OUTPUT_HEADER + output.tail.len());
         bytes.extend_from_slice(PASS_OUTPUT_MAGIC);
@@ -3224,7 +3224,7 @@ fn workspace_crates_unchanged(workspace_crates: &[CrateFactRow], ids: &RunIds<'_
 }
 
 /// Builds a canonical, strictly sorted [`ItemToFnsCsr`] from raw `(ItemKey, fn_idx)` pairs.
-fn build_item_to_fns_csr<'a>(mut edges: Vec<(ItemKey, u32)>) -> ItemToFnsCsr {
+fn build_item_to_fns_csr(mut edges: Vec<(ItemKey, u32)>) -> ItemToFnsCsr {
     edges.sort_unstable();
     dedup_sorted(&mut edges);
     {

@@ -7,7 +7,6 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::alloc::Global;
 
 use blaze_build::data::{DataAlloc, DataError, DataRecord, DataTarget, ImageTarget, StaticImage};
 use blaze_build::tls::{self, TlsError};

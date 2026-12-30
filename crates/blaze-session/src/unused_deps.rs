@@ -1565,7 +1565,7 @@ mod tests {
         encode_semantic_deps, layout, line_deletion_fix, match_semantic_deps, member_deps_key,
         owner_member, parse_manifest_lint_level, semantic_deps_key, semantic_deps_part_name,
     };
-    use blaze_run::guarded::GuardedVec;
+
 
     #[test]
     fn bsd1_semantic_deps_round_trip_and_rejects_corrupt_bytes() {

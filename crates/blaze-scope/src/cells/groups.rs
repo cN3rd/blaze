@@ -291,7 +291,7 @@ fn skip_seen(b: &[u8], at: &mut usize) -> Result<(), RecordError> {
     Ok(())
 }
 
-impl<'a> NameGroup {
+impl NameGroup {
     /// `member`'s finished scope in this record (`ModuleScope` bytes, blaze_surface
     /// `ScopeView::read`): its own bindings and glob edges, what a one-group solve answers a
     /// module outside the group by. Bounded by the record's counts.
@@ -570,7 +570,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// The groups of this solved crate: one per strongly connected component of the written
     /// modules' (`done`'s keys) reads, with each group's reads outside it. Leaves every decided
     /// value as it was. The records are written from the crate's final scopes ([`write_groups`]).
-    pub(crate) fn groups<'o>(
+    pub(crate) fn groups(
         &mut self,
         written: &dyn Fn(ItemKey) -> bool,
         own: &dyn Fn(ItemKey) -> Result<ContentId, GroupsError>,

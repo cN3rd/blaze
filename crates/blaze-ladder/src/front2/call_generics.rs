@@ -158,7 +158,7 @@ fn subject(tys: tc::PTys<'_>, ty: tc::PTy, bounds: &[ParamBound], future: Option
     Ok(Some(if is_future { OutlivesType::FutureOutput(p) } else { OutlivesType::UnreadProjection(p) }))
 }
 
-fn make<'a>(
+fn make(
     item: tc::ItemKey,
     bounds: &[ParamBound],
     clauses: &[tc::PClause],

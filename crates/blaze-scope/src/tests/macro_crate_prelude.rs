@@ -18,7 +18,7 @@ use blaze_toolchain::ToolchainView;
 use blaze_unit_graph::{CfgAtom, Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind, implicit};
 use edition::PackageEdition;
 
-use super::macro_side_names::{HOST, a, toolchain};
+use super::macro_side_names::{HOST, toolchain};
 use super::{Member, Origin, UnitCrates, unit_crates};
 use crate::resolve::{Names, SourceTexts, resolve_crates};
 use crate::task::Serial;

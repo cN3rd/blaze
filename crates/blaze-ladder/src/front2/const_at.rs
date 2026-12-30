@@ -38,7 +38,7 @@
 use core::fmt;
 use core::hash::{BuildHasher, Hash, Hasher as _};
 // The builder's data record's own vector and allocator (blaze-build data.rs): its form.
-use std::{alloc::Global, vec::Vec as DataVec};
+use std::vec::Vec as DataVec;
 
 use blaze_build::BuildError;
 use blaze_build::data::{DataAlloc, DataRecord};

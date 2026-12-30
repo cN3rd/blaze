@@ -54,7 +54,7 @@ use core::fmt;
 use std::io::{IsTerminal as _, Write as _};
 
 use blaze_export::{
-    ExportLinkTimes, Exported, Panic, Profile, RecordsProgramIn, RunnerError,
+    ExportLinkTimes, Exported, Panic, RecordsProgramIn, RunnerError,
     RunnerErrorKind,
 };
 use blaze_ladder::body_ids::Scratch;

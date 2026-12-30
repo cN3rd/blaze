@@ -369,17 +369,17 @@ fn crate_digest(dep: Dep<'_>) -> ContentId {
 /// Encodes a read-list record containing only `handed` dependency exports digests (no granular
 /// questions), used when a crate's validity depends strictly on its exact dependency exports.
 /// Returns no bytes if the record cannot fit. Even a valid empty list has a header.
-pub fn encode_handed<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)]) -> Vec<u8> {
+pub fn encode_handed(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)]) -> Vec<u8> {
     encode(here, handed, &[])
 }
 
 /// The read list record of a solve of `here`: `handed`, each crate whose exports record it was
 /// given with that record's digest, and the questions it asked.
-pub(crate) fn encode<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>]) -> Vec<u8> {
+pub(crate) fn encode(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>]) -> Vec<u8> {
     encode_in(here, handed, asked)
 }
 
-fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>]) -> Vec<u8> {
+fn encode_in(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>]) -> Vec<u8> {
     let mut handed = <[_]>::to_vec(handed);
     handed.sort_unstable();
     handed.dedup();

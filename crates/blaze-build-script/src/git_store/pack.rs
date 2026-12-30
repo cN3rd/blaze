@@ -95,7 +95,7 @@ pub(crate) fn inflated_len(input: &[u8], raw: u64) -> Result<usize, PackWhy> {
 
 /// The zlib stream at the start of `input` inflated into all of `out`, no byte more or fewer:
 /// returns the stream's length.
-pub fn inflate_into(input: &[u8], out: &mut [u8]) -> Result<usize, PackWhy> {
+pub(super) fn inflate_into(input: &[u8], out: &mut [u8]) -> Result<usize, PackWhy> {
     let declared = out.len() as u64;
     let mut zlib = flate2::bufread::ZlibDecoder::new(input);
     let mut got = 0;

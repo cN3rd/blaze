@@ -7,7 +7,6 @@
 //! the work list for the switch (crates/blaze-cli/tests/ladder/README.md, "The seam").
 
 use core::cell::RefCell;
-use std::alloc::Global;
 use std::vec::Vec;
 
 use blaze_build::data::DataRecord;

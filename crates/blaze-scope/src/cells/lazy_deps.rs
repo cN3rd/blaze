@@ -42,7 +42,7 @@ use blaze_surface::{Edition, ScopeBuilder, ScopeView};
 
 use super::edit::{MemberRefusal, MemberRefusalOf, Members, OneGroup, OneGroupRefusal, Solved};
 use super::groups::{NameGroup, RecordError};
-use super::lazy::{DemandError, Demanded, DemandedOpts, demand};
+use super::lazy::{DemandError, Demanded, demand};
 use crate::crate_scope::Dep;
 use crate::graph::{CrateGraph, CrateId, Sysroot};
 use crate::prepares::Prepares;

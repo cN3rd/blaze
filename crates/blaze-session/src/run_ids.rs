@@ -346,7 +346,7 @@ pub(crate) struct BodyScratch {
     pub(crate) covers: CapVec<ItemKey>,
 }
 
-impl<'a> BodyScratch {
+impl BodyScratch {
     pub(crate) fn new() -> BodyScratch {
         BodyScratch { covers: CapVec::new() }
     }
@@ -947,7 +947,7 @@ impl PartialOrd for UnitRoot {
 /// list's order, in `alloc`. When `scoped` is `Some`, only active member units in that closure
 /// are returned. A member whose root is not a checkout path (`/0/...`) is refused by name
 /// ([`RunIdsError::UnitRootOutside`]), never given another file.
-pub(crate) fn unit_roots_scoped<'n, 'a>(list: &CrateList<'n>, scoped: Option<&crate::engine_check::ScopedUnits>) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
+pub(crate) fn unit_roots_scoped<'n>(list: &CrateList<'n>, scoped: Option<&crate::engine_check::ScopedUnits>) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
     let mut units: Vec<UnitRoot> = Vec::new();
     for at in 0..CrateGraph::len(list) {
         if !list.member(at) || scoped.map_or(false, |s| !s.allows(at)) {
@@ -968,13 +968,13 @@ pub(crate) fn unit_roots_scoped<'n, 'a>(list: &CrateList<'n>, scoped: Option<&cr
 
 #[cfg(test)]
 /// Every member unit of `list` (whole workspace).
-pub(crate) fn unit_roots<'n, 'a>(list: &CrateList<'n>) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
+pub(crate) fn unit_roots<'n>(list: &CrateList<'n>) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
     unit_roots_scoped(list, None)
 }
 
 /// Index the active units once instead of scanning all units per covered item.
 /// The workspace walk accepts every prefix and needs no allocation.
-fn scoped_prefixes<'a>(from: WalkFrom, units: &[UnitRoot]) -> Set<[u8; 8], foldhash::fast::FixedState> {
+fn scoped_prefixes(from: WalkFrom, units: &[UnitRoot]) -> Set<[u8; 8], foldhash::fast::FixedState> {
     if from == WalkFrom::Workspace {
         return Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     }
@@ -1036,7 +1036,7 @@ fn parts_of(edges: &[Edge], parent: Name) -> impl Iterator<Item = Name> + '_ {
 /// out-of-scope unit in the standing answer may hold rank 0 for a shared file.
 ///
 /// Sorted, one each, in `alloc`.
-fn views_of_for<'a>(edges: &[Edge], units: &[UnitRoot], from: WalkFrom) -> Vec<(Name, [u8; 8])> {
+fn views_of_for(edges: &[Edge], units: &[UnitRoot], from: WalkFrom) -> Vec<(Name, [u8; 8])> {
     {
         let mut asks = Vec::new();
         if units.is_empty() {
@@ -1405,11 +1405,11 @@ pub(crate) enum WalkFrom {
 }
 
 #[cfg(test)]
-pub(crate) fn workspace_of<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], previous: Option<&RunIds<'_>>) -> Result<Walked, RunIdsError<'static>> {
+pub(crate) fn workspace_of(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], previous: Option<&RunIds<'_>>) -> Result<Walked, RunIdsError<'static>> {
     workspace_of_scoped(answer, tool, units, WalkFrom::Workspace, previous)
 }
 
-pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], from: WalkFrom, previous: Option<&RunIds<'_>>) -> Result<Walked, RunIdsError<'static>> {
+pub(crate) fn workspace_of_scoped(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], from: WalkFrom, previous: Option<&RunIds<'_>>) -> Result<Walked, RunIdsError<'static>> {
     let mut edges: Vec<Edge> = Vec::new();
     let mut visited = Set::with_hasher(BuildKeyHasher::default());
     let mut frontier: Vec<Name> = Vec::new();
@@ -1558,7 +1558,7 @@ pub(crate) fn workspace_of_scoped<'a>(answer: &mut dyn Answer, tool: Tool, units
 }
 
 /// Cold walk over a [`SyncAnswer`] (`(&Stored, &StoreSnapshot)`).
-pub(crate) fn workspace_of_scoped_sync<'a>(
+pub(crate) fn workspace_of_scoped_sync(
     answer: &dyn SyncAnswer,
     tool: Tool,
     units: &[UnitRoot],
@@ -1687,7 +1687,7 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
 ///   same rules as [`workspace_of_scoped`] with `previous = None`, guaranteeing byte-identical
 ///   `RunIds` output (rules 21, 25, 26).
 #[expect(clippy::too_many_arguments, reason = "incremental delta walk takes the standing answer, prior table, and reuse oracle")]
-pub(crate) fn workspace_of_delta<'a>(
+pub(crate) fn workspace_of_delta(
     answer: &mut dyn Answer,
     tool: Tool,
     units: &[UnitRoot],
@@ -4439,11 +4439,11 @@ impl<'a> RunIds<'a> {
     }
 
     /// Writes the thin `BZRM` v6 manifest (`flags = 0`, referencing external CAS `BZRC` shards).
-    pub(crate) fn write_manifest<'b>(&self) -> Vec<u8> {
+    pub(crate) fn write_manifest(&self) -> Vec<u8> {
         self.encode_manifest_with_flags(MANIFEST_FLAG_EXTERNAL)
     }
 
-    fn encode_manifest_with_flags<'b>(&self, flags: u8) -> Vec<u8> {
+    fn encode_manifest_with_flags(&self, flags: u8) -> Vec<u8> {
         let cap = if (flags & MANIFEST_FLAG_BUNDLED) != 0 {
             self.table_bytes()
         } else {
@@ -4493,7 +4493,7 @@ impl<'a> RunIds<'a> {
     /// Note: [`RunIds::put`] writes the thin external manifest (`flags = 0`) + ONLY dirty `BZRC`
     /// shards to CAS!
     #[cfg(test)]
-    pub(crate) fn write<'b>(&self) -> Vec<u8> {
+    pub(crate) fn write(&self) -> Vec<u8> {
         let mut out = self.encode_manifest_with_flags(MANIFEST_FLAG_BUNDLED);
         for slot_idx in 0..self.shards.dir().len() {
             let shard = self
@@ -4659,7 +4659,7 @@ impl<'a> RunIds<'a> {
     }
 
     /// Materializes every walked-tree edge across all shards, sorted ascending.
-    fn all_edges<'b>(&self) -> Vec<Edge> {
+    fn all_edges(&self) -> Vec<Edge> {
         let mut out: Vec<Edge> = { Vec::with_capacity((self.total_edges as usize).min(4096)) };
         self.shards.for_each_edge(&mut |e| { out.push(e) });
         out.sort_unstable();
@@ -4677,7 +4677,7 @@ impl<'a> RunIds<'a> {
 
     /// Every workspace body row as the [`WorkspaceBody`] it was made from, sorted by `item`, in `alloc`.
     #[cfg(test)]
-    pub(crate) fn workspace_rows<'b>(&self) -> Vec<WorkspaceBody> {
+    pub(crate) fn workspace_rows(&self) -> Vec<WorkspaceBody> {
         let mut rows: Vec<WorkspaceBody> = { Vec::with_capacity(self.total_bodies as usize) };
         self.for_each_body_row(|row| {
             rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
@@ -4687,7 +4687,7 @@ impl<'a> RunIds<'a> {
     }
 
     /// Only mount shards whose rows or check proofs may differ from the other table.
-    pub(crate) fn workspace_delta_rows<'b>(
+    pub(crate) fn workspace_delta_rows(
         &self,
         other: &RunIds<'_>,
         oracle: &dyn ReuseOracle,

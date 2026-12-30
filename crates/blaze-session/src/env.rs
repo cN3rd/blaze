@@ -2,7 +2,6 @@
 
 use std::boxed::Box;
 use crate::cpu_slots::MachineCpuSlots;
-use blaze_report::frame::Choice;
 use core::fmt;
 use core::num::NonZeroU32;
 

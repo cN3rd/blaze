@@ -758,7 +758,7 @@ struct UseBinding<'src> {
     alias: &'src str,
 }
 
-fn outline_for_edition<'a>(source: &str, edition: PackageEdition) -> Outline {
+fn outline_for_edition(source: &str, edition: PackageEdition) -> Outline {
     let surf_ed = to_surface_edition(edition.syntax);
     outline_with_extensions(source, surf_ed, Bodies::Skipped, Extensions::NONE)
 }

@@ -831,7 +831,7 @@ pub(super) fn is_zero_read_row_closed(
 /// Loads one persisted `BLZCEG01` [`WalkEdgeCache`] pointer + record from `lent`.
 /// Returns `Ok(None)` ONLY on a genuine cache miss or GC-expired target; corrupt payloads or
 /// store I/O errors are refused with a typed [`CliError`] (Rule 3).
-fn load_one_walk_edge_cache<'a>(
+fn load_one_walk_edge_cache(
     lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,

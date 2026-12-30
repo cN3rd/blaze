@@ -120,7 +120,7 @@ use crate::work;
 
 
 /// One `ImplBucket` task a crate of the names world (or the active scoped closure) (sorted by name).
-pub(crate) fn plan<'h>(names: &NamesStage<'_>, scoped: Option<&crate::engine_check::ScopedUnits>) -> Result<SVec<Planned>, CliError> {
+pub(crate) fn plan(names: &NamesStage<'_>, scoped: Option<&crate::engine_check::ScopedUnits>) -> Result<SVec<Planned>, CliError> {
     let mut planned = SVec::new();
     let Some(world) = names.names.as_ref() else { return Ok(planned) };
     for (name, source) in crate::names::parts(world).iter() {
@@ -230,7 +230,7 @@ struct HeadsScopeRecords<'r, 's> {
     lazy: &'s dyn OpenByNeed,
 }
 
-impl<'r, 's, 'p> HeadsScopeRecords<'r, 's> {
+impl<'r, 's> HeadsScopeRecords<'r, 's> {
     fn new(
         cache: &crate::front_load::CrateRecordsCache<'r>,
         lazy: &'s dyn OpenByNeed,
@@ -324,7 +324,7 @@ impl OpenByNeed for HeadsScopeRecords<'_, '_> {
 /// for `subjects`), while verifying non-member dependencies are present in `snapshot` without
 /// opening or validating their payloads until a worker actually queries them.
 #[expect(clippy::too_many_arguments, reason = "lazy check-scope builder for Heads stage")]
-fn scope_by_need_heads<'r, 'p>(
+fn scope_by_need_heads<'r>(
     cache: &mut crate::front_load::CrateRecordsCache<'r>,
     read: &mut EngineRecords<'r>,
     store: &mut dyn crate::store::Store<'r>,
@@ -422,7 +422,7 @@ struct OutlinedByPath {
     aliases: SVec<(Name, Name)>,
 }
 
-impl<'p> OutlinedByPath {
+impl OutlinedByPath {
     fn build(outlined: &[Outlined]) -> Self {
         let mut map: hashbrown::HashMap<SVec<u8>, (u32, u32), foldhash::fast::FixedState> =
             hashbrown::HashMap::with_capacity_and_hasher(outlined.len(), foldhash::fast::FixedState::default());
@@ -584,7 +584,7 @@ struct MemberOutlines {
     rows: SVec<MemberOutline>,
 }
 
-impl<'p> MemberOutlines {
+impl MemberOutlines {
     fn new() -> Self {
         Self { spans: SVec::new(), rows: SVec::new() }
     }
@@ -674,7 +674,7 @@ struct SubjectEntries {
     cached: SVec<Option<(crate::signature::SignatureFile, ContentId)>>,
 }
 
-impl<'p> SubjectEntries {
+impl SubjectEntries {
     fn new() -> SubjectEntries {
         SubjectEntries { cached: SVec::new() }
     }
@@ -723,7 +723,7 @@ impl<'p> SubjectEntries {
 /// ([`HeadsScope::cut`]), each `WHOLE`. A crate whose names task failed or did
 /// not run defines no cell: read ABSENT, so its task that comes, or its fix, moves the row.
 /// Unsorted: `failed_with` sorts and dedups.
-fn scope_cells<'p>(graph: Name, list: &blaze_world::crate_list::CrateList<'static>, at: usize, scope: Option<&HeadsScope<'_>>) -> SVec<CellId> {
+fn scope_cells(graph: Name, list: &blaze_world::crate_list::CrateList<'static>, at: usize, scope: Option<&HeadsScope<'_>>) -> SVec<CellId> {
     let mut cells: SVec<CellId> = SVec::with_capacity(2 + scope.map_or(1, |scope| scope.scope.len() + 1));
     cells.push(CellId { of: graph, cell: WHOLE });
     cells.push(CellId { of: blaze_drive::key::crate_scope_name(&list.key(at)), cell: WHOLE });
@@ -750,7 +750,7 @@ struct PrevImplDelta {
     prev_reads: std::vec::Vec<CellId>,
 }
 
-fn take_prev_impl_delta<'p>(
+fn take_prev_impl_delta(
     deltas: &mut std::vec::Vec<PrevImplDelta>,
     krate: blaze_ids::id::CrateItemKey,
     shelf: &ImplShelf,
@@ -977,7 +977,7 @@ impl HeadsStage {
     /// Drops stale `refused` and `made` entries for tasks re-entered in a later Heads wave so a
     /// task that recovers once a missing producer defines its cell never keeps an earlier wave's
     /// refusal in [`Self::refused`] (or a duplicate row in [`Self::made`]).
-    fn clear_reentered_rows<'p>(&mut self, tasks: &[Task]) {
+    fn clear_reentered_rows(&mut self, tasks: &[Task]) {
         if self.refused.is_empty() && self.made.is_empty() {
             return;
         }
@@ -990,7 +990,7 @@ impl HeadsStage {
 
     /// The Heads phase: every task entered once, its result in `buffer`, its tables on `shelf`.
     #[expect(clippy::too_many_arguments, reason = "a phase's edge: each argument one handle of it")]
-    pub(crate) fn run_phase<'a, 'p, 'r, 'l>(
+    pub(crate) fn run_phase<'r, 'l>(
         &mut self,
         store: &mut dyn crate::store::Store<'r>,
         read: &mut EngineRecords<'r>,
@@ -1638,7 +1638,7 @@ fn place_table_reads<'n>(
 /// its scope at most once (lazily after stealing a chunk). The member subjects place source reads.
 /// At cell grain, each header's head read is placed too.
 #[expect(clippy::too_many_arguments, reason = "a worker's edge: each argument one handle of it")]
-fn tables_of<'p>(
+fn tables_of(
     root: &std::path::Path,
     outlined: &[Outlined],
     packs: &crate::body_types::SyncLazyTrees,
@@ -2265,7 +2265,7 @@ struct HeadShardPlan {
 
 /// Membership and merge ordinals are fixed before scheduling. Weights influence dispatch
 /// priority only. Keep small multi-file units parallel even when they fit in one shard.
-fn plan_head_shards<'a, 'p>(
+fn plan_head_shards<'a>(
     work: impl Iterator<Item = HeadWork<'a>>,
     split: HeadSplit,
     workers: usize,
@@ -2427,7 +2427,7 @@ pub(crate) fn outline_head_source(outline: &blaze_zir::file_items::Outline, at: 
 /// `signature_name`: the file and the entry's chain), so its name and key are known from text
 /// before any phase runs. Its source is the persisted signature part ([`outline_head_source`])
 /// and the edition.
-pub(crate) fn plan_items<'h>(outlined: &[Outlined], external: &[Name]) -> SVec<Planned> {
+pub(crate) fn plan_items(outlined: &[Outlined], external: &[Name]) -> SVec<Planned> {
     let mut planned = SVec::new();
     for one in outlined.iter() {
         if external.binary_search(&one.name).is_ok() {
@@ -4006,7 +4006,7 @@ pub(crate) fn names_read(view: View<'_, blaze_engine::Answer<'_>>, id: CellId) -
 /// there). A member whose records do not open lists no file: its heads are then placed as a
 /// dependency's (its record whole), never missed.
 #[expect(clippy::too_many_arguments, reason = "phase-level member subjects lookup over active jobs")]
-fn member_subjects<'r, 'p, 'h>(
+fn member_subjects<'r, 'h>(
     cache: &mut crate::front_load::CrateRecordsCache<'r>,
     read: &mut EngineRecords<'r>,
     store: &mut dyn crate::store::Store<'r>,
@@ -4204,7 +4204,7 @@ struct UnitsMade {
     first: Option<WorkedHead>,
 }
 
-impl<'a> UnitsMade {
+impl UnitsMade {
     fn new() -> UnitsMade {
 
         UnitsMade {
@@ -4223,7 +4223,7 @@ impl<'a> UnitsMade {
     fn take(&mut self, prefix: [u8; 8], mut one: WorkedHead) {
         // Transfer a worker's whole column on the first contribution. Planning
         // may already have supplied reads for units that did not hold the file.
-        fn merge<'p, T: Copy>(all: &mut SVec<T>, part: &mut SVec<T>) {
+        fn merge<T: Copy>(all: &mut SVec<T>, part: &mut SVec<T>) {
             if all.is_empty() {
                 core::mem::swap(all, part);
             } else {
@@ -4269,7 +4269,7 @@ impl<'a> UnitsMade {
 /// a whole or lose this unit. A reader may cut off at it only if the unit's cell exists.
 /// Same-wave definitions include recursive groups frozen against the current snapshot.
 /// An earlier definition stands until the engine's next wave if its producer moves.
-fn require_producers<'p>(
+fn require_producers(
     accs: &mut [(Task, UnitsMade)], tasks: &[Task], today: &[(CellId, ContentId)],
     view: View<'_, blaze_engine::Answer<'_>>,
 ) {
@@ -4325,7 +4325,7 @@ impl HeadsStage {
     /// ([`split_count`]), merged in task order ([`in_split_order`]), each result its row in
     /// `buffer`. Closed-dep `ImplBucket` jobs (`closed_jobs`) are completed before `HeadsSplit`.
     #[expect(clippy::too_many_arguments, reason = "a phase's edge: each argument one handle of it")]
-    fn run_items<'a, 'p, 'r, 'l, 'h>(
+    fn run_items<'r, 'l, 'h>(
         &mut self,
         store: &mut dyn crate::store::Store<'r>,
         read: &mut EngineRecords<'r>,
@@ -5551,7 +5551,7 @@ fn setup_cell<'n>(
 /// receiver pointers and their reads, its member crates, and its listing from the request's
 /// table (made here when no job made it yet: [`Listings::listing`]).
 #[expect(clippy::too_many_arguments, reason = "a worker's edge: each argument one handle of it")]
-fn crate_setup<'p>(
+fn crate_setup(
     root: &std::path::Path,
     outlined: &[Outlined],
     packs: &crate::body_types::SyncLazyTrees,

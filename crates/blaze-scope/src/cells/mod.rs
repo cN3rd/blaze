@@ -537,7 +537,7 @@ fn same_sub(def: Def, shape: CallShape) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum Node {
+pub(crate) enum Node {
     Cell(CellId),
     Item(ItemId),
 }
@@ -1038,7 +1038,7 @@ enum Read {
 }
 
 #[derive(Clone, Copy)]
-pub enum Step<T> {
+pub(crate) enum Step<T> {
     Done(T),
     Wait(Node),
 }
@@ -1058,7 +1058,7 @@ struct DenseMap<K: Copy, V: Copy> {
     touched: Vec<K>,
 }
 
-impl<'a, K: Copy + TryInto<usize>, V: Copy> DenseMap<K, V> {
+impl<K: Copy + TryInto<usize>, V: Copy> DenseMap<K, V> {
     fn new() -> Self {
         DenseMap {
             slots: Vec::new(),
@@ -1109,14 +1109,14 @@ impl<'a, K: Copy + TryInto<usize>, V: Copy> DenseMap<K, V> {
     }
 }
 
-pub struct Guess {
+pub(crate) struct Guess {
     cells: DenseMap<CellId, Option<Value>>,
     items: DenseMap<ItemId, Option<Outcome>>,
     /// Non-zero monotonic epoch assigned when this guess is active for `Frag::guess_prev_live`.
     epoch: u32,
 }
 
-impl<'a> Guess {
+impl Guess {
     fn new() -> Guess {
         Guess {
             cells: DenseMap::new(),
@@ -1177,7 +1177,7 @@ struct QuietScratch {
     guess_end: usize,
 }
 
-impl<'a> QuietScratch {
+impl QuietScratch {
     fn new() -> QuietScratch {
         QuietScratch {
             scan_cell: 0,
@@ -1235,7 +1235,7 @@ struct StallScratch<N> {
     blocking: Vec<ItemId>,
 }
 
-impl<'a, N> StallScratch<N> {
+impl<N> StallScratch<N> {
     fn new() -> StallScratch<N> {
         StallScratch {
             calls: Guess::new(),

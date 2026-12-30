@@ -175,7 +175,7 @@ pub(super) fn read_dir<'a, const K: usize>(
 
 /// An optional constant-time integer column checked once on open.
 #[derive(Clone, Copy, Debug)]
-pub struct OptInt<'a> {
+pub(crate) struct OptInt<'a> {
     view: Option<IntView<'a>>,
     default: u64,
 }

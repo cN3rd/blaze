@@ -44,7 +44,7 @@ pub(crate) const MOST_HELD: usize = 4096;
 /// need the lazy program fills, then the instance is built again). Refused by name: a closure
 /// whose facts the world does not answer, and a node a ground type never holds (a parameter, a hole, an
 /// alias, an opaque type, a future still named by its expression).
-pub(crate) fn held_coroutines<'a>(
+pub(crate) fn held_coroutines(
     ground: &mut PortableTys<'_>,
     roots: &[PTy],
     facts: &dyn LayoutFacts,
@@ -60,7 +60,7 @@ pub(crate) fn held_coroutines<'a>(
 /// `Pin<&mut Timeout<C>>::project`, `MaybeDone::<C>::output_mut`, or `drop_in_place::<Wrapper<C>>`
 /// query `C`'s layout even though `C` is behind a pointer/reference or only in type arguments.
 /// [`held_coroutines`] remains strictly by-value for [`layout_order`]'s E0733 cycle check.
-pub(crate) fn referenced_coroutines<'a>(
+pub(crate) fn referenced_coroutines(
     ground: &mut PortableTys<'_>,
     roots: &[PTy],
     facts: &dyn LayoutFacts,

@@ -11,7 +11,6 @@
 //! module of a crate without `#[no_implicit_prelude]`; `items.use.glob`: a glob import imports
 //! every public name of its target, the target's own glob imports included.
 
-use std::format;
 use std::vec::Vec;
 
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};

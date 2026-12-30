@@ -854,7 +854,7 @@ pub(crate) trait Front: Publication {
     }
     /// Proof set of closed entry content keys verified under today's `closed_crates_digest`,
     /// used by [`ahead_of_closed`] to pre-place closed groups from a prior certificate's start list.
-    fn verified_closed_contents<'a>(&self) -> crate::test_cache::VerifiedClosedContents {
+    fn verified_closed_contents(&self) -> crate::test_cache::VerifiedClosedContents {
         crate::test_cache::VerifiedClosedContents::empty()
     }
     /// Takes back the run's [`crate::test_cache::VerifiedCache`] at exit so the caller can persist
@@ -1005,7 +1005,7 @@ pub(crate) fn command_make_watch() -> MakeWatch<'static> {
     MakeWatch { clock: blaze_core::wait::Monotonic::new(), report: &report_make }
 }
 
-impl<'h, 'c, 'r> CommandFront<'h, 'c> {
+impl<'h, 'c> CommandFront<'h, 'c> {
     #[expect(clippy::too_many_arguments, reason = "each is one input of the run's front, named at the call")]
     pub(crate) fn new(
         root: &'h Path,
@@ -1237,7 +1237,7 @@ impl Make for VerifiedRunMaker<'_> {
     }
 }
 
-impl<'h, 'r> Front for CommandFront<'h, '_> {
+impl<'h> Front for CommandFront<'h, '_> {
     type Start = Roots;
     type Ids = ReadableRunIds<'h>;
     type Maker = VerifiedRunMaker<'h>;
@@ -1386,7 +1386,7 @@ impl<'h, 'r> Front for CommandFront<'h, '_> {
         maker.deferred_verify_parts()
     }
 
-    fn verified_closed_contents<'a>(&self) -> crate::test_cache::VerifiedClosedContents {
+    fn verified_closed_contents(&self) -> crate::test_cache::VerifiedClosedContents {
         match self.verified.as_ref() {
             Some(verified) => verified.closed_contents(),
             None => crate::test_cache::VerifiedClosedContents::empty(),
@@ -1529,7 +1529,7 @@ fn position_values(
     Ok(())
 }
 
-impl<'h, 'c, 'r> CommandFront<'h, 'c> {
+impl<'h, 'c> CommandFront<'h, 'c> {
     /// The checker key `item` by the one printer (front2 item_shown.rs `ItemShown`) over the
     /// names records alone: its library item (the key's first 16 bytes, front2 keys.rs
     /// `checker_of`). `None`: no library item begins so (a member's key, which only a key map
@@ -2122,7 +2122,7 @@ fn make_pooled_job(
 /// candidate verification onto parallel workers via `DeferredVerifyMaker` whenever `front` exposes
 /// `(VerifiedCache, SharedLazyFront)` (Rule 16, Rule 54).
 #[expect(clippy::too_many_arguments, reason = "shared coordinator Walk::begin helper for demand and speculative pooled dispatch")]
-fn begin_walk_for_pool<'w, 'a, F: Front>(
+fn begin_walk_for_pool<'w, F: Front>(
     front: &F,
     walk: &'w mut Walk,
     row: usize,
@@ -2300,7 +2300,7 @@ enum Served {
     MadeAhead(Made, CapVec<u8>),
 }
 
-impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
+impl<'r, F: Front, D: Folder> Lazy<'r, F, D> {
     /// Nothing of `front` is made here.
     pub(crate) fn new(front: F, folder: D, store: &'r mut dyn CodeStore, builder: Builder) -> Lazy<'r, F, D> {
 
@@ -3332,7 +3332,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, F, D> {
         self.started.as_ref().and_then(|s| s.heavy.as_ref()).map_or_else(LoweringCounts::default, |heavy| heavy.maker.lowering_counts())
     }
 
-    pub(crate) fn verified_closed_contents<'v>(&self) -> crate::test_cache::VerifiedClosedContents {
+    pub(crate) fn verified_closed_contents(&self) -> crate::test_cache::VerifiedClosedContents {
         self.front.verified_closed_contents()
     }
 

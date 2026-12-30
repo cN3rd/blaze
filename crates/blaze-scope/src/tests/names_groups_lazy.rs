@@ -16,7 +16,7 @@ use blaze_ids::id::ItemKey;
 
 use super::entry::{Texts, input};
 use super::names_groups::Groups;
-use crate::cells::{Demanded, DemandedOpts, Members, OneGroup, Solved, demand};
+use crate::cells::{Demanded, Members, OneGroup, Solved, demand};
 use crate::crate_scope::{CrateScopeError, Ready, resolve_by_records};
 use crate::graph::Sysroot;
 use crate::task::{Par, Serial};

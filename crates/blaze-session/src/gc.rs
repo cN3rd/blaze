@@ -26,7 +26,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::CliError;
 use crate::clean::remove_other;
-use crate::store::plain_place::{Facts, PlaceError, STORE_DIR, STORE_ROOT, StoreAlloc, forms};
+use crate::store::plain_place::{Facts, PlaceError, STORE_DIR, STORE_ROOT, forms};
 use crate::store::{Home, StoreFailure, TRUSTED_BUILDER, nonce};
 
 /// Environment variable configuring the store byte budget directly in bytes (`0` = unlimited).

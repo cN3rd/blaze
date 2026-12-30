@@ -1060,7 +1060,7 @@ impl<'f> NamesStage<'f> {
     /// One names phase: every task entered once, its result in `buffer`, each resolution's
     /// time on its worker in `times`.
     #[expect(clippy::too_many_arguments, reason = "the phase loop's handles, each named")]
-    pub(crate) fn run_phase<'a, 'r>(
+    pub(crate) fn run_phase<'r>(
         &mut self,
         store: &mut dyn crate::store::Store<'r>,
         read: &mut EngineRecords<'r>,
@@ -1421,7 +1421,7 @@ impl<'f> NamesStage<'f> {
         }
     }
 
-    fn file<'a>(&mut self, task: &EngineTask, answer: Completion, buffer: &mut Buffer) -> Result<(), CliError> {
+    fn file(&mut self, task: &EngineTask, answer: Completion, buffer: &mut Buffer) -> Result<(), CliError> {
         let name = task.planned.name;
         self.admissions.finish(name)?;
         let (made, key, header) = match answer.result {
@@ -1943,7 +1943,7 @@ pub(crate) fn encode_d189_sidecar(names: &blaze_scope::resolve::CrateNames<'_>) 
 /// `engine_bodies.rs`/`engine_heads.rs`), Pillar #4 `InterfaceCell::{ModNames, ModExports,
 /// CrateMeta}` digests from `names_bytes`, and any D189 held-bodies/tree/effect-items cells.
 /// Sorted by cell, each once (the engine's merge walk; rule 25).
-fn cells_of<'a>(
+fn cells_of(
     name: Name,
     record: &work::Record,
     exports: &[u8],
@@ -2892,7 +2892,7 @@ enum Blocked<'j> {
 /// Checks whether a proc-macro crate's registered module in `procs` is unavailable (missing or
 /// unreadable), returning a typed `Why::Refused` gate error instead of letting `CrateScope`
 /// silently fall back to parsing source text (rule 3).
-fn proc_module_gate<'a>(
+fn proc_module_gate(
     procs: Option<&crate::proc_runner::ProcRunner<'_>>,
     at: usize,
     krate: &str,
@@ -2965,7 +2965,7 @@ fn dep_input_cell(dep: &Dependency<'_>, snap: Option<&crate::store::StoreSnapsho
     }
 }
 
-fn failure_reads<'a>(
+fn failure_reads(
     deps: &[Dependency<'_>],
     snap: Option<&crate::store::StoreSnapshot>,
     script: Option<(Input, bool)>,

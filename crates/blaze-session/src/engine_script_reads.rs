@@ -451,7 +451,7 @@ pub(crate) const PHASE: Phase = Phase::new(Stage::Scripts, 0);
 
 /// One `Given` task a script-read row of today's leaf rows, each its own file (a row that goes
 /// retires its task, and the cell moves to absent for its readers), with today's answer.
-pub(crate) fn plan<'h>(
+pub(crate) fn plan(
     rows: &Rows,
 ) -> SVec<(Planned, ContentId, ReadKind)> {
     let mut planned = SVec::new();

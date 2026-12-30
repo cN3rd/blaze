@@ -169,7 +169,7 @@ pub(crate) fn a() -> std::alloc::Global {
 /// exact shape error so a truncated record cannot accidentally pass the test.
 #[test]
 fn signature_columns_have_one_canonical_shape() {
-    use blaze_driver::world_hooks::{FnAuthority, UsingParams};
+    use blaze_driver::world_hooks::FnAuthority;
     use blaze_ty::CallableCapture;
     use blaze_typeck::{FieldView, FloatTy, FnPtrHeader, IntTy, ItemKey, Mutbl, Name, PNode, UintTy, UsingParam};
     use crate::front2::head_record::{HeadRecordError, HeadRef};

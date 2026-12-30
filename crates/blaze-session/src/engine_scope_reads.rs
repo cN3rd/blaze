@@ -115,7 +115,7 @@ pub(crate) struct FrozenCrateBitset {
     words: FrozenWords,
 }
 
-impl<'a> FrozenCrateBitset {
+impl FrozenCrateBitset {
     /// Allocates a zeroed bitset covering `count` dense frozen-crate slots. Graphs with at most
     /// 512 frozen crates store all bits inline with zero allocation; larger graphs allocate in
     /// `alloc`.

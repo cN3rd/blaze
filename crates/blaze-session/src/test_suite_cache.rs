@@ -108,7 +108,7 @@ fn audited_module_is<'a>(
     })
 }
 
-fn copy_bytes<'a>(bytes: &[u8]) -> std::vec::Vec<u8> {
+fn copy_bytes(bytes: &[u8]) -> std::vec::Vec<u8> {
     let mut copy = std::vec::Vec::with_capacity(bytes.len());
     copy.extend_from_slice(bytes);
     copy

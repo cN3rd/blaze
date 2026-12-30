@@ -1,5 +1,5 @@
 use super::head::{FreezeFailure, Frozen, FrozenHead, freeze, import};
-use super::head_tests::{a, world_of};
+use super::head_tests::world_of;
 use crate::front2::head_record::{self, Head, HeadAt, HeadRecordError};
 use crate::front2::heads::Want;
 use crate::front2::keys::checker_of;

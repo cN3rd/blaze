@@ -550,7 +550,7 @@ pub(crate) struct IndexedNames<'n> {
 }
 
 impl<'n> Routed<'n> {
-    pub(crate) fn indexed<'a>(self) -> IndexedNames<'n> {
+    pub(crate) fn indexed(self) -> IndexedNames<'n> {
         let foreign = {
             let mut index = CapMap::with_capacity_and_hasher(self.names.c_statics.len(), foldhash::fast::FixedState::default());
             for (at, row) in self.names.c_statics.iter().enumerate() {
@@ -697,7 +697,7 @@ struct EntryDeclares<'d> {
     tls_desc: Symbol,
 }
 
-impl<'a, 'd> EntryDeclares<'d> {
+impl<'d> EntryDeclares<'d> {
     fn new(declared: &[Declared<'d>], names: &InstanceNames<'_>) -> Self {
         {
             let mut index = Self {
@@ -898,7 +898,7 @@ fn is_safe_for_cold_preserve_all_direct(view: blaze_lir::View<'_>) -> bool {
     !(0..view.len()).any(|inst| matches!(view.op(inst), Op::Call | Op::CallIndirect))
 }
 
-fn collect_direct_call_clobbers<'a>(
+fn collect_direct_call_clobbers(
     view: blaze_lir::View<'_>,
     callee_clobbers: &[(u32, CallClobbers)],
 ) -> CapVec<(u32, CallClobbers)> {
@@ -990,7 +990,7 @@ pub(crate) fn try_emit_direct_fast_isel_a64<'a>(
     finish_direct_record(out, traps).map(Some)
 }
 
-fn finish_direct_record<'a>(
+fn finish_direct_record(
     mut out: DirectIselOut,
     traps: &[TrapSource],
 ) -> Result<(blaze_tier::Emitted, u32, CallClobbers), CodeRecordError> {
