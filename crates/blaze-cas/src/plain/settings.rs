@@ -58,18 +58,6 @@ impl Settings {
             return Err(SettingsError::TooLarge { len: bytes.len(), most: MOST });
         }
 
-        #[cfg(test)]
-        #[test]
-        fn settings_reject_duplicate_unknown_and_out_of_range_fields() {
-            assert!(Settings::parse(br#"{"trusted_writer":true,"trusted_writer":false}"#).is_err());
-            assert!(Settings::parse(br#"{"trusted_wirter":true}"#).is_err());
-            assert!(matches!(
-                Settings::parse(br#"{"max_store_bytes":18446744073709551615}"#),
-                Ok(Settings { max_store_bytes: Some(u64::MAX), .. })
-            ));
-            assert!(Settings::parse(br#"{"max_store_bytes":18446744073709551616}"#).is_err());
-        }
-
         serde_json::from_slice(bytes).map_err(SettingsError::Json)
     }
 
@@ -125,4 +113,16 @@ impl Settings {
         }
         out
     }
+}
+
+#[cfg(test)]
+#[test]
+fn settings_reject_duplicate_unknown_and_out_of_range_fields() {
+    assert!(Settings::parse(br#"{"trusted_writer":true,"trusted_writer":false}"#).is_err());
+    assert!(Settings::parse(br#"{"trusted_wirter":true}"#).is_err());
+    assert!(matches!(
+        Settings::parse(br#"{"max_store_bytes":18446744073709551615}"#),
+        Ok(Settings { max_store_bytes: Some(u64::MAX), .. })
+    ));
+    assert!(Settings::parse(br#"{"max_store_bytes":18446744073709551616}"#).is_err());
 }
