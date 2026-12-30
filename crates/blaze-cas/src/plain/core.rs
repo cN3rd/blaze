@@ -17427,7 +17427,8 @@ fn hash_leases(leases: &[Lease]) -> ContentId {
 mod d3_gc_tests {
     use core::time::Duration;
 
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_core::{sim::Faults};
+    use crate::storage::FaultDriver as Sim;
     use blaze_core::wait::Deadline;
     use blaze_core::{Driver, FileName};
     use blaze_ids::ContentId;

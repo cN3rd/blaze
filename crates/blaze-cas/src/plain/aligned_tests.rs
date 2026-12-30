@@ -9,7 +9,8 @@
 
 use std::path::Path;
 
-use blaze_core::sim::{Faults, Sim};
+use blaze_core::{sim::Faults};
+use crate::storage::FaultDriver as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use blaze_keyed::store::{RowRefused, StoreError};

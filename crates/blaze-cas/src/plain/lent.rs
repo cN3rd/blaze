@@ -2096,7 +2096,8 @@ mod tests;
 mod held_tests {
     use std::path::Path;
 
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_core::{sim::Faults};
+    use crate::storage::FaultDriver as Sim;
     use std::alloc::Global;
 
     use super::{CommittedLend, ContentId, Driven, Key, Lent, Namespace, ReservedTag, Tag};

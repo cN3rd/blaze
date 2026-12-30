@@ -508,7 +508,8 @@ fn needs_housekeeping_clean_and_each_trigger_condition() {
 
 mod batch_crc_and_presorted_tests {
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_core::{sim::Faults};
+    use crate::storage::FaultDriver as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
     use std::alloc::Global;

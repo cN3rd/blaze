@@ -21,6 +21,57 @@ pub struct StorageDriver<S: Storage> {
     started: Instant,
     completions: Vec<Completion>,
     locks: BTreeMap<Tag, Box<dyn Send>>,
+    fault: Option<super::FaultStorage>,
+    submitted: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// The concrete store boundary used by command callers. Its backend can be shared across opens.
+pub type StoreDriver = StorageDriver<std::sync::Arc<dyn Storage>>;
+
+impl StoreDriver {
+    pub fn native(root: impl Into<PathBuf>) -> Self {
+        let root = root.into();
+        Self::new(&root, std::sync::Arc::new(super::StdStorage::new(&root)))
+    }
+
+    pub fn open(root: impl Into<PathBuf>) -> io::Result<Self> { Ok(Self::native(root)) }
+
+    pub fn fault(root: impl Into<PathBuf>, storage: super::FaultStorage) -> Self {
+        let mut driver = Self::new(root, std::sync::Arc::new(storage.clone()));
+        driver.fault = Some(storage);
+        driver
+    }
+
+    pub fn simulated(seed: u64) -> Self {
+        Self::fault("/sim", super::FaultStorage::seeded(seed))
+    }
+
+    pub fn clone_shared(&self) -> Self {
+        let mut driver = Self::new(&self.root, self.storage.clone());
+        driver.fault = self.fault.clone();
+        driver.submitted = self.submitted.clone();
+        driver
+    }
+
+    pub fn submitted(&self) -> usize { self.submitted.load(std::sync::atomic::Ordering::Relaxed) }
+    fn disk(&self) -> &super::FaultStorage { self.fault.as_ref().expect("fault storage") }
+    pub fn crash(&mut self) { self.completions.clear(); self.locks.clear(); self.disk().crash(); }
+    pub fn processes_died(&mut self) { self.disk().processes_died(); }
+    pub fn advance(&mut self, by: Duration) { self.disk().advance(by); }
+    pub fn contents(&self, file: &FileName) -> Vec<u8> { self.disk().contents(&self.file(file)) }
+    pub fn exists(&self, file: &FileName) -> bool { self.disk().exists(&self.file(file)) }
+    pub fn change(&mut self, file: &FileName, bytes: &[u8]) { self.disk().change(&self.file(file), bytes); }
+    pub fn delete(&mut self, file: &FileName) { self.disk().delete(&self.file(file)); }
+    pub fn rot(&mut self, file: &FileName, at: u64, bytes: &[u8]) { self.disk().rot(&self.file(file), at, bytes); }
+    pub fn fail_syncs(&mut self, dir: FileName) { self.disk().fail_syncs(&self.file(&dir)); }
+    pub fn repair_syncs(&mut self) { self.disk().repair_syncs(); }
+    pub fn fill(&mut self, dir: FileName, room: u64) { self.disk().fill(&self.file(&dir), room); }
+    pub fn hold_lock(&mut self, file: &FileName, mode: blaze_core::LockMode) { self.disk().hold_lock(&self.file(file), mode); }
+    pub fn release_lock(&mut self, file: &FileName) { self.disk().release_lock(&self.file(file)); }
+    pub fn wall_ns(&self) -> u64 { self.storage.wall_ns() }
+    pub fn boot(&self) -> Result<Boot, NoBoot> { self.storage.boot() }
+    pub fn in_flight(&self) -> usize { self.completions.len() }
+    pub fn now(&self) -> Duration { self.started.elapsed() }
 }
 
 impl<S: Storage> StorageDriver<S> {
@@ -31,6 +82,8 @@ impl<S: Storage> StorageDriver<S> {
             started: Instant::now(),
             completions: Vec::new(),
             locks: BTreeMap::new(),
+            fault: None,
+            submitted: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
     }
 
@@ -227,6 +280,7 @@ impl<S: Storage> StorageDriver<S> {
 
 impl<S: Storage> Driver for StorageDriver<S> {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
+        self.submitted.fetch_add(effects.len(), std::sync::atomic::Ordering::Relaxed);
         for effect in effects.drain(..) {
             let tag = effect.tag();
             let done =
@@ -264,6 +318,7 @@ impl<S: Storage> Driver for StorageDriver<S> {
     fn storage_backed(&self) -> bool { true }
 
     fn storage_head(&self, file: &FileName, len: usize) -> Option<io::Result<Option<(Meta, Vec<u8>)>>> {
+        self.submitted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Some(self.storage.read_identity(&self.file(file), len).map(|read| read.map(|(f, bytes)| (Meta {
             len: f.len, dir: f.dir, modified_ns: f.modified_ns, changed_ns: f.changed_ns, ino: f.ino, dev: f.dev,
         }, bytes))))
@@ -294,6 +349,7 @@ impl FaultDriver {
     pub fn wall_ns(&self) -> u64 { self.disk.wall_ns() }
     pub fn contents(&self, file: &FileName) -> Vec<u8> { self.disk.contents(&self.path(file)) }
     pub fn exists(&self, file: &FileName) -> bool { self.disk.exists(&self.path(file)) }
+    pub fn stamp(&mut self, file: &FileName) -> Option<super::FileFacts> { self.disk.stat(&self.path(file)).ok().flatten() }
     pub fn change(&mut self, file: &FileName, bytes: &[u8]) { self.disk.change(&self.path(file), bytes); }
     pub fn delete(&mut self, file: &FileName) { self.disk.delete(&self.path(file)); }
     pub fn rot(&mut self, file: &FileName, at: u64, bytes: &[u8]) { self.disk.rot(&self.path(file), at, bytes); }

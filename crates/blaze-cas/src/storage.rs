@@ -14,6 +14,7 @@ pub mod fault;
 mod every_cut;
 pub mod standard;
 pub use driver::StorageDriver;
+pub use driver::StoreDriver;
 pub use fault::{FaultStorage, SECTOR};
 pub use standard::StdStorage;
 
@@ -76,6 +77,10 @@ impl AsRef<[u8]> for Map {
 /// One writer of a new, zero-initialized file; dropping it publishes its writes to the
 /// page cache, not to stable storage. Call `sync` or `barrier` as appropriate.
 pub struct MapWrite(MapWriteInner);
+
+impl std::fmt::Debug for MapWrite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("MapWrite") }
+}
 
 enum MapWriteInner {
     File(memmap2::MmapMut),
@@ -146,6 +151,7 @@ pub trait Storage: Send + Sync {
         bytes.truncate(got);
         Ok(Some((facts, bytes)))
     }
+
     fn lock(&self, path: &Path, mode: LockMode) -> io::Result<LockResult>;
     fn unlock(&self, lock: Lock) -> io::Result<()> { drop(lock); Ok(()) }
     fn map(&self, path: &Path, extent: Extent) -> io::Result<Map>;
@@ -186,6 +192,36 @@ pub trait Storage: Send + Sync {
             LockResult::Contended => Ok(None),
         }
     }
+}
+
+impl Storage for std::sync::Arc<dyn Storage> {
+    fn read_at(&self, p: &Path, at: u64, out: &mut [u8]) -> io::Result<usize> { (**self).read_at(p, at, out) }
+    fn read_all(&self, p: &Path) -> io::Result<Vec<u8>> { (**self).read_all(p) }
+    fn write(&self, p: &Path, b: &[u8]) -> io::Result<()> { (**self).write(p, b) }
+    fn write_at(&self, p: &Path, at: u64, b: &[u8]) -> io::Result<()> { (**self).write_at(p, at, b) }
+    fn write_unsynced(&self, p: &Path, b: &[u8]) -> io::Result<()> { (**self).write_unsynced(p, b) }
+    fn append(&self, p: &Path, b: &[u8]) -> io::Result<()> { (**self).append(p, b) }
+    fn barrier(&self, p: &Path) -> io::Result<()> { (**self).barrier(p) }
+    fn sync(&self, p: &Path) -> io::Result<()> { (**self).sync(p) }
+    fn sync_dir(&self, p: &Path) -> io::Result<()> { (**self).sync_dir(p) }
+    fn truncate(&self, p: &Path, n: u64) -> io::Result<()> { (**self).truncate(p, n) }
+    fn truncate_existing(&self, p: &Path, n: u64) -> io::Result<()> { (**self).truncate_existing(p, n) }
+    fn sync_existing(&self, p: &Path) -> io::Result<()> { (**self).sync_existing(p) }
+    fn rename(&self, a: &Path, b: &Path) -> io::Result<()> { (**self).rename(a, b) }
+    fn rename_unsynced(&self, a: &Path, b: &Path) -> io::Result<()> { (**self).rename_unsynced(a, b) }
+    fn remove(&self, p: &Path) -> io::Result<()> { (**self).remove(p) }
+    fn list(&self, p: &Path) -> io::Result<Vec<PathBuf>> { (**self).list(p) }
+    fn stat(&self, p: &Path) -> io::Result<Option<FileFacts>> { (**self).stat(p) }
+    fn read_identity(&self, p: &Path, n: usize) -> io::Result<Option<(FileFacts, Vec<u8>)>> { (**self).read_identity(p, n) }
+    fn lock(&self, p: &Path, m: LockMode) -> io::Result<LockResult> { (**self).lock(p, m) }
+    fn unlock(&self, lock: Lock) -> io::Result<()> { (**self).unlock(lock) }
+    fn map(&self, p: &Path, e: Extent) -> io::Result<Map> { (**self).map(p, e) }
+    fn map_write(&self, p: &Path, n: u64) -> io::Result<MapWrite> { (**self).map_write(p, n) }
+    fn allocate(&self, p: &Path, n: u64) -> io::Result<()> { (**self).allocate(p, n) }
+    fn wall_ns(&self) -> u64 { (**self).wall_ns() }
+    fn boot(&self) -> Result<Boot, NoBoot> { (**self).boot() }
+    fn supports_direct_mmap(&self) -> bool { (**self).supports_direct_mmap() }
+    fn create_dir_all(&self, p: &Path) -> io::Result<()> { (**self).create_dir_all(p) }
 }
 
 fn missing(path: &Path) -> io::Error {

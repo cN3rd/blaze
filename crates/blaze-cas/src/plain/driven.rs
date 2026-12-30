@@ -458,6 +458,23 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<StorageDriver<St
     }
 }
 
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::StoreDriver, A> {
+    pub fn open_native(root: &Path, settings: &Settings, alloc: A) -> Result<Self, StoreError> {
+        let at = root.join("plain");
+        StdStorage::default().create_dir_all(&at).map_err(|e| StoreError::Io {
+            doing: "creating the plain store's directory",
+            file: StoreFile::Directory,
+            error: format!("{}: {e}", at.display()),
+        })?;
+        exclude_from_backup(&at)?;
+        let cfg = native_config(root, settings, alloc.clone())?;
+        let mut it = Self::with_par(crate::storage::StoreDriver::native(root), root, cfg, alloc, &Serial)?;
+        it.set_pid(process::id());
+        it.set_staged_owner_check(&OsPidCheck);
+        Ok(it)
+    }
+}
+
 fn native_config<A: Allocator + Clone + core::alloc::AllocatorClone>(root: &Path, settings: &Settings, alloc: A) -> Result<PlainConfig<A>, StoreError> {
         let dir = FileName::new("plain").ok_or(StoreError::Other { what: "invalid plain store directory name" })?;
         let nonce = nonce();
@@ -2027,7 +2044,8 @@ mod sota10_commit_floor_tests {
         Statement, StoreError, TAGS, Tag, Verifier, fetch_segments, format,
     };
     use crate::{must_ok, must_some};
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_core::{sim::Faults};
+    use crate::storage::FaultDriver as Sim;
 
     const TAG: Tag = Tag(1);
 
@@ -2651,7 +2669,8 @@ mod par_commit_and_open_dst_tests {
         PlainConfig, Serial, StoreError, TAGS, Tag,
     };
     use crate::{must_ok, must_some};
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_core::{sim::Faults};
+    use crate::storage::FaultDriver as Sim;
     use std::alloc::Global;
 
     const TAG: Tag = Tag(1);

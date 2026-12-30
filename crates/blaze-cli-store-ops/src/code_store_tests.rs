@@ -13,7 +13,7 @@ use blaze_cas::plain::{
 };
 use crate::store_consts::{STORE_DIR, StoreAlloc};
 use blaze_core::FileName;
-use blaze_core::sim::{Faults, Sim};
+use blaze_cas::storage::StoreDriver as Sim;
 use blaze_emit::{Isa, Os};
 use blaze_ids::ContentId;
 use blaze_ids::producer::{CodeBuilder, Producers};
@@ -48,9 +48,9 @@ fn store_name() -> FileName {
 }
 
 /// Simulate the CLI's reached-key store with immediate arena visibility.
-fn open<D: blaze_core::Driver>(
-    driver: D, boot: u64, nonce: u64, durable: bool,
-) -> Result<Lent<D, StoreAlloc>, LentError> {
+fn open(
+    driver: blaze_cas::storage::StoreDriver, boot: u64, nonce: u64, durable: bool,
+) -> Result<Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, LentError> {
     let alloc = std::alloc::Global;
     let settings = StoreSettings { durable, trusted_writer: crate::TRUSTED_BUILDER, ..StoreSettings::default() };
     let cfg = PlainConfig {
@@ -73,7 +73,7 @@ fn open<D: blaze_core::Driver>(
 }
 
 /// Foreground exit releases the process lease in the same commit as its roots.
-fn finish<D: blaze_core::Driver>(lent: &Lent<D, StoreAlloc>) -> Result<(), LentError> {
+fn finish(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> Result<(), LentError> {
     lent.release_lease();
     lent.commit()?;
     Ok(())
@@ -135,7 +135,7 @@ fn entry(n: u32) -> Vec<u8> {
 /// Prints "code store: 64 entries read in place in the next process; other bytes refused; another tag refused".
 #[test]
 fn entries_reach_the_next_process_and_are_read_in_place() -> TestResult<()> {
-    let lent = process(Sim::new(1, Faults::default()), 1)?;
+    let lent = process(Sim::simulated(1), 1)?;
     let mut store = HomeCodeStore::new(&lent);
     for n in 0..64 {
         store.put(CodeClass::Program, code_key(&parts(n), &builder()), &entry(n))?;
@@ -183,7 +183,7 @@ fn a_second_walk_over_the_home_store_emits_nothing() -> TestResult<()> {
         run.ender()?;
         Ok((run.made(), run.found()))
     };
-    let lent = process(Sim::new(2, Faults::default()), 1)?;
+    let lent = process(Sim::simulated(2), 1)?;
     let first = walk(&mut HomeCodeStore::new(&lent))?;
     finish(&lent)?;
     let lent = process(back(lent), 2)?;
@@ -253,7 +253,7 @@ fn every_covered_input_moved_alone_is_a_miss() -> TestResult<()> {
         ("the code builder's producer id", record(body_key, read, fact, &other_producers.get::<CodeBuilder>())),
     ];
 
-    let lent = process(Sim::new(3, Faults::default()), 1)?;
+    let lent = process(Sim::simulated(3), 1)?;
     let mut store = HomeCodeStore::new(&lent);
     store.put(CodeClass::Program, code_key(&base_parts, &base), &entry(1))?;
     store.put(CodeClass::Program, record_base, &entry(2))?;
@@ -293,7 +293,7 @@ fn a_key_without_an_input_is_caught_by_the_two_values_refusal() -> TestResult<()
     let release = Builder { settings: Settings { overflow_checks: OverflowChecks::Off, ..base.settings }, ..base };
     let optimized = Builder { tier: TierName::Optimizer, ..base };
     let caught = |plant: KeyPlant, other: Builder, seed: u64| -> TestResult<bool> {
-        let lent = process(Sim::new(seed, Faults::default()), 1)?;
+        let lent = process(Sim::simulated(seed), 1)?;
         let mut store = HomeCodeStore::new(&lent);
         store.put(CodeClass::Program, code_key_planted(&parts(1), &base, plant), &entry(1))?;
         drop(store);
@@ -329,30 +329,6 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst() {
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS};
     use blaze_ladder::code_records::entry_of;
 
-    #[derive(Clone)]
-    struct SharedSim(std::rc::Rc<core::cell::RefCell<Sim>>);
-
-    impl blaze_core::Driver for SharedSim {
-        fn submit(&mut self, effects: &mut std::vec::Vec<blaze_core::Effect>) {
-            self.0.borrow_mut().submit(effects);
-        }
-        fn poll(&mut self, out: &mut std::vec::Vec<blaze_core::Completion>, until: blaze_core::wait::Deadline) -> usize {
-            self.0.borrow_mut().poll(out, until)
-        }
-        fn in_flight(&self) -> usize {
-            self.0.borrow().in_flight()
-        }
-        fn now(&self) -> Duration {
-            self.0.borrow().now()
-        }
-        fn wall_ns(&self) -> u64 {
-            self.0.borrow().wall_ns()
-        }
-        fn boot(&self) -> Result<blaze_core::Boot, blaze_core::NoBoot> {
-            self.0.borrow().boot()
-        }
-    }
-
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum ProtocolPlant {
         None,
@@ -371,12 +347,12 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst() {
 
     let run_protocol_schedule = |seed: u64, plant: ProtocolPlant| -> Result<(), String> {
         let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-        let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::new(seed, Faults::default())));
+        let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::simulated(seed)));
         let mut next_nonce = 10u64;
         let mut boot_id = 1u64;
 
-        let open_reached = |sim: &std::rc::Rc<core::cell::RefCell<Sim>>, nonce: u64, boot: u64, durable: bool| -> Result<Lent<SharedSim, StoreAlloc>, String> {
-            open(SharedSim(std::rc::Rc::clone(sim)), boot, nonce, durable).map_err(|e| told("open failed", e))
+        let open_reached = |sim: &std::rc::Rc<core::cell::RefCell<Sim>>, nonce: u64, boot: u64, durable: bool| -> Result<Lent<Sim, StoreAlloc>, String> {
+            open(sim.borrow().clone_shared(), boot, nonce, durable).map_err(|e| told("open failed", e))
         };
         let big_entry = |id: u32| -> Vec<u8> {
             {
@@ -611,50 +587,19 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst() {
 
 #[test]
 fn untouched_home_code_store_has_no_activity_and_skips_disk_head_probe() -> TestResult<()> {
-    use core::cell::Cell;
-    use core::time::Duration;
-    use std::rc::Rc;
-
-    struct CountingDriver {
-        inner: Sim,
-        submitted: Rc<Cell<usize>>,
-    }
-
-    impl blaze_core::Driver for CountingDriver {
-        fn submit(&mut self, effects: &mut std::vec::Vec<blaze_core::Effect>) {
-            self.submitted.set(self.submitted.get() + effects.len());
-            self.inner.submit(effects);
-        }
-        fn poll(&mut self, out: &mut std::vec::Vec<blaze_core::Completion>, until: blaze_core::wait::Deadline) -> usize {
-            self.inner.poll(out, until)
-        }
-        fn in_flight(&self) -> usize {
-            self.inner.in_flight()
-        }
-        fn now(&self) -> Duration {
-            self.inner.now()
-        }
-        fn wall_ns(&self) -> u64 {
-            self.inner.wall_ns()
-        }
-        fn boot(&self) -> Result<blaze_core::Boot, blaze_core::NoBoot> {
-            self.inner.boot()
-        }
-    }
-
-    let submitted = Rc::new(Cell::new(0usize));
-    let drv = CountingDriver { inner: Sim::new(42, Faults::default()), submitted: submitted.clone() };
+    let drv = Sim::simulated(42);
+    let submitted = drv.clone_shared();
     let lent = open(drv, 1, 42, StoreSettings::default().durable)?;
     let mut codes = HomeCodeStore::new(&lent);
     assert!(!codes.has_activity(), "fresh HomeCodeStore must report no activity");
 
-    let before = submitted.get();
+    let before = submitted.submitted();
     let restored = codes.ensure_persisted()?;
     assert_eq!(restored, 0);
     assert_eq!(
-        submitted.get(),
+        submitted.submitted(),
         before,
-        "ensure_persisted on an untouched HomeCodeStore must submit zero disk head-probe effects"
+        "ensure_persisted on an untouched HomeCodeStore must perform zero disk head probes"
     );
 
     // Control: once a code entry is put, `has_activity()` becomes true and `ensure_persisted()`
@@ -662,11 +607,11 @@ fn untouched_home_code_store_has_no_activity_and_skips_disk_head_probe() -> Test
     let k = code_key(&parts(1), &builder());
     codes.put(CodeClass::Program, k, &entry(1))?;
     assert!(codes.has_activity(), "HomeCodeStore with a put must report activity");
-    let before_active = submitted.get();
+    let before_active = submitted.submitted();
     let restored_active = codes.ensure_persisted()?;
     assert_eq!(restored_active, 0);
     assert!(
-        submitted.get() > before_active,
+        submitted.submitted() > before_active,
         "control: active HomeCodeStore must still probe head_generation_on_disk"
     );
     Ok(())

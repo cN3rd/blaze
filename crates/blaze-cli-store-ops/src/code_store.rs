@@ -27,7 +27,7 @@ use crate::single_flight::{
     FlightError, FlightKey, FlightRunError, OsSingleFlight, SingleFlightLimits,
 };
 use crate::store_consts::{COMMIT_BYTES, StoreAlloc};
-use blaze_core::Driver;
+
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
@@ -130,8 +130,8 @@ struct PinnedEntry<'m> {
 
 /// The code index over the command's store (the module doc). `'m` is the borrow of the
 /// command's [`Lent`]; every byte a get returns lives as long.
-pub struct HomeCodeStore<'m, D: Driver> {
-    lent: &'m Lent<D, StoreAlloc>,
+pub struct HomeCodeStore<'m> {
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     flight_root: Option<std::path::PathBuf>,
     /// Every key this run's code came from or went to: each entry found or put, each pointer
     /// found or pointed and its target. The program's root names exactly these and the start
@@ -219,7 +219,7 @@ fn extend_root_keys(
     Ok(())
 }
 
-impl<'m, D: Driver> HomeCodeStore<'m, D> {
+impl<'m> HomeCodeStore<'m> {
     /// Copy only the immutable proof to parallel decoders. The pin index
     /// stays on the command thread and a cold entry is checked by its worker.
     pub fn pinned_record(
@@ -230,7 +230,7 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
         if core::ptr::eq(pin.bytes, bytes) { pin.record } else { None }
     }
 
-    pub fn new(lent: &'m Lent<D, StoreAlloc>) -> HomeCodeStore<'m, D> {
+    pub fn new(lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> HomeCodeStore<'m> {
         let alloc = *lent.alloc();
         let opened_gen = lent.generation();
         let lent_entries = RefCell::new(Map::with_hasher_in(BuildKeyHasher::default(), alloc));
@@ -525,7 +525,7 @@ fn refused(key: CodeKey, error: LentError) -> StoreError {
     }
 }
 
-impl<D: Driver> CodeStore for HomeCodeStore<'_, D> {
+impl CodeStore for HomeCodeStore<'_> {
     fn get(&self, key: CodeKey) -> Result<Option<&[u8]>, StoreError> {
         if let Some(pin) = self.lent_entries.borrow().get(&key.0.0) {
             return Ok(Some(pin.bytes));
