@@ -14,7 +14,6 @@
 //! | [`ids`] | a column of fixed-width ids (32-byte `ContentId`s): each distinct id once in a table, rows as bit-packed codes |
 //! | [`fsst`] | FSST's symbol table: up to 255 symbols of 1 to 8 bytes, an escape for any other byte |
 //! | [`strs`] | a string column: offsets and bytes, FSST codes, or a dictionary of whole strings; the chooser |
-//! | [`front`] | a sorted set of distinct strings, front-coded in buckets of 16: `get` reads one bucket, `find` searches the buckets' first strings in place, a string's index is its rank |
 //!
 //! Every column's bytes are little-endian, unaligned (a `Slice<u8>` has no alignment), and a
 //! pure function of the values and the policy (rule 25): the chooser breaks every tie by a
@@ -27,7 +26,6 @@
 pub(super) mod bits;
 pub(super) mod block;
 pub(super) mod ef;
-pub(super) mod front;
 pub(super) mod fsst;
 pub(super) mod ids;
 pub(super) mod ints;
