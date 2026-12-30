@@ -1407,7 +1407,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
         }
         let Some(mut ask) = ty.and_then(|ty| super::anon::Ask::of(env.module, ty, edition, text)) else { return Err(other()) };
-        if let Some(alloc) = self.heads.mark_alloc() {
+        if let Some(_) = self.heads.mark_alloc() {
             let final_edits = match (carried_edits, qpath_edits) {
                 (Some(first_edits), Some(second_edits)) if with_values.is_some() && !second_edits.is_empty() => {
                     if first_edits.is_empty() {
@@ -1567,7 +1567,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         };
         if let Some(done) = &qpath_substituted {
             text = done.as_str();
-            if let Some(alloc) = self.heads.mark_alloc() {
+            if let Some(_) = self.heads.mark_alloc() {
                 inherent_edits = match (inherent_edits, qpath_edits) {
                     (Some(first_edits), Some(second_edits)) if !second_edits.is_empty() => {
                         if first_edits.is_empty() {

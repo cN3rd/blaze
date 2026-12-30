@@ -1433,7 +1433,7 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
         if self.running.len() >= self.width {
             return Err(RunError::Seam { call: "asking for a child beyond the selected worker count", errno: 0, suite: Some(self.suite) });
         }
-        let (runs, signals, heap) = (self.runs, self.signals, std::alloc::Global);
+        let (runs, signals, _) = (self.runs, self.signals, std::alloc::Global);
         let began = (self.now)();
         let child = std::boxed::Box::pin_in(async move {
             let mut output = Output::new();

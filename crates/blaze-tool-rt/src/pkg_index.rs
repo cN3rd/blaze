@@ -47,7 +47,7 @@ pub fn load_home_pkg_index_bytes() -> Option<Vec<u8>> {
 pub fn open_home_pkg_index(bytes: &[u8]) -> Option<PkgIndexView<'_>> {
     match PkgIndexView::open(bytes) {
         Ok(view) => Some(view),
-        Err(err) => {
+        Err(_) => {
             None
         }
     }

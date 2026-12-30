@@ -207,7 +207,7 @@ fn tables_digest(directory: &[u8], no_impls_of: &[u8]) -> ContentId {
 /// with its cells recorded, its buffers in `alloc`. Pure in (rows, records, alloc).
 pub fn impl_tables_task<'n>(records: &'n Records<'n>, krate: usize, rows: &[ImplRow<'n>]) -> ImplTablesDone {
 
-    let recorder = Recorder::new(RecorderOpts {  });
+    let recorder = Recorder::new();
     // The writer asks no impl question and names no lang item: no tables, no lang crates.
     let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &recorder });
     let written = write_impl_tables(view, krate, rows);

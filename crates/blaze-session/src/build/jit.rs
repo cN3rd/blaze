@@ -528,7 +528,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     phases: &mut Phases,
     watch: &dyn blaze_cli_core::status::Watch,
 ) -> Result<(StubCheckWalkSummary, JitRootsCommitted), CliError> {
-    let (root, frame, heap, lent) =
+    let (root, _, _, lent) =
         (standing.checkout, standing.frame, std::alloc::Global, standing.lent);
 
     let pack_dirs = SyncPackDirs::default();
@@ -1037,7 +1037,7 @@ pub(super) fn build_jit_program<'f>(
     phases: &mut Phases,
     watch: &dyn blaze_cli_core::status::Watch,
 ) -> Result<JitBuildSummary, CliError> {
-    let (frame, heap) = (standing.frame, std::alloc::Global);
+    let (_, _) = (standing.frame, std::alloc::Global);
     let bodies_checked = standing.bodies_checked;
     let bodies_skipped_unreachable = standing.bodies_skipped_unreachable;
     let parallel_walk = compile_all || bundle_scope.is_some();

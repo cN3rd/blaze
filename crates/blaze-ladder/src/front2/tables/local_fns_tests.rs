@@ -39,7 +39,7 @@ fn run(records: Src, frame: &'static crate::front2::locals::LocalSources, covera
     let key = function(records, "outer").key();
     let planned = Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) };
     let task = Task { planned, key: Key(ABSENT) };
-    let recorder = Recorder::new(RecorderOpts {  });
+    let recorder = Recorder::new();
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
     let body = BodyFrame { frame, plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
     match coverage {

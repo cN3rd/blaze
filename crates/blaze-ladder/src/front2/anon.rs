@@ -752,7 +752,7 @@ pub(crate) fn self_value_typed<H: super::types::Heads + ?Sized>(
 ) -> Result<(u128, Option<PNode>), Why> {
     let source = text.trim();
     let Some(mut ask) = ty.and_then(|ty| Ask::of_self(module, ty, edition, source, self_ty, self_node)) else { return Err(Why::ConstPath(source.into(), r)) };
-    if let Some(alloc) = heads.mark_alloc() {
+    if let Some(_) = heads.mark_alloc() {
         let carried_marks = if let Some(marks) = marks {
             let mark_edits = edits.as_ref().map(|edits| edits.as_slice()).unwrap_or(&[]);
             match head_marks_with_edits(marks, orig_source.trim(), source, mark_edits, r)? {

@@ -875,7 +875,6 @@ impl Home {
         pid: u32,
         nonce: u64,
         opened_ns: u64,
-        alloc: StoreAlloc,
     ) -> Result<(), CliError> {
         let lease = crate::gc::acquire_session_lease(&self.dir, pid, nonce, opened_ns)?;
         let mut slot = self.session_lease.borrow_mut();
@@ -1097,7 +1096,7 @@ impl<'m, 'r> CommandStore<'m, 'r, ToolchainCrates> {
             writeln!(std::io::stderr().lock(), "blaze: the store under the home's .blaze/{} names {named} segments, past {most}: its compaction is behind", plain_place::STORE_DIR).map_err(CliError::Out)?;
         }
         // A trusted builder's blaze writes the public class `PUBLIC` whoever calls ([`TRUSTED_BUILDER`]).
-        let store_alloc = *lent.alloc();
+        let _unused = *lent.alloc();
         Ok(CommandStore {
             place: PlainPlace::new(lent, public_writer || TRUSTED_BUILDER),
             sharing: ToolchainCrates::new(),
@@ -1149,7 +1148,7 @@ pub(crate) fn open_for_command(
     // Publish a live-process session lease BEFORE opening the store so any concurrent background
     // GC sees our open timestamp and never unlinks segments or freshly written records mid-run.
     let opened_ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos().min(u128::from(u64::MAX)) as u64;
-    home.acquire_session_lease(std::process::id(), nonce, opened_ns, std::alloc::Global)?;
+    home.acquire_session_lease(std::process::id(), nonce, opened_ns)?;
     let lent = home.open_store_par(&settings, Facts { boot, nonce }, std::alloc::Global)?;
     lent.set_pid(std::process::id());
     lent.set_session_pinned(true);

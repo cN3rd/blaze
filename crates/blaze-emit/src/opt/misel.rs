@@ -17096,7 +17096,7 @@ mod tests {
                 .count();
             assert_eq!(and_count, 1, "narrow mask `and #31` on 64-bit shift must NOT be elided");
 
-            let (emitted, _clobbers, _stats) =
+            let (_, _clobbers, _stats) =
                 must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit shl+and31 cleanly");
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -17156,7 +17156,7 @@ mod tests {
                 .count();
             assert_eq!(cmp_count, 1, "two Selects sharing one Icmp must emit only ONE Cmp");
 
-            let (emitted, _clobbers, _stats) =
+            let (_, _clobbers, _stats) =
                 must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit shared-icmp selects cleanly");
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -17215,7 +17215,7 @@ mod tests {
                 "sibling Icmp(Eq, tag, 2) and Icmp(Ne, tag, 2) must share ONE Cmp"
             );
 
-            let (emitted, _clobbers, _stats) =
+            let (_, _clobbers, _stats) =
                 must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit sibling-icmp selects cleanly");
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -17303,7 +17303,7 @@ mod tests {
             assert_eq!(cbz_count, 0, "wrap_invert={wrap_invert}: must emit ZERO cbz/cbnz");
             assert_eq!(bcond_count, 1, "wrap_invert={wrap_invert}: must fuse into Cmp + BCond");
 
-            let (emitted, _clobbers, _stats) =
+            let (_, _clobbers, _stats) =
                 must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit br+load+icmp cleanly");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -18146,7 +18146,7 @@ mod tests {
         cb.ret(&[r0, r1, r2, r3]);
         let callee_func = must_ok_msg(cb.finish_checked(), "misel 4-f64 HFA callee LIR builds");
         let callee_verified = must_ok_msg(verify(callee_func.view()), "misel 4-f64 HFA callee verifies");
-        let (callee_emitted, _, _) =
+        let (_, _, _) =
             must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts()), "misel must emit 4-f64 HFA callee cleanly");
 
         // 2. Caller calling callee via `Op::CallIndirect`, projecting all 4 `f64`s, storing to `out`.
@@ -18171,7 +18171,7 @@ mod tests {
         b.ret(&[]);
         let caller_func = must_ok_msg(b.finish_checked(), "misel 4-f64 HFA caller LIR builds");
         let caller_verified = must_ok_msg(verify(caller_func.view()), "misel 4-f64 HFA caller verifies");
-        let (caller_emitted, _, _) =
+        let (_, _, _) =
             must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &NoNames, default_opts()), "misel must emit 4-f64 HFA call_indirect caller cleanly");
 
         // 3. 4-`f32` HFA callee + indirect caller.
@@ -18192,7 +18192,7 @@ mod tests {
         cb32.ret(&[o0, o1, o2, o3]);
         let c32_func = must_ok_msg(cb32.finish_checked(), "misel 4-f32 HFA callee LIR builds");
         let c32_verified = must_ok_msg(verify(c32_func.view()), "misel 4-f32 HFA callee verifies");
-        let (c32_emitted, _, _) =
+        let (_, _, _) =
             must_ok_msg(emit_mfunc_ssa_a64(c32_verified, &NoNames, default_opts()), "misel must emit 4-f32 HFA callee cleanly");
 
         let mut b32 = Builder::<Full>::new(64);
@@ -18216,7 +18216,7 @@ mod tests {
         b32.ret(&[]);
         let caller32_func = must_ok_msg(b32.finish_checked(), "misel 4-f32 HFA caller LIR builds");
         let caller32_verified = must_ok_msg(verify(caller32_func.view()), "misel 4-f32 HFA caller verifies");
-        let (caller32_emitted, _, _) =
+        let (_, _, _) =
             must_ok_msg(emit_mfunc_ssa_a64(caller32_verified, &NoNames, default_opts()), "misel must emit 4-f32 HFA call_indirect caller cleanly");
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -18719,7 +18719,7 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "probed overaligned finish");
             let verified = must_ok_msg(verify(func.view()), "probed overaligned verify");
-            let (emitted, clobbers, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile probed over-aligned large frames");
+            let (_, clobbers, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile probed over-aligned large frames");
             assert!(clobbers.clobbers_gpr(16), "alignment writes X16");
             if slot_bytes == 80 * 1024 {
                 assert!(clobbers.clobbers_gpr(17), "probe loop writes X17");
@@ -18877,7 +18877,7 @@ mod tests {
 
         // 2. Test `Op::Bitmask` + `Op::Select` + `Op::Zext` + signed/unsigned `Icmp` for
         //    `<8 x i16>`, `<4 x i32>`, and `<2 x i64>`!
-        for (scalar, lanes, expected_mask) in [
+        for (scalar, lanes, _) in [
             (Scalar::I16, 8u32, 0b1010_0101u64),
             (Scalar::I32, 4u32, 0b1010u64),
             (Scalar::I64, 2u32, 0b10u64),
@@ -18908,7 +18908,7 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "vec mask width finish");
             let verified = must_ok_msg(verify(func.view()), "vec mask width verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit vec icmp/select/zext/bitmask for all 128-bit widths");
+            let (_, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit vec icmp/select/zext/bitmask for all 128-bit widths");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -18998,7 +18998,7 @@ mod tests {
             b.ret(&[acc]);
             let func = must_ok_msg(b.finish_checked(), "neon reduce finish");
             let verified = must_ok_msg(verify(func.view()), "neon reduce verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit NEON reductions and extract");
+            let (_, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit NEON reductions and extract");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -19056,7 +19056,7 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "neon shuffle finish");
             let verified = must_ok_msg(verify(func.view()), "neon shuffle verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit NEON shuffle for ext/broadcast/mixed");
+            let (_, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit NEON shuffle for ext/broadcast/mixed");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
@@ -19598,7 +19598,7 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "rev+shift finish");
             let verified = must_ok_msg(verify(func.view()), "rev+shift verify");
-            let (emitted, _clob, _stats) = must_ok_msg(emit_mfunc_ssa_a64(
+            let (_, _clob, _stats) = must_ok_msg(emit_mfunc_ssa_a64(
                 verified,
                 &NoNames,
                 MIseOpts {
@@ -19904,7 +19904,7 @@ mod tests {
             must_ok_msg(b.finish_checked(), "valid fp vector function")
         };
         let fp_ver = must_ok_msg(verify(fp_func.view()), "verify fp vector function");
-        let (fp_em, _, _) =
+        let (_, _, _) =
             must_ok_msg(emit_mfunc_ssa_a64(fp_ver, &NoNames, default_opts()), "misel must emit FP Extract + ReduceFadd + vector FMA");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -19954,7 +19954,7 @@ mod tests {
             must_ok_msg(b.finish_checked(), "valid vector cast/mask function")
         };
         let cast_ver = must_ok_msg(verify(cast_func.view()), "verify vector cast/mask function");
-        let (cast_em, _, _) =
+        let (_, _, _) =
             must_ok_msg(emit_mfunc_ssa_a64(cast_ver, &NoNames, default_opts()), "misel must emit vector Zext/Sext/Trunc + mask combinators");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -19997,7 +19997,7 @@ mod tests {
             must_ok_msg(b.finish_checked(), "valid tail_call_indirect function")
         };
         let tc_ver = must_ok_msg(verify(tc_func.view()), "verify tail_call_indirect function");
-        let (tc_em, _, _) =
+        let (_, _, _) =
             must_ok_msg(emit_mfunc_ssa_a64(tc_ver, &NoNames, default_opts()), "misel must emit Op::TailCallIndirect");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {

@@ -490,7 +490,7 @@ fn checked_scopes_partition_one_cache_and_track_impl_edits() {
 
     const WITH_IMPL: &str = "#![no_std]\npub trait Marker        {} impl Marker for u8 {}";
     let initial = world_of(WITH_IMPL);
-    let (base, sized_key, owner) = initial;
+    let (base, sized_key, _) = initial;
     let core_at = crate::must_some(base.crate_of(crate::must_some(sized_key, "fixture Sized")), "core crate");
     let shared: &'static IndexIn = &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(IndexIn::from_source_in(base, &[0, core_at]), "fixture index")));
     let scopes = |(names, sized, frame): (Src, Option<LibKey>, &'static crate::front2::locals::LocalSources)| {

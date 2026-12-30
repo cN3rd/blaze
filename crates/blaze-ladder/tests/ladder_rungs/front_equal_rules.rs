@@ -444,7 +444,7 @@ fn compare_binding(provider: &'static str, plant: bool) {
 
         // Empty searches read the items section too. Adding an attributed definition to the
         // provider must invalidate the answer just as moving an existing definition does.
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
         let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0], reads: &recorder });
         let target = definition(view, DROP_PANIC, Panic::Unwind);
         let planned = Planned {
@@ -1092,7 +1092,7 @@ mod inner {
         check_row(&lazy, decl_weak, FnKind::Foreign, "weak_fallback_fn");
 
         // BodyCheck and LazyProgram both record NameCell::Exports for every crate in scope (Rule 21).
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
         let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0], reads: &recorder });
         let planned = Planned {
             name: Name::new(Kind::BodyCheck, main.0),

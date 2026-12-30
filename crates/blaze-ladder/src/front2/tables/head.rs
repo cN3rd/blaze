@@ -2357,7 +2357,7 @@ impl<'s, 'n, N: NamesSource<'n>> StoreHeads<'s, 'n, N> {
 
 impl<'n, N: NamesSource<'n>> HeadSource for StoreHeads<'_, 'n, N> {
     fn frozen(&mut self, want: Want) -> Result<FrozenHead<'_>, FreezeError> {
-        let (names, keys, store, alloc) = (self.names, &mut *self.keys, &mut *self.store, std::alloc::Global);
+        let (names, keys, store, _) = (self.names, &mut *self.keys, &mut *self.store, std::alloc::Global);
         self.kept.get_or_make(want, || {
             store.ensure(names, keys, want).map_err(|error| FreezeError::failed(FreezeFailure::Head { want, error }))?;
             export(names, keys, store, want, Plant::None)
@@ -2400,7 +2400,7 @@ impl<'n, N: NamesSource<'n>> FrozenHeads<'n, N> {
 
 impl<'n, N: NamesSource<'n>> HeadSource for FrozenHeads<'n, N> {
     fn frozen(&mut self, want: Want) -> Result<FrozenHead<'_>, FreezeError> {
-        let (names, sized, pointers, frame, scratch, alloc) = (self.names, self.sized, self.pointers, self.frame, std::alloc::Global, std::alloc::Global);
+        let (names, sized, pointers, frame, _, _) = (self.names, self.sized, self.pointers, self.frame, std::alloc::Global, std::alloc::Global);
         self.kept.get_or_make(want, || Ok(freeze(names, sized, pointers, want, frame, )?.bytes))
     }
 
@@ -2984,7 +2984,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
     /// each below it the cell above it, its direct need. The asker is answered its own cell's
     /// kept failure, as every later ask is (lane HF1).
     fn drive(&mut self, want: Want, provisional: &mut CapVec<usize>) -> Result<(), FreezeError> {
-        let (scratch, alloc, owners) = (std::alloc::Global, std::alloc::Global, self.owners);
+        let (_, alloc, owners) = (std::alloc::Global, std::alloc::Global, self.owners);
         for _ in 0..MOST_ATTEMPTS {
             let Some(&(top, ..)) = self.making.last() else {
                 return self.close_cycles(want, provisional);
@@ -3130,7 +3130,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             let (names, sized, pointers) = self.scope(want)?;
             owners.restart(want);
             owners.enter(want);
-            let (frame, scratch, alloc) = (self.frame, std::alloc::Global, std::alloc::Global);
+            let (frame, _, _) = (self.frame, std::alloc::Global, std::alloc::Global);
             let result = freeze_seeded(names, sized, pointers, want, self, frame, );
             owners.leave();
             let complete = result?;
@@ -3354,7 +3354,7 @@ fn cached_imports_replay_absence_and_empty_members_into_each_sink() {
     let cache = FrozenImportCacheIn::new();
     let first = [0; 16];
     for _ in 0..2 {
-        let reads = Recorder::new(RecorderOpts {  });
+        let reads = Recorder::new();
         let names = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &reads });
         assert_eq!(cache.key_beginning(names, None, first), None);
         cache.with_members(names, Want::Head(owner), None, None, |members| assert!(members.is_empty()));
@@ -3528,7 +3528,7 @@ mod singleflight_hook_tests {
             pub struct Pair { pub left: [u8; N], pub right: [u8; N] }");
         let wants = cells(records);
         let pair = crate::must_some(wants.iter().copied().find(|w| matches!(w, Want::Adt(_))), "Pair");
-        let reads = Recorder::new(RecorderOpts {  });
+        let reads = Recorder::new();
         let names = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &reads });
         let index = Index::from_source_in(records, &[CORE_AT]).unwrap_or_else(|_| panic!("lang index"));
         let prepared = &Prepares::new();
@@ -3566,7 +3566,7 @@ mod singleflight_hook_tests {
         let head = crate::must_ok(FrozenHead::read(&frozen.bytes), "read Row");
         let import = |head: FrozenHead<'_>, prefile: bool| {
             let (records, sized, frame) = world_of(APP);
-            let reads = Recorder::new(RecorderOpts {  });
+            let reads = Recorder::new();
             let names = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &reads });
             let store = Store::new(sized, frame);
             let keys = Keys::new_in();

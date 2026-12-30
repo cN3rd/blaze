@@ -225,7 +225,7 @@ impl<'n> Index<'n> {
     pub(super) fn obligations<S: NamesSource<'n>>(
         &self, names: S, krate: usize,
     ) -> Option<(&blaze_typeck::SharedObligationCache, u128)> {
-        let (session, alloc, solved) = match &self.data {
+        let (session, _, solved) = match &self.data {
             IndexData::Borrowed(group) => (&group.obligations, std::alloc::Global, None),
             // Without a group, a table task builds a new index per body. Never
             // allocate shared slots there, or in a no-drop Records frame.

@@ -55,7 +55,7 @@ fn read_of(i: u32) -> TableRead {
 /// tape (the old recorder sorted all 100,000).
 #[test]
 fn a_hundred_thousand_reads_of_fifty_cells_keep_fifty() {
-    let r = Recorder::new(RecorderOpts {  });
+    let r = Recorder::new();
     for i in 0..100_000u32 {
         // Runs of 7 of one cell, cycling through 50 cells.
         r.read(read_of((i / 7) % 50));
@@ -84,10 +84,10 @@ fn ten_thousand_lookups_of_thirty_seven_names_derive_thirty_seven_keys() {
         let ns = if at % 2 == 0 { Namespace::Types } else { Namespace::Values };
         (key(crate::must_ok(u32::try_from(at % 3), "module below three")), ns, NAMES[at])
     };
-    let r = Recorder::new(RecorderOpts {  });
+    let r = Recorder::new();
     let walk = NamesInto(&r);
     // The per-read keying (the trait's default), the oracle.
-    let oracle = Recorder::new(RecorderOpts {  });
+    let oracle = Recorder::new();
     for i in 0..10_000u32 {
         let (module, ns, name) = read(i);
         walk.put_binding(module, ns, name);
@@ -125,7 +125,7 @@ fn a_mixed_tape_finishes_as_the_whole_tape_sorted() {
         let len = tape.below(2_000, "len");
         let planted = tape.below(2, "plant") == 1;
         let dropped = NameCell::Item { key: key(0) };
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         if planted {
             r.plant_drop(dropped);
         }
@@ -160,7 +160,7 @@ const SCOPE: CoarseRead = CoarseRead {
 
 #[test]
 fn ten_thousand_upstream_heads_keep_one_cell_and_less_than_a_tenth_the_bytes() {
-    let exact = Recorder::new(RecorderOpts {  });
+    let exact = Recorder::new();
     let shared = SharedBindingKeys::new();
     let mut scratch = BodyReadScratch::new();
     let coarse = Recorder::with_scratch(&shared, &mut scratch);
@@ -207,7 +207,7 @@ fn worker_scratch_is_clean_between_bodies_and_persistent_across_items() {
 
 #[test]
 fn reusing_overflow_after_a_clear_migrates_all_inline_keys_again() {
-    let r = Recorder::new(RecorderOpts {  });
+    let r = Recorder::new();
     let filter = &r.filters().head;
     for start in [0u128, 32] {
         for n in start..start + 32 {
@@ -225,7 +225,7 @@ fn reusing_overflow_after_a_clear_migrates_all_inline_keys_again() {
 
 #[test]
 fn at_the_read_limit_a_duplicate_cannot_hide_the_next_new_key() {
-    let mut r = Recorder::new(RecorderOpts {  });
+    let mut r = Recorder::new();
     let limit = crate::must_ok(u32::try_from(MOST_READS), "read ordinal");
     for i in 0..limit {
         r.read(upstream_head(i));
@@ -249,7 +249,7 @@ fn coarse_masks_and_semantic_dependencies_commute_with_structural_reads() {
     let root = TableRead::Names(NameCell::Root { krate: module.crate_prefix() });
     let mask = name_bloom_bits(Namespace::Types, "A") | name_bloom_bits(Namespace::Values, "f");
     for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         // A speculative lookup wins the canonical slot before the first semantic read.
         r.read_coarse(root, SCOPE);
         for op in order {
@@ -276,7 +276,7 @@ fn a_structural_alias_cannot_hide_an_exact_binding_on_the_same_placed_cell() {
     let module = ItemKey(ContentId([7; 32]));
     let structural = TableRead::Names(NameCell::Module { module });
     for structural_first in [false, true] {
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         for is_structural in [structural_first, !structural_first] {
             if is_structural {
                 r.read_cell(structural, SCOPE.placed);
@@ -295,9 +295,9 @@ fn replay_of_a_hashed_binding_widens_even_after_an_exact_hit() {
     let ns = Namespace::Types;
     let raw = TableRead::Names(NameCell::Binding { module, name: blaze_scope::cell_key::cell_key(ns, "A") });
     for raw_first in [false, true] {
-        let plain = Recorder::new(RecorderOpts {  });
-        let placed = Recorder::new(RecorderOpts {  });
-        let coarse = Recorder::new(RecorderOpts {  });
+        let plain = Recorder::new();
+        let placed = Recorder::new();
+        let coarse = Recorder::new();
         for replay in [raw_first, !raw_first] {
             if replay {
                 plain.replay(Ok(&[raw]));
@@ -321,8 +321,8 @@ fn muted_coarse_hits_and_failed_binding_placements_do_not_poison_membership() {
     let module = ItemKey(ContentId([7; 32]));
     let shared = SharedBindingKeys::new();
     for r in [
-        Recorder::new(RecorderOpts {  }),
-        Recorder::with_shared_bindings(RecorderOpts {  }, &shared),
+        Recorder::new(),
+        Recorder::with_shared_bindings(&shared),
     ] {
         r.asking(Some(blaze_typeck::Asking { kind: 0, repeat: true }));
         r.read_coarse(upstream_head(0), SCOPE);
@@ -399,8 +399,8 @@ fn reusing_a_batch_address_preserves_every_aliased_read_and_its_metadata() {
         module,
         name: blaze_scope::cell_key::cell_key(Namespace::Types, "A"),
     });
-    let bulk = Recorder::new(RecorderOpts {  });
-    let individual = Recorder::new(RecorderOpts {  });
+    let bulk = Recorder::new();
+    let individual = Recorder::new();
     let mut batch = [(root, Some(SCOPE.placed)); 2];
     for read in [root, structural, binding] {
         batch[1].0 = read;
@@ -425,7 +425,7 @@ fn reusing_a_batch_address_preserves_every_aliased_read_and_its_metadata() {
 #[test]
 fn reverse_module_order_emits_sorted_masks_and_accepts_updates_after_projection() {
     use blaze_scope::names_cells::name_bloom_bits;
-    let mut r = Recorder::new(RecorderOpts {  });
+    let mut r = Recorder::new();
     for n in (1..=4096).rev() {
         r.binding(key(n), Namespace::Types, "A");
     }
@@ -466,7 +466,7 @@ fn every_exact_input_has_a_witness_and_the_oracle_rejects_a_member_collapsed_to_
     ];
     for plant in [false, true] {
         for offset in 0..reference.len() {
-            let r = Recorder::new(RecorderOpts {  });
+            let r = Recorder::new();
             for &(read, _) in reference[offset..].iter().chain(&reference[..offset]) {
                 if read == names {
                     r.read_coarse(read, frozen);

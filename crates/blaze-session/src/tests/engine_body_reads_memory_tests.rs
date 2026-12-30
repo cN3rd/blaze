@@ -170,7 +170,7 @@ fn check_largest_bodies(report: &str) {
         previous = recorded;
         let (n, counts) = counts.split_once(" distinct ids, ").expect("distinct count");
         let distinct: u64 = n.parse().expect("ids");
-        let (n, rest) = counts.split_once(" scratch bytes").expect("scratch use");
+        let (_, rest) = counts.split_once(" scratch bytes").expect("scratch use");
         assert!(distinct > 0, "{body}");
         if rank == 1 {
             let (keys, row) = rest.split_once("; row whole records ").expect("top body's recorded and row splits");

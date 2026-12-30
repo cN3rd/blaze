@@ -1540,7 +1540,7 @@ fn steal_impl_chunks<'n>(
 ) -> Result<StolenImplChunks, TableReadRefused> {
 
     let rec = opened.records;
-    let recorder = Recorder::new(RecorderOpts {  });
+    let recorder = Recorder::new();
     let view = Tables::new(TablesOpts { records: rec, impls: None, lang_crates: &[], reads: &recorder });
     let mut local_chunks: Vec<blaze_ladder::front2::buckets::ImplChunk> = Vec::new();
     let mut slot = first_slot;
@@ -1589,7 +1589,7 @@ fn place_table_reads<'n>(
 ) -> Result<(std::vec::Vec<CellId>, std::vec::Vec<(CellId, Name)>), TableReadRefused>
 
 {
-    let unused = Recorder::new(RecorderOpts {  });
+    let unused = Recorder::new();
     let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
     let mut reads: std::vec::Vec<CellId> = std::vec::Vec::with_capacity(done_reads.len());
     let mut heads: std::vec::Vec<(CellId, Name)> = std::vec::Vec::new();
@@ -1686,7 +1686,7 @@ fn tables_of(
     // refiles only dirty modules / changed row digests and reuses untouched buckets verbatim
     // without re-encoding or re-hashing (Rule 60).
     if let (Some(prev_framed), Some(changed_modules)) = (job.prev_framed.as_deref(), job.changed_modules.as_deref()) {
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
         let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &recorder });
         let (written, row_idx) = ImplTables::delta(view, 0, &rows, prev_framed, changed_modules)
             .map_err(|error| crate::engine_head_notes::leak(format_args!("its impl tables were not written (`delta_impl_tables`): {error}")))?;
@@ -5569,11 +5569,11 @@ fn crate_setup(
     let opened = open_scope_by_need(root, outlined, crates, packs, corrected, procs, crate::run_names::Envs { owner: None, rest: None }, &names_storage, snapshot).map_err(OpenScopeRefused::message)?;
     let records = opened.records;
     let lang = job.lang.as_slice();
-    let unused = Recorder::new(RecorderOpts {  });
+    let unused = Recorder::new();
     let base = Tables::new(TablesOpts { records, impls: None, lang_crates: lang, reads: &unused });
     // The constant evaluator's lang index; what it read is read by every head that evaluates
     // (engine_head_consts.rs).
-    let lang_recorder = Recorder::new(RecorderOpts {  });
+    let lang_recorder = Recorder::new();
     let index_in = blaze_ladder::front2::index::IndexIn::from_source_in(base.reading_into(&lang_recorder), lang);
     if let Some(why) = source_refusal(&opened) {
         return Err(HeadAbort::Incomplete(why));
@@ -5611,7 +5611,7 @@ fn crate_setup(
     // are `Gap` (lane FL2's finding, fixed by lane H9). What finding them read beyond the lang
     // index (alloc's `crate::rc::Rc` and `crate::sync::Arc` resolved from `Box`'s module) is
     // every cell's read along with the lang rows above (engine_heads_once.rs `JobCx::pointer_reads`).
-    let pointer_recorder = Recorder::new(RecorderOpts {  });
+    let pointer_recorder = Recorder::new();
     // The borrowed view is a temporary of this statement: an `Index<'n>`'s drop glue reaches
     // its `Alloc<'n>` (front2 index.rs IndexOwned; Vec's `Drop` takes no `#[may_dangle]`
     // allocator), so a view kept in scope where `index_in` moves into the setup is E0505.
@@ -5899,7 +5899,7 @@ fn heads_of<'e, 'r>(
         };
         let scope = owner_head_scope(&env, job, prefix, &scope_storage)?;
         let records = scope.opened.records;
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
         let names = Tables::new(TablesOpts { records, impls: None, lang_crates: scope.lang, reads: &recorder });
         let index = blaze_ladder::front2::index::Index::from_source_in(names, scope.lang);
         if let Some(why) = source_refusal(&scope.opened) {
@@ -5910,7 +5910,7 @@ fn heads_of<'e, 'r>(
         if let Some(why) = source_refusal(&scope.opened) {
             return Err(why);
         }
-        let unused = Recorder::new(RecorderOpts {  });
+        let unused = Recorder::new();
         let base = names.reading_into(&unused);
         let mut reads = Vec::new();
         for &read in recorder.finish().map_err(|_| "recursive head owner's lang and receiver reads exceeded the recorder capacity")?.iter() {
@@ -5928,7 +5928,7 @@ fn heads_of<'e, 'r>(
         Ok(held)
     };
     let owner_scope = |prefix| owner(prefix).map(|one| (&one.scope, &one.index));
-    let unused = Recorder::new(RecorderOpts {  });
+    let unused = Recorder::new();
     let base = Tables::new(TablesOpts { records, impls: None, lang_crates: lang, reads: &unused });
     let const_base = tables.map(|table_set| {
         (Tables::new(TablesOpts { records, impls: Some(table_set), lang_crates: lang, reads: &unused }), table_set)

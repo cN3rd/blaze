@@ -197,7 +197,7 @@ impl Fixture {
     }
 
     fn task(&self, name: &str) -> Result<BodyReads, TaskError> {
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
         let table = &*std::boxed::Box::leak(std::boxed::Box::new(self.table()));
         let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(self.records)));
         let tables = Tables::new(TablesOpts { records: self.records, impls: None, lang_crates: LANG, reads: &recorder });
@@ -422,7 +422,7 @@ fn the_one_ask_answers_seeded_bodies_as_the_restart_path_and_its_plant_is_seen()
     use blaze_ladder::front2::asks::AsksPlant;
     use blaze_ladder::front2::tables::task::compare_asks;
     let fixture = Fixture::new();
-    let recorder = Recorder::new(RecorderOpts {  });
+    let recorder = Recorder::new();
     let table = &*std::boxed::Box::leak(std::boxed::Box::new(fixture.table()));
     let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(fixture.records)));
     let tables = Tables::new(TablesOpts { records: fixture.records, impls: None, lang_crates: LANG, reads: &recorder });
@@ -457,7 +457,7 @@ fn the_one_ask_answers_seeded_bodies_as_the_restart_path_and_its_plant_is_seen()
 fn a_repeated_question_offers_nothing_and_leaves_each_read_list_equal_and_its_plant_is_seen() {
     use blaze_ladder::front2::tables::task::{RepeatsPlant, compare_repeats};
     let fixture = Fixture::new();
-    let recorder = Recorder::new(RecorderOpts {  });
+    let recorder = Recorder::new();
     let table = &*std::boxed::Box::leak(std::boxed::Box::new(fixture.table()));
     let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(fixture.records)));
     let tables = Tables::new(TablesOpts { records: fixture.records, impls: None, lang_crates: LANG, reads: &recorder });

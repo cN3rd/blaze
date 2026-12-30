@@ -1619,7 +1619,6 @@ fn find_version_plan(
     view: &View<'_>,
     opts: BceHoistOpts,
 ) -> Option<VersionPlan> {
-    let alloc = ::alloc::alloc::Global;
 
 
     let blocks = view.blocks();

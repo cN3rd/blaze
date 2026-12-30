@@ -374,7 +374,7 @@ impl<'a> Make<'a> for NoEdit {
 
 fn run_body(records: &'static Records<'static>, key: ItemKey) -> BodyOut {
     a();
-    let unused = Recorder::new(RecorderOpts {  });
+    let unused = Recorder::new();
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let body = BodyFrame {

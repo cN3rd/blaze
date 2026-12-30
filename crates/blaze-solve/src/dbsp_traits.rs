@@ -1754,7 +1754,7 @@ mod delta_tests {
             let goal = GoalKey::new(1, Def(1), SelfHeadKey(Shape::Bool));
             assert_eq!(solver.register_goal(goal), SolveOutcome::Unsatisfied);
             assert_eq!(solver.unregister_goal(goal), Some(SolveOutcome::Unsatisfied));
-            assert!(solver.trait_meta.as_ref().is_some_and(|meta| true));
+            assert!(solver.trait_meta.as_ref().is_some_and(|_| true));
         }
     }
 

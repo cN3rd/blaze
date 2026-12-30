@@ -198,7 +198,7 @@ impl<'s> NameTable<'s> {
     #[cfg(test)]
     /// Inserts an explicit `(Name, &str)` entry.
     pub(crate) fn insert(&mut self, name: Name, text: &'s str) {
-        let (by_name, storage) = &mut self.by_name;
+        let (by_name, _) = &mut self.by_name;
         {
             by_name.insert(name, text);
         }

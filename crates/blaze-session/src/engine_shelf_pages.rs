@@ -111,7 +111,7 @@ impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
     /// The request's first fault is kept; a later one is the same stop, met by another worker or
     /// crate, and the first is the one returned (`PublishOnce::set` gives it back).
     fn faulted(&self, fault: ShelfFault) -> Found {
-        if let Err(later) = self.fault.set(fault) {
+        if let Err(_) = self.fault.set(fault) {
         }
         Found::None
     }

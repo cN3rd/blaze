@@ -266,7 +266,7 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         assert_eq!(files.reads.get(), 2);
 
         // Head jobs must also invalidate on an edit with no item row.
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
         let tables = Tables::new(TablesOpts { records, reads: &recorder, impls: None, lang_crates: &[] });
         assert_eq!(linked_code_id(
             tables, Some(&sources), &keys, item, root.key, root.text, &[],
@@ -373,7 +373,7 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
     let place = crate::must_some(super::body_left::body_place(records, 0, item, LIB.len(), || Some("/7/pkg/src/lib.rs")), "record-backed diagnostic location");
     assert_eq!(place.from, "/7/pkg/src/lib.rs");
     assert!(LIB[crate::must_ok(usize::try_from(place.start), "start offset")..].starts_with("pub fn f"));
-    let recorder = Recorder::new(RecorderOpts {  });
+    let recorder = Recorder::new();
     let tables = Tables::new(TablesOpts { records, reads: &recorder, impls: None, lang_crates: &[] });
     let host = BodyHost::of(tables, Some(&sources), 0, item, module);
     assert_eq!(host.include("../assets/text", IncludeAs::Str), Ok(Included::Bytes(TEXT)));

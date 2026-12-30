@@ -306,7 +306,7 @@ impl<'a> Make<'a> for MapMake {
 /// One body task over `records`.
 fn run(records: &'static Records<'static>, impls: Option<&'static TableSet<'static>>, key: ItemKey, frame: &BodyFrame<'static>, make: &dyn Make<'static>) -> BodyOut {
     a();
-    let unused = Recorder::new(RecorderOpts {  });
+    let unused = Recorder::new();
     let tables = Tables::new(TablesOpts { records, impls, lang_crates: LANG, reads: &unused });
     check_body(tables, &task_of(key), frame, make).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
 }

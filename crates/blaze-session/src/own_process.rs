@@ -5315,7 +5315,7 @@ where
                    lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
                    out: &mut WireOut, pool: &mut P, dock: &mut D,
                    tier_table: &mut SymbolTierTable<'t>,
-                   opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
+                   _: &mut CapVec<(CasKey, CasKey)>,
                    blzlir_cas_keys: &mut CapVec<CasKey>| -> Result<(), LoopError> {
         drain_tiered_effects(
             turn, state, run_start, child, channel, bounds, needs, lazy, out, lent, isa, machine,

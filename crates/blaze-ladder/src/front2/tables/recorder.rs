@@ -837,13 +837,13 @@ pub struct Recorder<'a> {
 }
 
 impl<'a> Recorder<'a> {
-    pub fn new(opts: RecorderOpts) -> Recorder<'a> {
+    pub fn new() -> Recorder<'a> {
         Self::new_with_cache(BindingCache::Owned(RefCell::new(BindingKeys::new())))
     }
 
     /// Creates a recorder sharing `shared`'s stretch-scoped `(ns, name) -> CellKey` BLAKE3 memo
     /// while keeping all read deduplication strictly per-recorder (rule 21).
-    pub fn with_shared_bindings(opts: RecorderOpts, shared: &'a SharedBindingKeys) -> Recorder<'a> {
+    pub fn with_shared_bindings(shared: &'a SharedBindingKeys) -> Recorder<'a> {
         Self::new_with_cache(BindingCache::Shared(shared))
     }
 
@@ -1579,11 +1579,11 @@ mod tests {
             TableRead::Signature { key: key(3) },
             TableRead::Text { key: key(3) },
         ];
-        let forward = Recorder::new(RecorderOpts {  });
+        let forward = Recorder::new();
         for r in reads.iter().chain(reads.iter()) {
             forward.read(*r);
         }
-        let backward = Recorder::new(RecorderOpts {  });
+        let backward = Recorder::new();
         for r in reads.iter().rev() {
             backward.read(*r);
         }
@@ -1606,7 +1606,7 @@ mod tests {
 
     #[test]
     fn repeated_items_do_not_place_the_same_questions_again() {
-        let mut recorder = Recorder::new(RecorderOpts {  });
+        let mut recorder = Recorder::new();
         let mut placements = 0;
         let mut offers = 0;
         let mut kept = 0;
@@ -1630,7 +1630,7 @@ mod tests {
 
     #[test]
     fn transferred_and_pending_placements_stay_disjoint_across_batches() {
-        let mut recorder = Recorder::new(RecorderOpts {  });
+        let mut recorder = Recorder::new();
         let cell = super::PlacedCell { kind: 1, subject: [2; 32], cell: [3; 16] };
         recorder.item(key(1));
         let (first, _) = crate::must_ok(recorder.take_item(), "first batch");
@@ -1674,7 +1674,7 @@ mod tests {
             r.asking(None);
         };
         let run = |repeats: Repeats, second: &[TableRead]| {
-            let r = Recorder::new(RecorderOpts {  });
+            let r = Recorder::new();
             r.set_repeats(repeats);
             tape(&r, second);
             crate::must_ok(r.finish_tallied(), "within the cap")
@@ -1696,7 +1696,7 @@ mod tests {
     /// Inline membership answers repeats without changing the list.
     #[test]
     fn the_filter_answers_recent_repeats_and_keeps_the_list() {
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         let (m, p) = (TableRead::Names(NameCell::Module { module: key(1) }), TableRead::Names(NameCell::Module { module: key(9) }));
         for _ in 0..10 {
             r.read(m);
@@ -1710,7 +1710,7 @@ mod tests {
     /// `read_mapped` hits the raw memo on repeats without hiding placement errors.
     #[test]
     fn read_mapped_filters_raw_repeats_and_keeps_errors_visible() {
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         let ok_read = TableRead::Names(NameCell::Root { krate: [1; 8] });
         let err_read = TableRead::Names(NameCell::Root { krate: [2; 8] });
         let mut placements = 0u32;
@@ -1731,7 +1731,7 @@ mod tests {
     /// Control: the planted drop removes exactly that cell.
     #[test]
     fn a_planted_drop_removes_its_cell() {
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         r.plant_drop(NameCell::Item { key: key(3) });
         r.item(key(3));
         r.item(key(4));
@@ -1743,7 +1743,7 @@ mod tests {
     /// in the canonical index and surfacing placement errors.
     #[test]
     fn read_mapped_skips_mapped_set_for_impls_and_deduplicates() {
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         let r1 = TableRead::Impls { krate: [1; 16], bucket: [0xaa; 16] };
         let r2 = TableRead::Impls { krate: [2; 16], bucket: [0xaa; 16] };
         let place = |k: u8| super::PlacedCell { kind: 7, subject: [k; 32], cell: [0xaa; 16] };
@@ -1772,8 +1772,8 @@ mod tests {
         let names = ["Vec", "Option", "Result", "Copy"];
         let mut placements = 0u32;
         for &m in &mods {
-            let owned = Recorder::new(RecorderOpts {  });
-            let pooled = Recorder::with_shared_bindings(RecorderOpts {  }, &shared);
+            let owned = Recorder::new();
+            let pooled = Recorder::with_shared_bindings(&shared);
             for _ in 0..3 {
                 for &n in &names {
                     owned.binding(m, blaze_surface::Namespace::Types, n);
@@ -1802,7 +1802,7 @@ mod tests {
     /// `placement memo` so subsequent `read_mapped` calls for the same raw read skip placement.
     #[test]
     fn seed_preplaced_deduplicates_and_warms_placement_memo() {
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         let r1 = TableRead::Names(NameCell::Lang { krate: [1; 8] });
         let r2 = TableRead::Names(NameCell::Root { krate: [1; 8] });
         let c1 = super::PlacedCell { kind: 1, subject: [1; 32], cell: [0x11; 16] };
@@ -1838,8 +1838,8 @@ mod tests {
         let m3 = key(3);
 
         // Order independence + bitwise OR accumulation on owned cache.
-        let mut r_fwd = Recorder::new(RecorderOpts {  });
-        let r_rev = Recorder::new(RecorderOpts {  });
+        let mut r_fwd = Recorder::new();
+        let r_rev = Recorder::new();
         r_fwd.binding(m1, Namespace::Types, "Vec");
         r_fwd.binding(m2, Namespace::Values, "sort");
         r_fwd.binding(m1, Namespace::Macros, "vec");
@@ -1872,7 +1872,7 @@ mod tests {
 
         // Shared binding cache + `binding_mapped` accumulates exact Bloom bits and survives clear.
         let shared = super::SharedBindingKeys::new();
-        let pooled = Recorder::with_shared_bindings(RecorderOpts {  }, &shared);
+        let pooled = Recorder::with_shared_bindings(&shared);
         crate::must_ok(pooled
             .binding_mapped(m2, Namespace::Types, "Option", |_| Ok::<_, ()>(None)), "ok");
         crate::must_ok(pooled
@@ -1901,7 +1901,7 @@ mod tests {
     #[test]
     fn seed_preplaced_preserves_blooms_and_single_items() {
         use blaze_surface::Namespace;
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         let r1 = TableRead::Names(NameCell::Root { krate: [1; 8] });
         let r2 = TableRead::Impls { krate: [2; 16], bucket: [0xaa; 16] };
         let c1 = super::PlacedCell { kind: 1, subject: [1; 32], cell: [0x11; 16] };
@@ -1943,7 +1943,7 @@ mod tests {
     /// Spilled membership answers every repeat and agrees with a sorted oracle.
     #[test]
     fn wide_filter_keeps_exact_set_and_high_hit_rate() {
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         let mut oracle = super::Vec::new();
         let mut pool = super::Vec::new();
         for i in 0..160u16 {
@@ -1972,7 +1972,7 @@ mod tests {
     /// `Root`, `Links`, `Incoherent`, `Whole`) and the crate's own prefix.
     #[test]
     fn semantic_dep_prefixes_filter_speculative_probes_and_own_crate() {
-        let r = Recorder::new(RecorderOpts {  });
+        let r = Recorder::new();
         let mk_key = |tag: u8, id: u8| {
             let mut b = [0u8; 32];
             b[0] = tag;

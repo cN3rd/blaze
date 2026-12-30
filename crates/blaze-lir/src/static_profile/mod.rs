@@ -1936,7 +1936,6 @@ mod tests {
     }
 
     fn lattice_dst_case(tape: &Tape) -> Result<(), Broken<LatticeBroken>> {
-        let counting = alloc::alloc::Global;
         let outcome = {
             (|| {
 
@@ -2075,7 +2074,6 @@ mod tests {
 
     #[test]
     fn portable_pgo_reimport_10x_and_cross_bucket_projection_to_site_table() {
-        let counting = alloc::alloc::Global;
         {
             (|| {
                 let k_hot = body_key(1, 1);
@@ -2304,7 +2302,6 @@ mod tests {
         assert!(verified.bodies().next().is_some_and(|obs| obs.count == 5));
 
         // Empty profile round-trips cleanly with zero leaks.
-        let counting = alloc::alloc::Global;
         {
             (|| {
                 let empty = PortablePgo::empty();
@@ -2321,7 +2318,6 @@ mod tests {
 
     #[test]
     fn unresolved_indirect_targets_still_count_toward_site_totals() {
-        let counting = alloc::alloc::Global;
         {
             (|| {
                 let caller = body_key(1, 11);
@@ -2378,7 +2374,6 @@ mod tests {
 
     #[test]
     fn portable_pgo_two_tier_stale_matching_and_exact_precedence() {
-        let counting = alloc::alloc::Global;
         {
             (|| {
                 let sym_foo = [0x11; 32];
@@ -2581,7 +2576,6 @@ mod tests {
         use blaze_sim::check;
 
         check(Config::cases(128), |tape: &Tape| -> Result<(), Broken<&'static str>> {
-            let counting = alloc::alloc::Global;
             let res = {
                 (|| {
                     let exact_w = tape.range(10..5_000, "exact_w");

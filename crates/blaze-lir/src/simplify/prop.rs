@@ -1279,7 +1279,6 @@ fn fold_value_info_facts(
     any_jump: &mut bool,
     work: &mut u64,
 ) -> bool {
-    let alloc = ::alloc::alloc::Global;
 
     let mut has_candidate = false;
     'scan: for b in (0..view.blocks()).filter(|&b| at(reached, b, false)) {

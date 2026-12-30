@@ -31,7 +31,7 @@ fn hook<'r>(runtime: &'r Runtime, records: &'r DirStore, limits: Limits, comptim
 fn keep(store: &DirStore, base: blaze_ids::ContentId, package: &Package, produced: &Produced) -> Result<(), RecordError> {
     let results = table::open(store, table::crate_name(package))?;
     let verdicts = table::Verdicts::of(&results);
-    results.insert(store, base, produced)?;
+    results.insert(base, produced)?;
     let _ = results.keep(store, &[&verdicts])?;
     Ok(())
 }

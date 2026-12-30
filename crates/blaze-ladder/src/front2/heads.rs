@@ -999,7 +999,7 @@ impl Maps {
     pub(super) fn capture_const(&mut self) -> Option<ConstCapture> {
 
         self.const_proofs.as_ref()?;
-        let recorder = Recorder::new(super::tables::recorder::RecorderOpts {  });
+        let recorder = Recorder::new();
         Some(ConstCapture(self.const_text_reads.replace(recorder)))
     }
 
@@ -5600,7 +5600,7 @@ impl<'n> Store<'n> {
         let mut pending = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for _ in 0..MOST_STEPS {
             self.more_needs.clear();
-            let Some((frame, parents)) = stack.as_mut_slice().split_last_mut() else { return Ok(()) };
+            let Some((frame, _)) = stack.as_mut_slice().split_last_mut() else { return Ok(()) };
             let top = frame.want;
             let stepped = super::tables::cost::Cost::step_start(self.cost);
             let step = self.step(names, keys, top, frame.supers_only, &mut frame.lowered);

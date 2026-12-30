@@ -118,7 +118,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let cause = e.map_or(Cause::Body, Cause::Expr);
         // Literal membership is evidence about this expression only. The
         // reverse LUB probe reuses one type proof for all previous arms.
-        if let TyView::Pat(base, ranges) = self.view(b) {
+        if let TyView::Pat(_, _) = self.view(b) {
         }
         let got = self.commit_if(|m| m.try_coerce(a, b, two_phase, cause))?;
         if got.is_none() {

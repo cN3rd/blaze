@@ -623,7 +623,7 @@ fn case_inner(tape: &Tape, crates: &[Crate], limits: Limits) -> Result<(), Broke
     // length, the limit), a git commit at least twice (its advertisement, its pack) and at
     // most four (each once more past a first `most`).
     let (mut least, mut most) = (0u32, 0u32);
-    for (outcome, krate) in calm.outcomes.iter().zip(crates) {
+    for (outcome, _) in calm.outcomes.iter().zip(crates) {
         if !stored(outcome) {
             let (l, m) = (1, 3);
             least += l;

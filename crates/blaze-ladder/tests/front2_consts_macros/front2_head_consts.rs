@@ -1924,7 +1924,7 @@ fn main() {}
 
     let mut results = CapVec::new();
     for want in [Want::Impl(line_impl), Want::Adt(line_opts), Want::Impl(plain_impl)] {
-        let rec = Recorder::new(RecorderOpts {  });
+        let rec = Recorder::new();
         {
             let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &rec });
             let prepared = &Prepares::new();

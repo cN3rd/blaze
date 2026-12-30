@@ -896,7 +896,7 @@ impl<'r> ProcMacros<'r> {
         match self.runtime.expand(&loaded, export, call, edition, package.share_arc(), self.limits) {
             Ok(ran) => {
                 let mut mark = parts.start();
-                let kept = slot.results.insert(self.store, base, &ran.produced);
+                let kept = slot.results.insert(base, &ran.produced);
                 mark.lap(Part::Keep);
                 if let Err(error) = kept {
                     self.report(Finding::Record { base, error });

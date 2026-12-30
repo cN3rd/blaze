@@ -3168,7 +3168,7 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
 
         // Normal call with expression argument: must record `Head`, never coarse `Text`, on callee.
         {
-            let rec = Recorder::new(RecorderOpts {  });
+            let rec = Recorder::new();
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
             let mut keys = Keys::new_in();
             let mut store = Store::new(sized, frame);
@@ -3189,7 +3189,7 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
 
         // Legacy const generic call: lowers the legacy arg and still records no `TableRead::Text` on callee.
         {
-            let rec = Recorder::new(RecorderOpts {  });
+            let rec = Recorder::new();
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
             let mut keys = Keys::new_in();
             let mut store = Store::new(sized, frame);

@@ -36,7 +36,7 @@ fn table_once_a_row_round_trips_its_encoding() {
     let krate = ContentId::of("table once test crate", b"one");
     let base = ContentId::of("table once test base", b"one");
     let results = open(&store, krate).unwrap_or_else(|error| panic!("opened: {error}"));
-    results.insert(&store, base, &produced).unwrap_or_else(|error| panic!("inserted: {error}"));
+    results.insert(base, &produced).unwrap_or_else(|error| panic!("inserted: {error}"));
 
     // Oracle: the pending row's bytes are the one encoding's, and decode back to the run.
     let pending = results.pending().unwrap_or_else(|error| panic!("pending: {error}"));

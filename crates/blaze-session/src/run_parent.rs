@@ -4042,7 +4042,7 @@ fn record_compile_sizes<F: Front>(
     let stats = match slot.as_mut() {
         Some(stats) => stats,
         None => {
-            let Some(shared) = front.top_compile_alloc() else {
+            let Some(_) = front.top_compile_alloc() else {
                 return;
             };
             slot.insert(crate::compile_stats::CompileTopStats::new())

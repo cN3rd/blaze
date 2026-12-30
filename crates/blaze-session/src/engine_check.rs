@@ -697,7 +697,7 @@ fn warm_with_flags(
     let at = ws_dir.to_str().ok_or(CliError::Usage("warm workspace path must be UTF-8"))?.to_owned();
     let located = crate::run_package::Located { root: ws_dir, at, member: String::new(), manifest: None };
     edge_at(out, err, phases, &flags, None, Some(located), &request, |edge, phases| {
-        let Edge { root, opts, mut shown, out, err, frame, lazy_sdk, unsafe_policy, .. } = edge;
+        let Edge { root, opts, mut shown, out, err, lazy_sdk, unsafe_policy, .. } = edge;
         configure_warm_toolchain_shown(&mut shown);
         let mut check_opts = opts();
         let toolchain = check_opts.toolchain;
@@ -819,7 +819,7 @@ fn serve_target(
     codes: Option<&mut ErrorCodes>,
 ) -> Result<CheckResult, CliError> {
     edge(out, err, phases, flags, home_root_override, request, |edge, phases| {
-        let Edge { root, opts, mut shown, out, err, caps, view, shown_root, frame, lazy_sdk, member, unsafe_policy, .. } = edge;
+        let Edge { root, opts, mut shown, out, err, caps, view, shown_root, lazy_sdk, member, unsafe_policy, .. } = edge;
             let expanded;
             let names;
             let selection;
@@ -7161,7 +7161,7 @@ fn checking<'f, 's: 'f>(
                     // toolchain manifest and hashes the entire lockfile + member package set).
                     let mut discovered = match (stood.as_ref(), stored.as_ref(), can_read_back_standing_graph) {
                         (Some(_), Some(last_stored), true) => {
-                            try_read_back_units_without_graph(&mut store, &laid_here, units, tools, last_stored, &records, &env, frame)?
+                            try_read_back_units_without_graph(&mut store, &laid_here, units, tools, last_stored, &records, &env)?
                         }
                         (None, _, _) | (_, None, _) | (_, _, false) => None,
                     };
@@ -7893,7 +7893,6 @@ fn checking<'f, 's: 'f>(
                         file_counts,
                         workers,
                         Some(linting.rules),
-                        frame,
                     )?,
                     (None, _) | (_, None) => UnreadOutlines { files: SVec::new(), notes: SVec::new() },
                 };
@@ -8339,7 +8338,7 @@ fn checking<'f, 's: 'f>(
             || serving.served.get().is_some();
         let made = {
             let _lines_op = board.enter_coordinator(CoordinatorOp::MakeLines, board.now(clock));
-            lines_of(root, &mut store, laid_now, topology_changed, &finished, &records, &name_results, last_lines.as_ref(), (names.as_ref(), &*scripts, &mut *bodies, &*heads, &*lints), (outlined, unread_notes.as_slice()), discovered, rows, skipped, scoped, eager_bodies, frame)?
+            lines_of(root, &mut store, laid_now, topology_changed, &finished, &records, &name_results, last_lines.as_ref(), (names.as_ref(), &*scripts, &mut *bodies, &*heads, &*lints), (outlined, unread_notes.as_slice()), discovered, rows, skipped, scoped, eager_bodies)?
         };
         phases.mark("lines made");
         // The closing line's count: every file the request has an outline of (on the ready setup,
@@ -8679,7 +8678,7 @@ fn checking<'f, 's: 'f>(
     };
     phases.mark("store committed");
     own_frame(|| -> Result<BoxedChecked, CliError> {
-        let (causes, report, request_gen, saved, stored_keys, (task_pages_read, header_pages_read, pages_read), (tally, status, oracle), accounts, (macro_modules, reflect_patch_stats), driver_line, signatures_entered, audited, _store_mapped_all) = std::boxed::Box::into_inner(answered);
+        let (causes, report, _, saved, stored_keys, (task_pages_read, header_pages_read, pages_read), (tally, status, oracle), accounts, (macro_modules, reflect_patch_stats), driver_line, signatures_entered, audited, _store_mapped_all) = std::boxed::Box::into_inner(answered);
         #[cfg(test)]
         let (undefined_reads, head_rows, lint_rows) = audited;
         #[cfg(not(test))]
@@ -8945,7 +8944,6 @@ fn lines_of<'a, 'f>(
     skipped: &Skipped,
     scoped: Option<&ScopedUnits>,
     eager_bodies: Option<&ScopedUnits>,
-    frame: &RequestStorage,
 ) -> Result<Made<'a>, CliError> {
     #[cfg(test)]
     stack_probe::at("lines_of");
@@ -10025,7 +10023,7 @@ fn entry_tasks(
     for &(one, record) in &eager_files {
         let cuts = match crate::engine_plan_cfg::file_cuts(one) {
             Ok(cuts) => cuts,
-            Err(error) => {
+            Err(_) => {
                 return None;
             }
         };
@@ -10303,7 +10301,7 @@ impl ScopeIndex {
             let extra = &rest[..rest.partition_point(|edge| edge.unit == root)];
             let reached = match crate::engine_body_plan::reached_with_found(outlined, root, extra) {
                 Ok(reached) => reached,
-                Err(missing) => {
+                Err(_) => {
                     // A missing subtree could share any other unit's files.
                     // Leave early dispatch disabled until the producers settle.
                     complete = false;
@@ -10583,7 +10581,7 @@ impl ScopeIndex {
         }
         // Standing member crate whose `CrateScope` did not enter this request: read its
         // committed `CrateScope` record header's read list once from the snapshot.
-        let Some(input) = crate::engine_names::NamesInputs::ran(stage).input_of(scope_name) else {
+        let Some(_) = crate::engine_names::NamesInputs::ran(stage).input_of(scope_name) else {
             return;
         };
         if snap_cache.is_none() {
@@ -10593,7 +10591,7 @@ impl ScopeIndex {
                 Err(error) => drop(error),
             }
         }
-        if let Some(snapshot) = snap_cache.as_ref() {
+        if let Some(_) = snap_cache.as_ref() {
         }
     }
 
@@ -11160,7 +11158,7 @@ where
 {
     #[cfg(test)]
     stack_probe::at("one_phase");
-    let (board, alloc, heap) = (rq.board, std::alloc::Global, std::alloc::Global);
+    let (board, _, _) = (rq.board, std::alloc::Global, std::alloc::Global);
     let clock_value = rq.clock;
     let clock = &clock_value;
     // The coordinator's stretches (engine_times.rs `Coordinator`): from here to the phase's
@@ -11405,7 +11403,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     let board = rq.board;
     let _serve = board.enter_coordinator(CoordinatorOp::ServeFound, board.now(&rq.clock));
     rq.found_served = true;
-    let (alloc, heap, serve) = (std::alloc::Global, std::alloc::Global, rq.serve);
+    let (_, _, serve) = (std::alloc::Global, std::alloc::Global, rq.serve);
     let old: &[(Name, FilePlace)] = rq.handles.found;
     let Some(stage) = rq.names.as_ref() else { return Ok(()) };
     let by = stage.found();
@@ -11954,7 +11952,7 @@ where
 {
     #[cfg(test)]
     stack_probe::at("run_stage");
-    let (alloc, frame) = (std::alloc::Global, rq.frame);
+    let (_, _) = (std::alloc::Global, rq.frame);
     let clock_value = rq.clock;
     let clock = &clock_value;
     match (mixed, phase.stage) {
@@ -12037,7 +12035,7 @@ fn lint_priors(
 fn outlines_phase<'r>(rq: &mut Drive<'_, '_, '_, '_, '_>, engine: &Engine<Everything, Answer<'_>>, entered: &[Task]) -> Result<(), CliError> {
     #[cfg(test)]
     stack_probe::at("outlines_phase");
-    let (alloc, outlined) = (std::alloc::Global, rq.outlined);
+    let (_, outlined) = (std::alloc::Global, rq.outlined);
     let clock = &rq.clock;
     let runner = Tasks { outlined };
     let view = engine.view();
@@ -12172,7 +12170,7 @@ fn bodies_phase<'r, 'm, 'p>(
     #[cfg(test)]
     stack_probe::at("bodies_phase");
     share_names_trees(rq);
-    let (frame, alloc, heap, tools, planned) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools, rq.planned);
+    let (frame, _, _, tools, planned) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools, rq.planned);
     let body_tool = tools.of(Name { kind: blaze_drive::Kind::BodyCheck, subject: blaze_ids::ContentId([0; 32]) });
     let handles = crate::engine_bodies::Handles { root: rq.root, env: rq.env, graph: rq.graph, names: rq.names.as_ref().map(crate::engine_names::NamesInputs::ran), outlined: rq.outlined, workers: rq.workers, clock: &rq.clock, board: rq.board, tool: body_tool, given_tool: tools.of(Name { kind: blaze_drive::Kind::Given, subject: blaze_ids::ContentId([0; 32]) }), scoped: rq.scoped, reachable };
     // Read standing impl tables and frozen heads lazily from `stored` whenever `Units` did not
@@ -12791,7 +12789,6 @@ fn read_needed<'h>(
     files: &mut Files,
     workers: NonZeroU32,
     lints: Option<blaze_lint::RuleSet>,
-    frame: &RequestStorage,
 ) -> Result<UnreadOutlines, CliError> {
     let push_parts = |one: &Outlined, dest: &mut SVec<Name>| {
         if let Ok(record) = &one.made {
@@ -13439,7 +13436,6 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
                         file_counts,
                         workers,
                         Some(lint_rules),
-                        frame,
                     )?;
                     if outlined.len() > before_len {
                         keep_unread(bodies, &unread.files, Some(followed_ref), entering_tasks);
@@ -13660,7 +13656,6 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
                 file_counts,
                 workers,
                 Some(lint_rules),
-                frame,
             )?;
             keep_unread(bodies, &unread.files, Some(followed), entering_tasks);
             *unread_notes = unread.notes;
@@ -13691,7 +13686,7 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     last_lines: Option<&crate::engine_lines::Last<'_>>,
     plant: crate::engine_ready_edit::CommitPlant,
 ) -> Result<ReadyDrove<'r>, CliError> {
-    let (frame, alloc, heap, tools) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools);
+    let (frame, alloc, _, tools) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools);
     let env = rq.env;
     let clock_value = rq.clock;
     let clock = &clock_value;
@@ -13816,7 +13811,6 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     if let Some(&name) = panicked.first() {
         return Err(EngineCheckError::ReadyHost { task: name, what: "its run panicked on the ready driver's workers (engine_ready_check.rs `Workers`)" }.into());
     }
-    let column_alloc = alloc;
     let owed_tasks = {  blaze_engine::LastAnswer::owed(&finished.answer).map_err(EngineError::from)? };
     if let Some(planned) = owed_tasks.iter().find(|planned| names.binary_search(&planned.name).is_err()) {
         return Err(EngineCheckError::ReadyHost { task: planned.name, what: "owed by the ready scope: the forward wake did not enter it, and the edit moved its key or a cell it reads (engine_ready_edit.rs `wake`)" }.into());
@@ -13950,7 +13944,7 @@ where
     #[cfg(test)]
     stack_probe::at("heads_phase");
     share_names_trees(rq);
-    let (frame, alloc, heap, tools, pack_outlines, expansion_cache) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools, &rq.upstream.pack_outlines, &rq.upstream.expansion_cache);
+    let (_, _, _, tools, pack_outlines, expansion_cache) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools, &rq.upstream.pack_outlines, &rq.upstream.expansion_cache);
     let body_tool = tools.of(Name { kind: blaze_drive::Kind::BodyCheck, subject: blaze_ids::ContentId([0; 32]) });
     let handles = crate::engine_bodies::Handles { root: rq.root, env: rq.env, graph: rq.graph, names: rq.names.as_ref().map(crate::engine_names::NamesInputs::ran), outlined: rq.outlined, workers: rq.workers, clock: &rq.clock, board: rq.board, tool: body_tool, given_tool: tools.of(Name { kind: blaze_drive::Kind::Given, subject: blaze_ids::ContentId([0; 32]) }), scoped: rq.scoped, reachable };
     let crate::engine_bodies::BodiesStage { kept, shelf, .. } = &mut *rq.bodies;
@@ -14083,7 +14077,7 @@ fn put_phase<'f: 'm, 'm>(
 ) -> Result<(), CliError> {
     #[cfg(test)]
     stack_probe::at("put_phase");
-    let (heap, board) = (std::alloc::Global, rq.board);
+    let (_, board) = (std::alloc::Global, rq.board);
     let wave = matches!(&source, Publication::Wave { .. });
     // Finish growing the facts buffer before lending any slices to Put.
     let mut facts_bytes = Vec::new();
@@ -14402,11 +14396,11 @@ fn stopped(
         return Ok(error.into());
     }
     let mut text = String::new();
-    if let Err(why) = crate::engine_status::write_status(board, crate::engine_status::Heading::Stopped { by, stuck: false }, now, &mut text) {
+    if let Err(_) = crate::engine_status::write_status(board, crate::engine_status::Heading::Stopped { by, stuck: false }, now, &mut text) {
     }
     crate::engine_memory::profile(ledger, names, &mut text);
     ledger.write(&mut text);
-    if let Err(why) = trace.driver(&mut text).and_then(|()| write!(text, "{trace}{phases}")) {
+    if let Err(_) = trace.driver(&mut text).and_then(|()| write!(text, "{trace}{phases}")) {
     }
     crate::engine_status::put(root, err, text.as_bytes())?;
     Ok(error.into())
@@ -15076,7 +15070,6 @@ fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
     stored: &crate::engine_answer::Stored<'s>,
     record_keys: &RecordKeys<'r>,
     env: &FetchEnv<'f>,
-    frame: &'f RequestStorage,
 ) -> Result<Option<crate::engine_units::Discovered<'f>>, CliError> {
     if !can_read_units(env, stored) {
         return Ok(None);
@@ -16315,7 +16308,7 @@ fn try_resplit_outline(
 ) -> Option<(work::Record, RegionWrites)> {
     let header = match stored.header(job_name) {
         Ok(header) => header?,
-        Err(error) => {
+        Err(_) => {
             return None;
         }
     };
@@ -16920,7 +16913,7 @@ mod ready_notes_tests {
         let made = super::lines_of(
             dir.path(), &mut store, None, false, &finished, &records, &super::NameResults::new(), Some(&last),
             (None, &scripts, &mut bodies, &heads, &lints), (&[], &[outside]), &discovered,
-            &crate::sweep::Rows::new(), &skipped, None, None, frame,
+            &crate::sweep::Rows::new(), &skipped, None, None,
         ).expect("carry independent diagnostics");
         assert_eq!(made.unused_dep_keys.as_slice(), &[crate::unused_deps::member_deps_key(key)]);
         assert_eq!(made.lines.validated()?.record().0, prior_key);
@@ -16934,7 +16927,7 @@ mod ready_notes_tests {
     /// note is present, only the matching unread note(s) are returned sorted.
     #[test]
     fn unread_outside_notes_skips_when_zero_and_filters_when_present() -> Result<(), crate::CliError> {
-        let frame = RequestStorage::default();
+        RequestStorage::default();
         let line_storage = crate::engine_lines::LineStorage::new();
         let slots: std::vec::Vec<std::string::String> = (0..500).map(|i| std::format!("src/m{i}.rs")).collect();
 
@@ -18511,7 +18504,7 @@ mod scope_index_tests {
             dag.mark_held_for_test(f);
         }
 
-        let frame = RequestStorage::default();
+        RequestStorage::default();
 
         // Build sorted `BTreeSet<Name>` waves matching `Engine::select` iteration order.
         let mut heads_wave = std::collections::BTreeSet::new();
@@ -18742,7 +18735,7 @@ mod scope_index_tests {
 
     #[test]
     fn warm_toolchain_surfaces_diagnostics_and_reports_failure_status() {
-        let frame = RequestStorage::default();
+        RequestStorage::default();
         let render_storage = crate::print::RenderStorage::default();
         let mut shown = crate::print::Shown::new(
             blaze_report::frame::Caps::LINES,

@@ -52,7 +52,7 @@ fn ten_thousand_offers_of_one_cell_are_recorded_once() {
     use blaze_ladder::front2::tables::recorder::{PlacedCell, Recorder, RecorderOpts, TableRead};
     use blaze_scope::names_cells::NameCell;
 
-    let recorder = Recorder::new(RecorderOpts {  });
+    let recorder = Recorder::new();
     let cell = PlacedCell { kind: 13, subject: [7; 32], cell: [3; 16] };
     for n in 0..10_000u32 {
         let mut bytes = [9; 32];

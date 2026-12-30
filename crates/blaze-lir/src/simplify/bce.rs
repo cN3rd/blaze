@@ -2858,7 +2858,6 @@ fn eliminate_impl(
     view: View<'_>,
     #[cfg(test)] work: &mut usize,
 ) -> Result<BceOutput, SimplifyError> {
-    let alloc = ::alloc::alloc::Global;
 
     let blocks = view.blocks();
     let len = view.len();

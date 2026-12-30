@@ -1313,7 +1313,7 @@ pub(crate) fn clang_shelf_dir_present(store_dir: &Path, host: &str) -> bool {
     }
     let hex_str = match core::str::from_utf8(&hex) {
         Ok(s) => s,
-        Err(err) => {
+        Err(_) => {
             return false;
         }
     };

@@ -3377,7 +3377,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
                 }
                 (true, true, row.uncovered, named)
             }
-            (_, Some(Err(why))) => {
+            (_, Some(Err(_))) => {
                 state.tally.rows.damaged = state.tally.rows.damaged.saturating_add(1);
                 (false, false, 0, Vec::new())
             }
@@ -6644,7 +6644,7 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
             }
         }
         for unopened in to_open.iter().take(count).flatten().copied() {
-            if let Err(why) = crate::front_load::OpenByNeed::open(by_need, unopened) {
+            if let Err(_) = crate::front_load::OpenByNeed::open(by_need, unopened) {
             }
         }
         Ok(())
@@ -6981,7 +6981,7 @@ impl<'f> BodiesStage<'f> {
         // every member's tree is then read, never one taken from a record it will not take.
         let view = match self.open_members(store)? {
             Some(Ok(view)) => Some(view),
-            Some(Err(why)) => {
+            Some(Err(_)) => {
                 None
             }
             None => None,
@@ -10042,7 +10042,7 @@ impl<'d, 'f> StretchDriver<'d, 'f> {
                 *at += 1;
                 Some((one, out, ran, run_out))
             }
-            StretchDriver::Stealing { runs, group, queues, current, worker_items, pending, .. } => {
+            StretchDriver::Stealing { runs, group, queues, current, worker_items, .. } => {
                 loop {
                     let needs_next = match current.as_ref() {
                         None => true,
@@ -10875,7 +10875,7 @@ where
         Ok(held) => held,
         Err(why) => return driver.refuse_current::<R>(why, None, local_mem, clock),
     };
-    let unused = &Recorder::new(RecorderOpts {  });
+    let unused = &Recorder::new();
     let tables = Tables::new(TablesOpts { records: opened.records, impls: Some(impls), lang_crates: group.lang, reads: unused });
     // A stack owner drops the memo when this stretch ends. Its caller's heap reclaims old
     // buffers as it grows; a bump frame would retain every superseded capacity.
@@ -10964,7 +10964,7 @@ where
     let preplaced_front = front_ref.and_then(|sf| {
         let keyer = BodyReadKeyer::new(shared.grains, frozen_scope, &preplaced_frozen, shared.plants.fine_buckets, &mut ids)
             .with_interface_own(interface_own);
-        let front = Recorder::new(RecorderOpts {  });
+        let front = Recorder::new();
         for &read in sf.reads() {
             if let Some(coarse) = keyer.coarse_key(read) {
                 preplaced_frozen.test_and_set(coarse.slot);
@@ -10999,7 +10999,7 @@ where
     };
     // The seed freezer's constant evaluator and lang index are built lazily on the first cold
     // dependency head miss (`LazyBodySeed`): warm edits (0 heads frozen) pay 0 us here.
-    let evaluated = &Recorder::new(RecorderOpts {  });
+    let evaluated = &Recorder::new();
     let mut eval = EvalReads { placed: 0, ids: CapVec::new() };
     // Held on the stretch's stack in `g` so it leaves 0 bytes in `frame` and drops cleanly with
     // the stretch; shares verified fn-text proofs across stretches via `shared.verified_texts`.
@@ -11230,7 +11230,7 @@ where
                         panic!("unexpected head for the data digest");
                     };
                     let shown = blaze_ladder::front2::item_shown::FactDefinition::of(opened.records, key, None);
-                    active = Recorder::with_shared_bindings(RecorderOpts {  }, &worker_reads.bindings);
+                    active = Recorder::with_shared_bindings(&worker_reads.bindings);
                     for &key in &body.reads {
                         active.read(key);
                     }
@@ -13500,7 +13500,7 @@ use super::{
         let mod_names_id = CellId { of: scope_name, cell: Cell(InterfaceCell::ModNames { module: root_mod }.key()) };
         let mod_exports_id = CellId { of: scope_name, cell: Cell(InterfaceCell::ModExports { module: root_mod }.key()) };
 
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
 
         // Body 1 reads `A` in `Types` of its own crate -> emits exact 1x `ModNames`.
         recorder.binding(root_mod, Namespace::Types, "A");
@@ -13780,7 +13780,7 @@ use super::{
         let frame = blaze_ladder::front2::source::RecordsStorage::default();
         let log = &blaze_ladder::front2::source::Log::new(&names);
         let records = &blaze_ladder::front2::source::Records::new(&keys, &load, log, &frame);
-        let unused = Recorder::new(RecorderOpts {  });
+        let unused = Recorder::new();
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
 
         let graph = CellId { of: Name::unit_graph(), cell: WHOLE };
@@ -13791,7 +13791,7 @@ use super::{
 
         let frozen_seen = crate::engine_scope_reads::FrozenCrateBitset::new(frozen_scope.len_u32());
         let mut ids = ReadIds::new(tables);
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
         let frozen_k16 = krate16(frozen_key);
         let frozen_prefix = frozen_key.prefix();
         let expected_placed = placed_cell_of(frozen_cell);
@@ -13879,7 +13879,7 @@ use super::{
         let frame = blaze_ladder::front2::source::RecordsStorage::default();
         let log = &blaze_ladder::front2::source::Log::new(&names);
         let records = &blaze_ladder::front2::source::Records::new(&keys, &load, log, &frame);
-        let unused = Recorder::new(RecorderOpts {  });
+        let unused = Recorder::new();
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
 
         let graph = CellId { of: Name::unit_graph(), cell: WHOLE };
@@ -13892,7 +13892,7 @@ use super::{
         let frozen_scope = FrozenScope::new(records, &grains, &[]);
         let frozen_seen = crate::engine_scope_reads::FrozenCrateBitset::new(frozen_scope.len_u32());
         let mut ids = ReadIds::new(tables);
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
         let member_k16 = krate16(member_key);
 
         let expected_member_reads = 20u32 + 15u32 + 10u32 + 10u32 + 1u32;
@@ -14004,7 +14004,7 @@ use super::{
         let frame = blaze_ladder::front2::source::RecordsStorage::default();
         let log = &blaze_ladder::front2::source::Log::new(&names);
         let records = &blaze_ladder::front2::source::Records::new(&keys, &load, log, &frame);
-        let unused = Recorder::new(RecorderOpts {  });
+        let unused = Recorder::new();
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
 
         let graph = CellId { of: Name::unit_graph(), cell: WHOLE };
@@ -14016,7 +14016,7 @@ use super::{
 
         let record_body_against = |dep: blaze_ids::id::CrateItemKey, expected_cell: CellId, ids: &mut ReadIds<'_, '_>| -> Option<CellId> {
             let seen = crate::engine_scope_reads::FrozenCrateBitset::new(frozen_scope.len_u32());
-            let rec = Recorder::new(RecorderOpts {  });
+            let rec = Recorder::new();
             let expected_placed = placed_cell_of(expected_cell);
             {
                 let keyer = BodyReadKeyer::new(&grains, &frozen_scope, &seen, false, ids);
@@ -14107,7 +14107,7 @@ use super::{
 
         let log = &blaze_ladder::front2::source::Log::new(&names);
         let records = &blaze_ladder::front2::source::Records::new(&keys, &load, log, &frame);
-        let unused = Recorder::new(RecorderOpts {  });
+        let unused = Recorder::new();
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
 
         let graph = CellId { of: Name::unit_graph(), cell: WHOLE };
@@ -14118,7 +14118,7 @@ use super::{
         let own_tables = blaze_ladder::front2::buckets::impl_tables_name(keys[0]);
         let widener = core::cell::RefCell::new(ImplBucketWidener::new(Some(own_tables)));
         let mut ids = ReadIds::new(tables);
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
 
         {
             let keyer = BodyReadKeyer::new(&grains, &frozen_scope, &frozen_seen, false, &mut ids)
@@ -14177,7 +14177,7 @@ use super::{
         // Below-threshold precision: <= FOREIGN_IMPL_WIDEN_THRESHOLD on a foreign crate and
         // <= OWN_IMPL_WIDEN_THRESHOLD on own crate stay fine-grained (never widened to WHOLE).
         let fine_widener = core::cell::RefCell::new(ImplBucketWidener::new(Some(own_tables)));
-        let fine_rec = Recorder::new(RecorderOpts {  });
+        let fine_rec = Recorder::new();
         {
             let keyer = BodyReadKeyer::new(&grains, &frozen_scope, &frozen_seen, false, &mut ids)
                 .with_impl_widener(&fine_widener);
@@ -14225,7 +14225,7 @@ use super::{
 
         let log = &blaze_ladder::front2::source::Log::new(&names);
         let records = &blaze_ladder::front2::source::Records::new(&keys, &load, log, &frame);
-        let unused = Recorder::new(RecorderOpts {  });
+        let unused = Recorder::new();
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
 
         let graph = CellId { of: Name::unit_graph(), cell: WHOLE };
@@ -14234,7 +14234,7 @@ use super::{
         let frozen_seen = crate::engine_scope_reads::FrozenCrateBitset::new(0);
         let widener = core::cell::RefCell::new(ImplBucketWidener::new(Some(table_names[0])));
         let mut ids = ReadIds::new(tables);
-        let recorder = Recorder::new(RecorderOpts {  });
+        let recorder = Recorder::new();
 
         {
             let keyer = BodyReadKeyer::new(&grains, &frozen_scope, &frozen_seen, false, &mut ids)
@@ -14337,7 +14337,7 @@ use super::{
 
         let log = &blaze_ladder::front2::source::Log::new(&names);
         let records = &blaze_ladder::front2::source::Records::new(&keys, &load, log, &frame);
-        let unused = Recorder::new(RecorderOpts {  });
+        let unused = Recorder::new();
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
         let graph = CellId { of: Name::unit_graph(), cell: WHOLE };
         let grains = ReadGrains::for_test_frozen(&[], graph);
@@ -14364,7 +14364,7 @@ use super::{
             let mut ids = ReadIds::new(tables);
             let frozen_seen = crate::engine_scope_reads::FrozenCrateBitset::new(0);
             let widener = core::cell::RefCell::new(ImplBucketWidener::new(Some(own_tables)));
-            let rec = Recorder::new(RecorderOpts {  });
+            let rec = Recorder::new();
             {
                 let keyer = BodyReadKeyer::new(&grains, &frozen_scope, &frozen_seen, false, &mut ids)
                     .with_impl_widener(&widener);
@@ -14633,7 +14633,7 @@ use super::{
         let frame = blaze_ladder::front2::source::RecordsStorage::default();
         let log = &blaze_ladder::front2::source::Log::new(&names);
         let records = &blaze_ladder::front2::source::Records::new(&keys, &load, log, &frame);
-        let unused = Recorder::new(RecorderOpts {  });
+        let unused = Recorder::new();
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
         let scope = FrozenScope::for_stretch(records, &grains, &subjects, Some(own.prefix())).unwrap_or_else(|e| panic!("test scope fits u32: {e:?}"));
         assert_eq!(scope.len_u32(), 2);
@@ -14707,7 +14707,7 @@ use super::{
         let frame = blaze_ladder::front2::source::RecordsStorage::default();
         let log = &blaze_ladder::front2::source::Log::new(&["member", "dep"]);
         let records = &blaze_ladder::front2::source::Records::new(&keys, &load, log, &frame);
-        let unused = Recorder::new(RecorderOpts {  });
+        let unused = Recorder::new();
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &unused });
         let graph = CellId { of: Name::unit_graph(), cell: WHOLE };
         let grains = ReadGrains::for_test_frozen(&[(dep, graph, false)], graph);

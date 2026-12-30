@@ -690,7 +690,7 @@ pub(crate) fn substitute_mapped<'h, H: Heads + ?Sized>(
         if let Some(why) = heads.anon_failed(need) {
             return Err(Stop::Failed { start: leaf.start, end: leaf.end, why });
         }
-        let Some(ask_alloc) = heads.mark_alloc() else {
+        let Some(_) = heads.mark_alloc() else {
             return Ok(None);
         };
         let ask = QAsk { need, trait_: tr.key, self_, name: String::from(leaf.name) };

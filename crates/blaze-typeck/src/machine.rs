@@ -1955,7 +1955,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         self.errors = self.errors.saturating_add(1);
         let mut code = code;
         let about = about;
-        if let (DiagCode::Mismatch, About::Types { expected, found, name }) = (code, about) {
+        if let (DiagCode::Mismatch, About::Types { expected, found, .. }) = (code, about) {
             if expected.is_some_and(|e| self.pattern_over(e, found) || self.pattern_over(found, e)) {
                 code = DiagCode::PatternNotBase;
             }

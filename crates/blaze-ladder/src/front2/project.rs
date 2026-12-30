@@ -370,7 +370,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Capture the definitions the task evaluates, including its local bodies and callees.
     pub(crate) fn record_const_texts(&mut self) {
         use super::tables::recorder::{Recorder, RecorderOpts};
-        self.store.maps.const_text_reads = Some(Recorder::new(RecorderOpts {  }));
+        self.store.maps.const_text_reads = Some(Recorder::new());
     }
 
     /// The text reads for this body task. The engine places these on the defining files.
@@ -952,7 +952,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             return None;
         }
         let view = lowered.lowered.view();
-        let Ok(spell) = Spelling::of(&view) else { return None };
+        let Ok(_) = Spelling::of(&view) else { return None };
         // Canonical records omit `inferred_output`. A fresh store with a return-type hole
         // must check the body to fill it; a live Checked can still supply the missing fact.
         if let Some(output) = checked.inferred_output {

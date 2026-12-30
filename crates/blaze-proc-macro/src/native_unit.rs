@@ -717,7 +717,7 @@ fn stage_linux_clang_cfg(
 ) -> Result<CapString, NativeUnitError> {
     let default_rel = (["cfg/", run_key]).concat();
     let default_dir = ([native.work, "/", default_rel.as_str()]).concat();
-    let (stage_base, stage_rel, cfg_dir) = if default_dir.as_str().bytes().any(|b| b.is_ascii_whitespace()) {
+    let (_, _, cfg_dir) = if default_dir.as_str().bytes().any(|b| b.is_ascii_whitespace()) {
         let fifo_leaf = native
             .jobs
             .fifo()
@@ -1678,7 +1678,7 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir_all(&work).required("work");
         let work = work.canonicalize().required("canonical work");
-        let (io, fs_root) = crate::record::native_fs_root_for_test(&work).required("fs root");
+        let (_, fs_root) = crate::record::native_fs_root_for_test(&work).required("fs root");
         let name = work.to_str().required("utf8");
         let root = crate::record::subdir_for_abs(&fs_root, name).required("work root");
         let files = [("sub/.input".to_owned(), b"abc".to_vec())];

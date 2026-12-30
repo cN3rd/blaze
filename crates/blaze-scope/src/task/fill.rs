@@ -21,7 +21,7 @@ pub trait Par {
         defaults: Extensions,
         out: &mut Vec<Outline>,
     ) -> Result<(), crate::resolve::NamesError<'a>> {
-        for &(path, text) in files {
+        for &(_, text) in files {
             let file_defaults = defaults;
             out.push(outline_with_defaults(text, edition, Bodies::Skipped, file_defaults));
         }

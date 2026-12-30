@@ -346,7 +346,7 @@ pub(crate) fn run_options(
                 .unwrap_or_default()
                 .as_nanos()
                 .min(u128::from(u64::MAX)) as u64;
-            home.acquire_session_lease(std::process::id(), nonce, opened_ns, std::alloc::Global)?;
+            home.acquire_session_lease(std::process::id(), nonce, opened_ns)?;
             let lent = home.open_store(
                 &blaze_cas::plain::Settings { trusted_writer: crate::store::TRUSTED_BUILDER, ..Default::default() },
                 crate::store::Facts { boot, nonce },

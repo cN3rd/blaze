@@ -945,7 +945,7 @@ impl CrateResults {
     /// `produced` taken as `base`'s answer, to be written by the next [`CrateResults::keep`].
     /// Another answer under the same key, reads and digests is refused
     /// ([`RecordError::TwoAnswers`], rule 21); the same one again is taken once.
-    pub fn insert(&self, store: &DirStore, base: ContentId, produced: &Produced) -> Result<(), RecordError> {
+    pub fn insert(&self, base: ContentId, produced: &Produced) -> Result<(), RecordError> {
         if produced.origins.len() != produced.tokens.len() {
             return Err(RecordError::Corrupt { base, what: Corrupt::Shape("one origin required per token") });
         }

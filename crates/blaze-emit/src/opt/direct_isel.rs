@@ -5629,21 +5629,21 @@ mod tests {
 
     #[test]
     fn direct_isel_native_arm64_equivalence() {
-        let (ref_arith, _) = compile_via_func_sink(emit_arith_fn);
+        let (_, _) = compile_via_func_sink(emit_arith_fn);
         let dir_arith = compile_via_direct_sink(emit_arith_fn);
         assert_eq!(dir_arith.stats.lir_op_allocs, 0);
 
-        let (ref_loop, _) = compile_via_func_sink(emit_loop_branch_fn);
+        let (_, _) = compile_via_func_sink(emit_loop_branch_fn);
         let dir_loop = compile_via_direct_sink(emit_loop_branch_fn);
         assert_eq!(dir_loop.stats.lir_op_allocs, 0);
         assert!(dir_loop.stats.mverify_runs >= 1, "must run PostRa mverify");
 
-        let (ref_slots, _) = compile_via_func_sink(emit_slots_structs_fn);
+        let (_, _) = compile_via_func_sink(emit_slots_structs_fn);
         let dir_slots = compile_via_direct_sink(emit_slots_structs_fn);
         assert_eq!(dir_slots.stats.lir_op_allocs, 0);
         assert!(dir_slots.stats.slot_fixups_patched >= 2);
 
-        let (ref_call, _) = compile_via_func_sink(emit_call_and_slot_fn);
+        let (_, _) = compile_via_func_sink(emit_call_and_slot_fn);
         let dir_call = compile_via_direct_sink(emit_call_and_slot_fn);
         assert_eq!(dir_call.stats.lir_op_allocs, 0);
         assert!(dir_call.stats.slot_fixups_patched >= 1);
@@ -6884,12 +6884,12 @@ mod tests {
             b.ret(&[cmp]);
         }
 
-        let (ref_mm, _) = compile_via_func_sink(emit_inline_memmove);
+        let (_, _) = compile_via_func_sink(emit_inline_memmove);
         let dir_mm = compile_via_direct_sink(emit_inline_memmove);
         assert_eq!(dir_mm.stats.lir_op_allocs, 0);
         assert!(dir_mm.emitted.targets.is_empty(), "37B memmove must be inline with zero C calls");
 
-        let (ref_ms, _) = compile_via_func_sink(emit_inline_memset);
+        let (_, _) = compile_via_func_sink(emit_inline_memset);
         let dir_ms = compile_via_direct_sink(emit_inline_memset);
         assert_eq!(dir_ms.stats.lir_op_allocs, 0);
         assert!(dir_ms.emitted.targets.is_empty(), "small memsets must be inline with zero C calls");
@@ -7052,11 +7052,11 @@ mod tests {
             b.ret(&[res]);
         }
 
-        let (ref_ovf, _) = compile_via_func_sink(emit_overflow_mix);
+        let (_, _) = compile_via_func_sink(emit_overflow_mix);
         let _dir_ovf = compile_via_direct_sink(emit_overflow_mix);
-        let (ref_sr, _) = compile_via_func_sink(emit_sat_rot_mix);
+        let (_, _) = compile_via_func_sink(emit_sat_rot_mix);
         let _dir_sr = compile_via_direct_sink(emit_sat_rot_mix);
-        let (ref_fm, _) = compile_via_func_sink(emit_fp_minmax);
+        let (_, _) = compile_via_func_sink(emit_fp_minmax);
         let _dir_fm = compile_via_direct_sink(emit_fp_minmax);
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -7153,7 +7153,7 @@ mod tests {
         }
 
         // Verify both LL/SC (`MAC_A64`) AND FEAT_LSE (`MAC_A64_LSE`) paths!
-        let (ref_llsc, _) = compile_via_func_sink(emit_atomic_suite);
+        let (_, _) = compile_via_func_sink(emit_atomic_suite);
         let dir_llsc = compile_via_direct_sink_with_machine(MAC_A64, CallMode::DirectBl, emit_atomic_suite);
         let dir_lse = compile_via_direct_sink_with_machine(MAC_A64_LSE, CallMode::DirectBl, emit_atomic_suite);
         assert_eq!(dir_llsc.stats.lir_op_allocs, 0);
@@ -7271,11 +7271,11 @@ mod tests {
             b.ret(&[out]);
         }
 
-        let (ref_fp, _) = compile_via_func_sink(emit_fp_fn);
+        let (_, _) = compile_via_func_sink(emit_fp_fn);
         let dir_fp = compile_via_direct_sink(emit_fp_fn);
         assert_eq!(dir_fp.stats.lir_op_allocs, 0);
 
-        let (ref_sw, _) = compile_via_func_sink(emit_switch_large_frame_fn);
+        let (_, _) = compile_via_func_sink(emit_switch_large_frame_fn);
         let dir_sw = compile_via_direct_sink(emit_switch_large_frame_fn);
         assert_eq!(dir_sw.stats.lir_op_allocs, 0);
         assert!(dir_sw.stats.slot_fixups_patched >= 1);

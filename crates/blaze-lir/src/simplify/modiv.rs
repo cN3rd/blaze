@@ -366,7 +366,6 @@ impl Analysis<'_, '_> {
 pub fn reduce_mod_ivs(
     view: View<'_>,
 ) -> Result<ModIvOutput, SimplifyError> {
-    let alloc = ::alloc::alloc::Global;
 
     let unchanged = || ModIvOutput { func: view.to_func_in(), stats: ModIvStats::default() };
     // Poll arguments are rebound on resume. A pre-suspend guard or remainder

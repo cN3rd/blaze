@@ -1161,7 +1161,6 @@ fn collect_global_loop_reps<'id>(
 pub fn schedule_dag(
     view: View<'_>,
 ) -> Result<SchedOutput, SimplifyError> {
-    let alloc = ::alloc::alloc::Global;
 
     // Both Opt and Opt-LTO enter here. Opt takes the result only if the order
     // changed, including operand reordering that needs no further list moves.

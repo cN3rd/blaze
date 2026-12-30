@@ -132,7 +132,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::loca
     let eval_view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
     // The lang index is read before any cell is entered (once a job, as the engine's): through
     // a plain recorder of its own, or its reads would be no one's.
-    let lang = Recorder::new(RecorderOpts {  });
+    let lang = Recorder::new();
     let index = Index::from_source_in(eval_view.reading_into(&lang), LANG).unwrap_or_else(|_| panic!("the fixture's lang index"));
     let mut consts = Counted { names: eval_view, index: &index, asked: Vec::new() };
     // No receiver pointers looked up (as `plain`'s): the lookup's names reads are a job's, not a
@@ -187,8 +187,8 @@ fn owned(recorder: &OwnedRecorder, w: Want) -> Reads {
 /// of that run must add up to.
 fn plain(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::locals::LocalSources, w: Want) -> Reads {
     a();
-    let rec = Recorder::new(RecorderOpts {  });
-    let evals = Recorder::new(RecorderOpts {  });
+    let rec = Recorder::new();
+    let evals = Recorder::new();
     let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });
     let eval_view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
     let index = Index::from_source_in(eval_view, LANG).unwrap_or_else(|_| panic!("the fixture's lang index"));

@@ -107,7 +107,7 @@ fn a_saturated_255_hash_doc_comment_renders_as_lexable_string() {
 
 #[test]
 fn generated_macro_rules_preserves_doc_comment_provenance_in_matcher() {
-    let (_, stream) = item_stream("from_doc_comment");
+    let (_, _) = item_stream("from_doc_comment");
     let (_, _) = item_stream("from_explicit_attr");
     let crates = [input("m", "/m/lib.rs", &[])];
     let names = resolved(&crates, &TEXTS);

@@ -636,7 +636,7 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
     let records = &Records::new(&keys, &saved, &log, &reader_storage);
     let base = Front2::from_records(records, &frame, &lang).must("records front end");
     let len = item(records, dep_index, len_path);
-    let recorder = Recorder::new(RecorderOpts {  });
+    let recorder = Recorder::new();
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &lang, reads: &recorder });
     let front = Front2 { names: tables, resolver: Paths { names: tables }, index: base.index, keys: base.keys, texts: base.texts, frame: &frame };
     let mut world = ProjectWorld::over(front);

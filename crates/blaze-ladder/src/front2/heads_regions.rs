@@ -1648,7 +1648,7 @@ pub(crate) fn captures(v: &ZirBodyView<'_>, scope: &Scope, bounds: Option<lf::Ty
 /// What the bounds of an `impl ..` name, pre-2024: each lifetime written in them that the
 /// scope declares (not one their own `for<..>` binds), and the elided output lifetime for a
 /// `'_` or a `&` with none outside a fn pointer.
-fn named_in_bounds((v, scope, alloc): (&ZirBodyView<'_>, &Scope, std::alloc::Global), bounds: lf::List, output_elided: Option<Region>, out: &mut Vec<Region>) -> Result<(), RegionsRefusal> {
+fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global), bounds: lf::List, output_elided: Option<Region>, out: &mut Vec<Region>) -> Result<(), RegionsRefusal> {
     let none = ClauseBinder::none();
     // The names `for<..>` binds anywhere in the bounds (a lifetime name may not shadow one in
     // scope: E0496), so those are not captured.

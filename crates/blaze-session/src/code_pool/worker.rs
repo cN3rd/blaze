@@ -120,7 +120,7 @@ where
     if let Some(sf) = shared_front {
         maker.share_front(sf);
     }
-    if let Some((machine, mode, shared)) = lto_lir {
+    if let Some((machine, mode, _)) = lto_lir {
         match mode {
             EmitMode::LirOnly => maker.enable_lto_lir_only(machine),
             EmitMode::Full => maker.enable_lto_lir_capture(machine),

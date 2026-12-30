@@ -740,7 +740,7 @@ fn image_rows<T: Copy + Send>(
     let alloc = std::alloc::Global;
 
     let mut rows = { Vec::with_capacity(count) };
-    if let Some((par, heap)) = workers {
+    if let Some((par, _)) = workers {
         let target = par.workers().saturating_mul(4);
         let grain = (count / target + usize::from(count % target != 0)).max(1);
         let chunks = par.map_range(count, grain, alloc, |lo, hi| {
@@ -1584,7 +1584,7 @@ fn place_rows<T: Send>(
         }
         Ok(())
     };
-    let Some((par, heap)) = workers else {
+    let Some((par, _)) = workers else {
         return run(0, rows);
     };
     let width = par.workers();

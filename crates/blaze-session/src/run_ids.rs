@@ -126,7 +126,7 @@ use crate::store::Store;
 fn lookup_row<T>(result: Result<T, TableError>) -> Option<T> {
     match result {
         Ok(value) => Some(value),
-        Err(why) => {
+        Err(_) => {
             None
         }
     }

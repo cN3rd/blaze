@@ -687,7 +687,7 @@ fn remove_staged(path: &str) -> Result<(), ReadFileError> {
 
 #[cfg(unix)]
 fn cleanup(path: &str) {
-    if let Err(error) = remove_staged(path) {
+    if let Err(_) = remove_staged(path) {
     }
 }
 

@@ -1542,7 +1542,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
         par: &P,
     ) -> Result<Committed<A>, LentError> {
         let Inner { store, buffers, puts, committed, .. } = inner;
-        let PutBuffers { chunks, shared, order, alloc, .. } = buffers;
+        let PutBuffers { chunks, shared, order, .. } = buffers;
         let from = (*committed).min(upto);
         {
             let mut records = CapVec::<LentRecord<'_>>::new();
@@ -1579,7 +1579,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
     pub(super) fn seal_run(&self) -> Result<Option<ArenaView>, LentError> {
         let mut inner = self.inner.borrow_mut();
         let inner = &mut *inner;
-        let Visibility::InArena { shared } = self.visibility else { return Ok(None) };
+        let Visibility::InArena { .. } = self.visibility else { return Ok(None) };
         if inner.buffers.shared.is_empty() {
             return Ok(None);
         }

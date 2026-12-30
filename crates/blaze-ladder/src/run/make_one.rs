@@ -2402,7 +2402,7 @@ fn make_instance_timed<P: FrontEnd, T: Typing<P>>(
     state.core.work.times = MakeTimes::default();
     state.core.work.last_make = None;
     state.core.work.last_make_reportable = false;
-    if let Some(scratch) = tile {
+    if let Some(_) = tile {
         run_instance_loop(program, typing, &mut state.core, checks, tabled, name, &mut sink)?;
     } else {
         let core = &mut state.core;
@@ -9743,7 +9743,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         let Some((program, state)) = self.made.as_mut() else {
             return Err(RunError::OneBody { key: tabled, why: "the maker's program was not made (make_one.rs `Maker::make`)" });
         };
-        let lir_capture = self.lto_lir_capture.map(|(machine, shared)| EntryLirCapture {
+        let lir_capture = self.lto_lir_capture.map(|(machine, _)| EntryLirCapture {
             machine,
             mode: self.emit_mode,
             out: &mut self.captured_lir,

@@ -605,7 +605,7 @@ fn cost_of_one_body() {
 
     // 2. THE TASK: a fresh world per body over the view with the impl tables.
     let task_records = reader();
-    let unused = Recorder::new(RecorderOpts {  });
+    let unused = Recorder::new();
     let view = Tables::new(TablesOpts { records: task_records, impls: Some(tables), lang_crates: lang, reads: &unused });
     let (mut clean, mut with_whole, mut sum, mut answers) = (0usize, 0usize, Spent::default(), ContentId::of("cost answers", b""));
     let mut whole_sections: HashMap<String, usize> = HashMap::new();

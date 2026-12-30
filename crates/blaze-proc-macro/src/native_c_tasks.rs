@@ -1311,7 +1311,7 @@ impl TreeRunner for ShelfTree<'_> {
             let Some(first) = argv.next() else { return Err(fail(&["a process-tree request with no program"])) };
             // The program: a granted tool by its name, or (a tool that runs what the tree
             // built) a program under OUT_DIR by its guest path.
-            let (program, digest) = match first.contains('/') {
+            let (program, _) = match first.contains('/') {
                 true => {
                     let relative = first.strip_prefix(self.roots.out).and_then(|rest| rest.strip_prefix('/'));
                     let Some(relative) = relative.filter(|path| runs_out_dir && !path.contains('\\')

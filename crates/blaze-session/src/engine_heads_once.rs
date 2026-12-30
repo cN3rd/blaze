@@ -2152,7 +2152,7 @@ impl<'n> ConstValues<'n> for OnceConsts<'_, 'n> {
                     item: c, error: blaze_ladder::front2::heads::HeadError::key(error),
                 },
             })?;
-            let local = Recorder::new(RecorderOpts {  });
+            let local = Recorder::new();
             let res = {
                 let tee = TeeSink { primary: self.eval_sink, local: &local };
                 HeadConsts::over_prepared(eval_base.reading_into(&tee), index, prepared)
@@ -3110,10 +3110,10 @@ fn cover<'j, 'n, 's: 'n>(job: &JobCx<'j, '_, 'n, '_>, owners: &mut Owners<'s>, w
 #[cfg(test)]
 fn alone<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_>, owners: &mut Owners<'s>, want: Want, task: &Task, push: &mut dyn FnMut(CellId), failed: &mut Option<&'static str>) -> Result<HeadDone, Cause> {
     let name = task.planned.name;
-    let recorder = Recorder::new(RecorderOpts {  });
+    let recorder = Recorder::new();
     let names = job.base.reading_into(&recorder);
     // The evaluator reads through a recorder of its own (engine_head_consts.rs).
-    let evaluated = Recorder::new(RecorderOpts {  });
+    let evaluated = Recorder::new();
     let prepared = Prepares::new();
     let mut consts = HeadConsts::over_prepared(job.base.reading_into(&evaluated), job.index, &prepared).with_sources(job.sources);
     let data_mark = job.texts.data.borrow().len();
@@ -3260,7 +3260,7 @@ mod slab_tests {
         let once = HeadsOnce::new(OncePlant::Rule, Sources::Job);
         let fixture = crate::run_names::NamesStorage::default();
         let records = fixture.records_of(&[], &[], &Empty);
-        let reads = Recorder::new(RecorderOpts {  });
+        let reads = Recorder::new();
         let base = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &reads });
         let index = crate::engine_head_consts::lang_index(base, &reads, &[]).expect("lang index");
 

@@ -370,7 +370,7 @@ fn body_frame() -> BodyFrame<'static> {
 fn run(records: &'static Records<'static>, path: &[&str]) -> BodyOut {
     let key = item(records, APP_AT, Namespace::Values, path);
     a();
-    let unused = Recorder::new(RecorderOpts {  });
+    let unused = Recorder::new();
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
     check_body(tables, &task_of(key), &body_frame(), &MapMake { edited: Vec::new() }).unwrap_or_else(|e| panic!("the body task of `{}`: {e}", path.join("::")))
 }

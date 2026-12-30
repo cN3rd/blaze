@@ -2206,7 +2206,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
     use super::tables::view::{Tables, TablesOpts};
     // The private head store requires item-lifetime handles. Its receiver
     // inference and temporary table recorder only live through this probe.
-    let reads = Recorder::new(RecorderOpts {  });
+    let reads = Recorder::new();
     let names = Tables::new(TablesOpts { records, impls: r.names.impl_tables(), lang_crates: langs, reads: &reads });
     let mut store = super::tables::head::store_boxed(r.store.sized, r.store.pointers, r.store.locals.sources);
     // Even a seed or lowering can evaluate a constant with a stalled
@@ -2221,7 +2221,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
     if let Some(seeds) = r.store.seeds.clone() {
         store.seeds = Some(super::tables::seeds::Heads::Shared(std::rc::Rc::new(ViewSeeds { inner: seeds, records })));
     }
-    store.maps.const_text_reads = Some(Recorder::new(RecorderOpts {  }));
+    store.maps.const_text_reads = Some(Recorder::new());
     store.maps.const_proofs = Some(super::heads::ConstProofs::new());
     let mut keys = super::keys::Keys::new_in();
     let mut consts = super::consts::Consts::new();

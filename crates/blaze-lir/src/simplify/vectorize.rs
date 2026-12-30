@@ -3700,7 +3700,6 @@ pub fn auto_vectorize_loops_with_width(
     view: View<'_>,
     vec_bytes: u32,
 ) -> Result<VectorizeOutput, SimplifyError> {
-    let alloc = ::alloc::alloc::Global;
 
     if !has_vectorizable_loop_candidate(&view) {
         return Ok(VectorizeOutput {
@@ -6277,7 +6276,6 @@ fn emit_div_params(func: &mut Func, ty: Ty, rows: &mut [[u32; DIV_UNROLL]]) {
 pub fn vectorize_iv_div_loops(
     view: View<'_>,
 ) -> Result<VectorizeOutput, SimplifyError> {
-    let alloc = ::alloc::alloc::Global;
 
     if view.head.ptr_bits != 64 || view.blocks() < 2 {
         return Ok(VectorizeOutput {

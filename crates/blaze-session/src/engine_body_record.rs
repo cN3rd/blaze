@@ -397,7 +397,7 @@ impl SnapshotTyped<'_> {
     /// Drains any pending dep/toolchain typed-body puts and program-class cache hits accumulated
     /// since the previous drain. Returns `None` when nothing was queued (zero allocation).
     pub(crate) fn take_pending(&self) -> Option<WorkerTypedBatch> {
-        let (shared, batch_cell) = self.pending.as_ref()?;
+        let (_, batch_cell) = self.pending.as_ref()?;
         let mut batch = batch_cell.borrow_mut();
         if batch.is_empty() {
             return None;
@@ -645,7 +645,7 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for SnapshotTyped<'_
         if !matches!(kind, RunChecked::Toolchain | RunChecked::Dependency) {
             return;
         }
-        let Some((shared, ref batch)) = self.pending else {
+        let Some((_, ref batch)) = self.pending else {
             return;
         };
         let Some((dep_key, class)) = self.ids.dep_typed_key(key) else {

@@ -4315,7 +4315,6 @@ fn egraph_changes<P: RulePlantPolicy>(
     view: View<'_>,
     fuel: RuleFuel,
 ) -> Result<(Option<Func>, RuleStats), RuleError> {
-    let alloc = alloc::alloc::Global;
 
     verify_in(view).map_err(|error| RuleError::Verify { pass: "rules_entry", error })?;
 
