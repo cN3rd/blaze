@@ -5640,51 +5640,6 @@ impl<'m> DefOrigin<'m> {
         }
     }
 
-    /// Decodes a [`DefOrigin<'m>`] zero-copy from the front of `bytes`, returning `(origin, rest)`.
-    pub(crate) fn decode(bytes: &'m [u8]) -> Result<(DefOrigin<'m>, &'m [u8]), HeadRecordError> {
-        let (&tag, rest) = bytes.split_first().ok_or_else(|| E::Short { what: "DefOrigin tag", at: 0 })?;
-        match tag {
-            0 => {
-                let (lib_b, tail) = split_bytes(rest, 32).ok_or_else(|| E::Short { what: "DefOrigin::Item key", at: 1 })?;
-                let mut id = [0u8; 32];
-                id.copy_from_slice(lib_b);
-                Ok((DefOrigin::Item(LibKey(ContentId(id))), tail))
-            }
-            1 => {
-                let (cont_b, r1) = split_bytes(rest, 32).ok_or_else(|| E::Short { what: "DefOrigin::Member container", at: 1 })?;
-                let (&kind_b, r2) = r1.split_first().ok_or_else(|| E::Short { what: "DefOrigin::Member kind", at: 33 })?;
-                let kind = member_kind_of_byte(kind_b)?;
-                let (len_b, r3) = split_array(r2).ok_or_else(|| E::Short { what: "DefOrigin::Member name len", at: 34 })?;
-                let len = usize::try_from(u32::from_le_bytes(len_b))
-                    .map_err(|_| E::TooBig { what: "DefOrigin::Member name len" })?;
-                let (name, r4) = split_bytes(r3, len).ok_or_else(|| E::Short { what: "DefOrigin::Member name", at: 38 })?;
-                let (src_b, tail) = split_bytes(r4, 32).ok_or_else(|| E::Short { what: "DefOrigin::Member source_member", at: 38 + len })?;
-                let mut cont = [0u8; 32];
-                cont.copy_from_slice(cont_b);
-                let mut src = [0u8; 32];
-                src.copy_from_slice(src_b);
-                Ok((
-                    DefOrigin::Member {
-                        container: LibKey(ContentId(cont)),
-                        kind,
-                        name,
-                        source_member: LibKey(ContentId(src)),
-                    },
-                    tail,
-                ))
-            }
-            2 => {
-                let (def_b, r1) = split_bytes(rest, 16).ok_or_else(|| E::Short { what: "DefOrigin::Opaque definer", at: 1 })?;
-                let (idx_b, r2) = split_array(r1).ok_or_else(|| E::Short { what: "DefOrigin::Opaque index", at: 17 })?;
-                let (&flags, tail) = r2.split_first().ok_or_else(|| E::Short { what: "DefOrigin::Opaque flags", at: 21 })?;
-                let mut def = [0u8; 16];
-                def.copy_from_slice(def_b);
-                let index = u32::from_le_bytes(idx_b);
-                Ok((DefOrigin::Opaque { definer: ItemKey(u128::from_le_bytes(def)), index, flags }, tail))
-            }
-            byte => Err(E::Byte { what: "DefOrigin tag", byte }),
-        }
-    }
 }
 
 pub(super) fn member_kind_byte(kind: super::keys::MemberKind) -> u8 {
@@ -5698,17 +5653,6 @@ pub(super) fn member_kind_byte(kind: super::keys::MemberKind) -> u8 {
     }
 }
 
-fn member_kind_of_byte(byte: u8) -> Result<super::keys::MemberKind, HeadRecordError> {
-    use super::keys::MemberKind;
-    match byte {
-        0 => Ok(MemberKind::Fn),
-        1 => Ok(MemberKind::Const),
-        2 => Ok(MemberKind::Type),
-        3 => Ok(MemberKind::Ctor),
-        4 => Ok(MemberKind::Anon),
-        _ => Err(E::Byte { what: "DefOrigin::Member kind", byte }),
-    }
-}
 
 /// Function kind tag stored in [`FnRowFacts::kind`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
