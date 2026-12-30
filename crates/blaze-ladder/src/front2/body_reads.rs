@@ -127,7 +127,7 @@ struct FiledReads {
 /// first check's questions the second did not ask. `first_kept` false: the first list was
 /// longer than [`MOST_KEPT_ROWS`] and only its row count is known.
 #[derive(Debug)]
-pub(crate) struct ReadsDiff {
+pub struct ReadsDiff {
     pub(crate) first_rows: u32,
     pub(crate) second_rows: u32,
     pub(crate) first_kept: bool,

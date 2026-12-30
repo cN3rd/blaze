@@ -58,7 +58,7 @@ pub(crate) enum Built {
 
 /// Why a `#[rustc_intrinsic]` fn the table does not name cannot be built (rule 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unbuilt {
+pub enum Unbuilt {
     /// Declared with no body: only the compiler can supply it.
     NoBody,
     /// Declared with a body, but `#[rustc_intrinsic_must_be_overridden]`: the body is a

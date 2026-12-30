@@ -111,7 +111,7 @@ pub enum ConstAtWhy {
 /// A need of an instance the front end refused: the instance's refusal (run.rs
 /// `RunError::ConstAt` names the instance).
 #[derive(Debug)]
-pub(crate) struct ConstAtRefusal {
+pub struct ConstAtRefusal {
     pub(crate) need: ConstNeed,
     pub(crate) why: ConstAtWhy,
 }

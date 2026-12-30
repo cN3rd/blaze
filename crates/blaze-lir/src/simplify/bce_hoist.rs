@@ -1201,7 +1201,7 @@ fn is_const_empty_bound(tv: TermVal, ty: Ty, is_signed: bool) -> bool {
 
 /// One relational fact `(cond, a, b)` extracted from a dominating `Op::Assume` instruction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct AssumeRel {
+pub struct AssumeRel {
     pub(crate) cond: IntCond,
     pub(crate) a: u32,
     pub(crate) b: u32,

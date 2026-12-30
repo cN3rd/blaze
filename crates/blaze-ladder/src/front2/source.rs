@@ -114,7 +114,7 @@ pub struct FilePaths<'n> {
 
 /// What [`NamesSource::each_member_matching`] needs for a member row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MemberWant {
+pub enum MemberWant {
     /// Skip this member completely without reading its text.
     Skip,
     /// Yield this member's metadata (`key`, `name`, `kind`, `written_by`) with empty `text`
@@ -666,7 +666,7 @@ pub trait NamesSource<'n>: Copy {
 
 /// What a macro path names ([`NamesSource::macro_at`]).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct MacroAt<'n> {
+pub struct MacroAt<'n> {
     /// The defining crate's index.
     pub(crate) krate: usize,
     pub(crate) def: Def,
@@ -1138,7 +1138,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
 
 /// Which of a crate's two records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Which {
+pub enum Which {
     Names,
     Items,
 }

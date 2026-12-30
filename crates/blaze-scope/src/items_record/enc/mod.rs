@@ -24,14 +24,14 @@
 //! index something (an offset, a dictionary code) are clamped where they index; their meaning
 //! is held by the record's digest, checked once at fetch, not by `open`.
 
-pub mod bits;
-pub mod block;
-pub mod ef;
-pub mod front;
-pub mod fsst;
-pub mod ids;
-pub mod ints;
-pub mod strs;
+pub(super) mod bits;
+pub(super) mod block;
+pub(super) mod ef;
+pub(super) mod front;
+pub(super) mod fsst;
+pub(super) mod ids;
+pub(super) mod ints;
+pub(super) mod strs;
 
 use core::fmt;
 use core::hash::Hash;
@@ -40,11 +40,11 @@ use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use indexmap::IndexMap;
 
-pub use block::{GetCost, Scheme};
-pub use super::elias_fano::{EliasFanoError, EliasFanoView, encode_to as encode_elias_fano};
-pub use ids::{IdView, encode_ids};
-pub use ints::{DictUse, IntChoice, IntPolicy, IntView, encode_ints, ints_size};
-pub use strs::{StrChoice, StrPolicy, StrScheme, StrView, encode_strs};
+pub(super) use block::{GetCost, Scheme};
+pub(super) use super::elias_fano::{EliasFanoError, EliasFanoView, encode_to as encode_elias_fano};
+pub(super) use ids::{IdView, encode_ids};
+pub(super) use ints::{DictUse, IntChoice, IntPolicy, IntView, encode_ints, ints_size};
+pub(super) use strs::{StrChoice, StrPolicy, StrScheme, StrView, encode_strs};
 
 /// First-use order is part of the column's byte format; hash-table iteration order is not.
 fn dictionary<K: Copy + Eq + Hash>(rows: &[K]) -> Result<(Vec<K>, Vec<u64>), EncError> {

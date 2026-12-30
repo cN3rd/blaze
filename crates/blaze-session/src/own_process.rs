@@ -175,7 +175,7 @@ const WORKING_DIR: &str = ".";
 /// Why `blaze run` could not run the program in a process of its own. Every one comes before
 /// the program's first instruction, or is the parent's own failure while serving it.
 #[derive(Debug)]
-pub(crate) enum OwnError {
+pub enum OwnError {
     /// The records, the records folder, or a first call.
     Parent(ParentError),
     /// Starting it, serving it, or the parent's signals (D103).

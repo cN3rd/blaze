@@ -586,7 +586,7 @@ pub(crate) enum AssocRegionsRef<'h> {
 
 /// One associated type's side rows of a trait (form 9): what the store files beside the trait's
 /// members, by the trait and the name.
-pub(crate) struct AssocSide {
+pub struct AssocSide {
     pub(crate) name: Name,
     /// Its own type and const parameter count (`Maps::assoc_generics`).
     pub(crate) generics: Option<u32>,
@@ -605,7 +605,7 @@ pub(crate) struct AssocSide {
 
 /// Where a trait's [`AssocSide`] rows are read from: the store's maps, or a decoded head's own.
 #[derive(Clone, Copy)]
-pub(crate) enum AssocSides<'h, 'n> {
+pub enum AssocSides<'h, 'n> {
     Store { store: &'h Store<'n>, trait_: LibKey },
     Rows(&'h [AssocSide]),
 }
@@ -826,7 +826,7 @@ impl<'n> Head<'n> {
 /// filed it (`Store::fn_gaps`), or the text a record held. The record holds the text (the
 /// `Why`'s `Debug`, as `Maps::alias_gaps` keeps an alias's), so two builders write equal bytes.
 #[derive(Clone, Copy)]
-pub(crate) enum GapWhy<'h> {
+pub enum GapWhy<'h> {
     Made(&'h super::types::Why),
     Text(&'h [u8]),
 }

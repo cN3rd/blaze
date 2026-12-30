@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use blaze_ids::ContentId;
 
 #[derive(Debug)]
-pub(crate) enum StdImageError {
+pub enum StdImageError {
     Invalid(&'static str),
     Io { action: &'static str, path: String, why: std::io::Error },
 }

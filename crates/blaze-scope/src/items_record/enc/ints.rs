@@ -35,7 +35,7 @@ const KIND_DICT: u8 = 1;
 
 /// Whether a column is written as a dictionary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DictUse {
+pub(crate) enum DictUse {
     Never,
     /// When it is strictly smaller than the column of blocks.
     Try,
@@ -44,7 +44,7 @@ pub enum DictUse {
 
 /// How an integer column is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IntPolicy {
+pub(crate) struct IntPolicy {
     /// The dearest `get` a block may cost.
     pub max_get: GetCost,
     pub dict: DictUse,
@@ -54,14 +54,14 @@ pub struct IntPolicy {
 
 impl IntPolicy {
     /// What a record's column takes: a `get` of at most a binary search over a block's runs.
-    pub const RECORD: IntPolicy = IntPolicy { max_get: GetCost::Log, dict: DictUse::Try, only: None };
+    pub(crate) const RECORD: IntPolicy = IntPolicy { max_get: GetCost::Log, dict: DictUse::Try, only: None };
     /// One load a `get`, no dictionary: a string column's offsets.
-    pub const CONSTANT: IntPolicy = IntPolicy { max_get: GetCost::Constant, dict: DictUse::Never, only: None };
+    pub(crate) const CONSTANT: IntPolicy = IntPolicy { max_get: GetCost::Constant, dict: DictUse::Never, only: None };
 }
 
 /// What the chooser wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IntChoice {
+pub(crate) struct IntChoice {
     pub dict: bool,
     /// Blocks in each scheme of [`Scheme::ALL`] (of the codes column, for a dictionary).
     pub blocks: [usize; 5],
@@ -131,7 +131,7 @@ fn write_blocks(
 }
 
 /// Appends `values` as a column under `policy`.
-pub fn encode_ints(
+pub(crate) fn encode_ints(
     values: &[u64],
     policy: IntPolicy,
     out: &mut Vec<u8>,
@@ -166,7 +166,7 @@ pub fn encode_ints(
 }
 
 /// Bytes [`encode_ints`] would write, planned without writing them.
-pub fn ints_size(values: &[u64], policy: IntPolicy) -> Result<usize, EncError> {
+pub(crate) fn ints_size(values: &[u64], policy: IntPolicy) -> Result<usize, EncError> {
     let _ = len32(values.len(), "an integer column")?;
     let plain = blocks_size(values, policy);
     let size = match policy.dict {
@@ -185,7 +185,7 @@ pub fn ints_size(values: &[u64], policy: IntPolicy) -> Result<usize, EncError> {
 
 /// A column of blocks, checked by [`Blocks::open`].
 #[derive(Clone, Copy, Debug)]
-pub struct Blocks<'a> {
+pub(crate) struct Blocks<'a> {
     /// The directory: an [`ENTRY`] a block.
     dir: &'a [u8],
     /// The blocks' bodies end to end, then the padding.
@@ -229,7 +229,7 @@ impl<'a> Blocks<'a> {
         Ok((Blocks { dir, bodies, len }, size))
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.len
     }
 
@@ -243,7 +243,7 @@ impl<'a> Blocks<'a> {
     /// load of the packed value. Returns zero outside the column, which is
     /// also a valid value. Check `i < len()` to distinguish missing rows.
     #[inline(always)]
-    pub fn get(&self, i: usize) -> u64 {
+    pub(crate) fn get(&self, i: usize) -> u64 {
         if i >= self.len {
             return 0;
         }
@@ -251,12 +251,12 @@ impl<'a> Blocks<'a> {
     }
 
     /// The number of values in block `b`.
-    pub fn block_len(&self, b: usize) -> usize {
+    pub(crate) fn block_len(&self, b: usize) -> usize {
         self.len.saturating_sub(b.saturating_mul(BLOCK)).min(BLOCK)
     }
 
     /// Returns the number written, or zero for a missing block or a short buffer.
-    pub fn decode_block(&self, b: usize, out: &mut [u64], vector: bool) -> usize {
+    pub(crate) fn decode_block(&self, b: usize, out: &mut [u64], vector: bool) -> usize {
         let n = self.block_len(b);
         let Some(dst) = out.get_mut(..n) else { return 0 };
         let Some(entry) = self.entry(b) else { return 0 };
@@ -267,7 +267,7 @@ impl<'a> Blocks<'a> {
 
 /// An integer column, checked once by [`IntView::open`]: reads through it check nothing again.
 #[derive(Clone, Copy, Debug)]
-pub enum IntView<'a> {
+pub(crate) enum IntView<'a> {
     Blocks(Blocks<'a>),
     Dict { values: Blocks<'a>, codes: Blocks<'a> },
 }
@@ -275,7 +275,7 @@ pub enum IntView<'a> {
 impl<'a> IntView<'a> {
     /// The column at the start of `bytes`, and the bytes it takes; `at` is its place in a
     /// larger column, for errors.
-    pub fn open_at(bytes: &'a [u8], at: usize) -> Result<(IntView<'a>, usize), EncError> {
+    pub(crate) fn open_at(bytes: &'a [u8], at: usize) -> Result<(IntView<'a>, usize), EncError> {
         match read8(bytes, 0, "a column's kind")? {
             KIND_BLOCKS => {
                 let (blocks, size) = Blocks::open(bytes, at)?;
@@ -303,7 +303,7 @@ impl<'a> IntView<'a> {
     }
 
     /// The column that is all of `bytes`.
-    pub fn open(bytes: &'a [u8]) -> Result<IntView<'a>, EncError> {
+    pub(crate) fn open(bytes: &'a [u8]) -> Result<IntView<'a>, EncError> {
         let (view, size) = IntView::open_at(bytes, 0)?;
         if size != bytes.len() {
             return Err(EncError::Corrupt { what: "bytes after the column", at: size });
@@ -311,7 +311,7 @@ impl<'a> IntView<'a> {
         Ok(view)
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         match self {
             IntView::Blocks(blocks) => blocks.len,
             // Public variants can pair independently opened blocks. Without
@@ -320,14 +320,14 @@ impl<'a> IntView<'a> {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Value `i`, or zero outside the column. Zero is also a valid value,
     /// so check `i < len()` first to distinguish missing rows.
     #[inline(always)]
-    pub fn get(&self, i: usize) -> u64 {
+    pub(crate) fn get(&self, i: usize) -> u64 {
         match self {
             IntView::Blocks(blocks) => blocks.get(i),
             IntView::Dict { values, codes } => {
@@ -355,13 +355,13 @@ impl<'a> IntView<'a> {
         (self.get(i), end)
     }
 
-    pub fn blocks(&self) -> usize {
+    pub(crate) fn blocks(&self) -> usize {
         super::groups(self.len(), BLOCK)
     }
 
     /// Fills `out` (at least [`BLOCK`] long) with block `b`'s values, unpacked by vector;
     /// returns zero without writing for a missing block or a short buffer.
-    pub fn decode_block(&self, b: usize, out: &mut [u64]) -> usize {
+    pub(crate) fn decode_block(&self, b: usize, out: &mut [u64]) -> usize {
         self.decode_block_as(b, out, true)
     }
 

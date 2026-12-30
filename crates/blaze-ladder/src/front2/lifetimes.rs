@@ -164,7 +164,7 @@ pub struct AdtLife {
 
 /// An impl's or a trait's lifetime part.
 #[derive(Debug)]
-pub(crate) struct ContainerLife {
+pub struct ContainerLife {
     /// Its declared lifetime parameters: `Named(0..lifetimes)`.
     pub(crate) lifetimes: u32,
     /// The lifetimes elided in an impl's self type (`impl Tr for &u8`, `impl S<'_>`): each a

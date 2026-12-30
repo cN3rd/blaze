@@ -53,10 +53,10 @@ use alloc::vec::Vec;
 use super::{EncError, Output, len32, patch32, read8, read32};
 
 /// Strings a bucket: the most entries `get` reads.
-pub const BUCKET: usize = 16;
+pub(crate) const BUCKET: usize = 16;
 
 /// The column's kind byte.
-pub const KIND_FRONT: u8 = 3;
+pub(crate) const KIND_FRONT: u8 = 3;
 
 /// The header: kind, count, longest, buckets' bytes.
 const HEADER: usize = 13;
@@ -66,7 +66,7 @@ const VARINT: usize = 5;
 
 /// Why a front-coded column was not written.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FrontError {
+pub(crate) enum FrontError {
     /// String `index` is not greater than the one before it: equal (`duplicate`) or less.
     NotIncreasing { index: usize, duplicate: bool },
     /// Room, or a count past `u32`.
@@ -144,7 +144,7 @@ fn varint_at(data: &[u8], at: &mut usize) -> Result<usize, EncError> {
 /// Appends `strs`, sorted by bytes and each once, as a front-coded column; refuses the first
 /// string out of order by its index. Two passes over `strs`, no scratch: the bucket starts are
 /// reserved and patched as the buckets are written. The column's bytes.
-pub fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>) -> Result<usize, FrontError> {
+pub(crate) fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>) -> Result<usize, FrontError> {
     let n = strs.len();
     let count = len32(n, "a front-coded column")?;
     let mut longest = 0usize;
@@ -215,7 +215,7 @@ impl Entry {
 /// held by the record's digest (the module doc of [`super`]); a column out of order still reads
 /// without a panic, and `find` on it answers wrong.
 #[derive(Clone, Copy, Debug)]
-pub struct FrontView<'a> {
+pub(crate) struct FrontView<'a> {
     count: usize,
     longest: usize,
     starts: &'a [u8],
@@ -224,7 +224,7 @@ pub struct FrontView<'a> {
 
 impl<'a> FrontView<'a> {
     /// The front-coded column that is all of `bytes`.
-    pub fn open(bytes: &'a [u8]) -> Result<FrontView<'a>, EncError> {
+    pub(crate) fn open(bytes: &'a [u8]) -> Result<FrontView<'a>, EncError> {
         let corrupt = |what, at: usize| EncError::Corrupt { what, at };
         if read8(bytes, 0, "a front-coded column's kind")? != KIND_FRONT {
             return Err(corrupt("not a front-coded column", 0));
@@ -285,16 +285,16 @@ impl<'a> FrontView<'a> {
         Ok(view)
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.count
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.count == 0
     }
 
     /// The longest string's length: a buffer this long holds any string ([`FrontView::walk`]).
-    pub fn longest(&self) -> usize {
+    pub(crate) fn longest(&self) -> usize {
         self.longest
     }
 
@@ -323,7 +323,7 @@ impl<'a> FrontView<'a> {
     /// entry back, so no string before it in the bucket is built (one longer than `buf` may
     /// be there).
     #[inline(always)]
-    pub fn get<'b>(&self, i: usize, buf: &'b mut [u8]) -> Result<&'b [u8], EncError> {
+    pub(crate) fn get<'b>(&self, i: usize, buf: &'b mut [u8]) -> Result<&'b [u8], EncError> {
         if i >= self.count {
             return Err(EncError::Corrupt { what: "a string past the front-coded column's count", at: 1 });
         }
@@ -366,7 +366,7 @@ impl<'a> FrontView<'a> {
     /// string so far matches (each entry's shared prefix says the rest, comparing only the
     /// bytes it adds). Nothing is decoded or copied.
     /// The inner result follows slice binary search. A decoding error is independent of a miss.
-    pub fn find(&self, key: &[u8]) -> Result<Result<usize, usize>, EncError> {
+    pub(crate) fn find(&self, key: &[u8]) -> Result<Result<usize, usize>, EncError> {
         let (mut low, mut high) = (0usize, self.starts.len() / 4);
         while low < high {
             let mid = low + (high - low) / 2;
@@ -423,7 +423,7 @@ impl<'a> FrontView<'a> {
 
     /// Every string in order, each written over the last in `buf` (at least
     /// [`FrontView::longest`] long): only the bytes an entry adds are copied.
-    pub fn walk<'b>(&self, buf: &'b mut [u8]) -> Result<Walk<'a, 'b>, EncError> {
+    pub(crate) fn walk<'b>(&self, buf: &'b mut [u8]) -> Result<Walk<'a, 'b>, EncError> {
         if buf.len() < self.longest {
             return Err(EncError::Buffer { index: 0, need: self.longest, have: buf.len() });
         }
@@ -433,7 +433,7 @@ impl<'a> FrontView<'a> {
 
 /// The strings of a [`FrontView`] in order, through one buffer ([`FrontView::walk`]).
 #[derive(Debug)]
-pub struct Walk<'a, 'b> {
+pub(crate) struct Walk<'a, 'b> {
     view: FrontView<'a>,
     buf: &'b mut [u8],
     next: usize,

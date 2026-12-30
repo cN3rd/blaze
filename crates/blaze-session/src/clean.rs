@@ -152,7 +152,7 @@ pub(crate) const TAG_MOST: u64 = 4096;
 /// Why `blaze clean` refused, naming the path (rule 19). Paths are the checkout's (beneath
 /// it) or the home's (beneath its `.blaze`), as [`Place`] says.
 #[derive(Debug)]
-pub(crate) enum CleanError {
+pub enum CleanError {
     /// `--store` with no `HOME`: the store is beneath it.
     NoHome,
     /// The home could not be opened.

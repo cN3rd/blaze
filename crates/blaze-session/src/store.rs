@@ -445,7 +445,7 @@ pub(crate) const AFTER_ANSWER_SLICES: u32 = 1;
 
 /// Why the command's store stopped it, by name (rule 19).
 #[derive(Debug)]
-pub(crate) enum StoreFailure {
+pub enum StoreFailure {
     /// The environment names no home: the store is under it, and there is no other.
     NoHome,
     /// The home could not be opened; the OS error names why.

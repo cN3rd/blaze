@@ -16,26 +16,26 @@ use core::simd::{Simd, ToBytes, num::SimdUint};
 use super::EncError;
 
 /// Values in a block.
-pub const BLOCK: usize = 1024;
+pub(crate) const BLOCK: usize = 1024;
 
 /// Bytes every column ends with, so the 8-byte load of its last packed value stays inside it.
-pub const PAD: usize = 8;
+pub(crate) const PAD: usize = 8;
 
 /// The fewest bits that hold `max`: 0 for 0, 64 for anything at or above `1 << 63`.
 #[inline]
-pub fn width_of(max: u64) -> u8 {
+pub(crate) fn width_of(max: u64) -> u8 {
     (u64::BITS - max.leading_zeros()) as u8
 }
 
 /// The low `w` bits set, saturating at the word width.
 #[inline(always)]
-pub fn mask(w: u8) -> u64 {
+pub(crate) fn mask(w: u8) -> u64 {
     if w == 0 { 0 } else { u64::MAX >> 64u32.saturating_sub(u32::from(w)) }
 }
 
 /// Bytes `n` values of `w` bits take.
 #[inline]
-pub fn packed_len(n: usize, w: u8) -> usize {
+pub(crate) fn packed_len(n: usize, w: u8) -> usize {
     // Eight values take exactly w bytes. The bit count can overflow usize
     // on a 32-bit host even when the byte count fits a slice.
     let width = usize::from(w);
@@ -45,7 +45,7 @@ pub fn packed_len(n: usize, w: u8) -> usize {
 /// Value `i` of the values of width `w` packed at the start of `data`.
 /// Missing bits read as zero. Widths above 64 return zero.
 #[inline(always)]
-pub fn get(data: &[u8], i: usize, w: u8) -> u64 {
+pub(crate) fn get(data: &[u8], i: usize, w: u8) -> u64 {
     let width = usize::from(w);
     get_at(data, (i / 8).saturating_mul(width), (i % 8) * width, w)
 }
@@ -76,7 +76,7 @@ pub(super) fn get_at(data: &[u8], base: usize, bit: usize, w: u8) -> u64 {
 /// bits above are dropped). Refused with nothing written.
 /// Parquet encoders pack hybrid runs and delta miniblocks with it (Parquet's
 /// bit-packing is this layout).
-pub fn pack(
+pub(crate) fn pack(
     n: usize,
     w: u8,
     out: &mut Vec<u8>,
@@ -126,7 +126,7 @@ pub(crate) fn pack_into(n: usize, w: u8, dst: &mut [u8], mut values: impl Iterat
 
 /// Fills `out` with the first `out.len()` values of width `w` at the start of `data`, one
 /// [`get`] each: the scalar twin of [`unpack`], which the tests hold equal to it.
-pub fn unpack_scalar(data: &[u8], w: u8, out: &mut [u64]) {
+pub(crate) fn unpack_scalar(data: &[u8], w: u8, out: &mut [u64]) {
     for (j, slot) in out.iter_mut().enumerate() {
         *slot = get(data, j, w);
     }
@@ -209,7 +209,7 @@ fn load16(data: &[u8], at: usize) -> Simd<u8, 16> {
 /// of eight at a time by [`Kernel`]'s shuffle; the scalar [`get`] for the groups whose 16-byte
 /// loads would pass the end of `data`, the last few values, and widths above 56 bits.
 /// Missing bits read as zero, as in [`get`].
-pub fn unpack(data: &[u8], w: u8, out: &mut [u64]) {
+pub(crate) fn unpack(data: &[u8], w: u8, out: &mut [u64]) {
     if w == 0 {
         out.fill(0);
         return;

@@ -12,7 +12,7 @@ use crate::{CliError, run_names};
 
 /// Why `blaze export` stopped before writing a valid executable, naming the thing (rule 19).
 #[derive(Debug)]
-pub(crate) enum ExportCliError {
+pub enum ExportCliError {
     /// The requested target triple's object format is not yet wired in `blaze-export`.
     UnsupportedTarget {
         triple: &'static str,

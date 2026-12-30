@@ -101,7 +101,7 @@ pub(crate) struct GrantSpec {
 
 /// Typed failure returned while classifying, loading, parsing, validating, or encoding a grant spec.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum GrantSpecError {
+pub enum GrantSpecError {
     /// `--grants` argument did not match `{...}`, `@path.json`, or `@-`.
     BadGrantsInput { got: ArrayString<64> },
     /// Malformed RFC 8259 JSON at 0-based byte `offset` (1-based `line` and `column`).

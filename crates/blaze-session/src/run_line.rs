@@ -19,7 +19,7 @@ use crossterm::style::Stylize;
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 
 #[derive(Debug)]
-pub(crate) enum RunLineError {
+pub enum RunLineError {
     Out(std::io::ErrorKind),
     Terminal(std::io::ErrorKind),
 }

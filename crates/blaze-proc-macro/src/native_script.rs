@@ -43,7 +43,7 @@ pub(crate) struct Captured {
 }
 
 #[derive(Debug)]
-pub(crate) enum CaptureError {
+pub enum CaptureError {
     Io(std::io::Error),
     Stream { stdout: bool, most: usize },
     Deadline,

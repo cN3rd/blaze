@@ -40,7 +40,7 @@ use crate::sweep::{
 /// Why a member macro crate's files could not be read whole: each names the path, relative to
 /// the checkout.
 #[derive(Debug)]
-pub(crate) enum MacroFilesError {
+pub enum MacroFilesError {
     /// An entry whose kind the listing could not tell, or that went between the listing and its
     /// read: the crate changed while it was read, or the file system does not say.
     Kind { at: String },

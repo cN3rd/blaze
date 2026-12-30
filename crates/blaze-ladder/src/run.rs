@@ -2132,7 +2132,7 @@ fn callee_refusal<P: FrontEnd>(program: &P, function: Named, at: List, callee: I
 
 /// Why a vtable was not made, named.
 #[derive(Debug)]
-pub(crate) enum VtableFail {
+pub enum VtableFail {
     /// The object trait's shape: no facts for a trait on its supertrait tree, or too large.
     Shape(blaze_build::vtable::VtableError),
     /// The concrete type's size and alignment.

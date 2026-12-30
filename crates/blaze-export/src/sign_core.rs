@@ -27,8 +27,8 @@ const EXECSEG_MAIN_BINARY: u64 = 0x1;
 const HASH_SHA256: u8 = 2;
 pub const HASH: usize = 32;
 /// File alignment of the signature blob and its offset in `LC_CODE_SIGNATURE`.
-pub const ALIGNMENT: usize = 16;
-pub const PAGE_SHIFT: u8 = 12;
+pub(crate) const ALIGNMENT: usize = 16;
+pub(crate) const PAGE_SHIFT: u8 = 12;
 /// The page the directory hashes: 4 KiB whatever the file's segments' pages.
 pub const PAGE: usize = 1 << PAGE_SHIFT;
 /// The super blob's header (magic, length, count) and its one `CS_BlobIndex`.
@@ -36,7 +36,7 @@ pub const BLOB_HEADER: usize = 12 + 8;
 /// `CS_CodeDirectory`'s fields through `execSegFlags`.
 pub const DIRECTORY_HEADER: usize = 88;
 
-pub fn page_count(limit: usize) -> usize {
+pub(crate) fn page_count(limit: usize) -> usize {
     limit / PAGE + usize::from(limit % PAGE != 0)
 }
 
@@ -46,7 +46,7 @@ pub fn page_digest(page: &[u8]) -> [u8; HASH] {
 }
 
 /// Refresh one CodeDirectory hash in an already validated signature; return its write range.
-pub fn refresh_page(image: &mut [u8], code_limit: usize, hash_table: usize, page: usize, page_bytes: usize) -> Option<Range<usize>> {
+pub(crate) fn refresh_page(image: &mut [u8], code_limit: usize, hash_table: usize, page: usize, page_bytes: usize) -> Option<Range<usize>> {
     if page_bytes != PAGE || u32::try_from(code_limit).is_err()
         || hash_table.checked_sub(code_limit)? < BLOB_HEADER + DIRECTORY_HEADER + 1
         || hash_table.checked_add(page_count(code_limit).checked_mul(HASH)?)? > image.len()
@@ -86,7 +86,7 @@ pub fn len(identifier: &str, code_limit: u64) -> u64 {
 /// Hash one aligned page with sorted, nonempty, disjoint destination ranges
 /// and equal-length replacements. Callers may pass just the intersecting
 /// patches. Every supplied range is validated, even beyond the page.
-pub fn hash_page_with_overlay(
+pub(crate) fn hash_page_with_overlay(
     payload: &[u8],
     patches: impl Iterator<Item = Option<(Range<usize>, Range<usize>)>>,
     bytes: &[u8],
@@ -134,7 +134,7 @@ fn overlay_skips_earlier_pages_and_clips_crossing_patch() {
     assert_eq!(hash_page_with_overlay(&payload, mismatched, &[1, 2], PAGE), None);
 }
 
-pub fn signature_header(limit: usize, identifier_len: usize, text_len: u64, main: bool) -> Option<[u8; BLOB_HEADER + DIRECTORY_HEADER]> {
+pub(crate) fn signature_header(limit: usize, identifier_len: usize, text_len: u64, main: bool) -> Option<[u8; BLOB_HEADER + DIRECTORY_HEADER]> {
     let code_limit = u32::try_from(limit).ok()?;
     if text_len > u64::from(code_limit) {
         return None;
@@ -183,7 +183,7 @@ pub fn signature_header(limit: usize, identifier_len: usize, text_len: u64, main
 /// Accept only the single ad-hoc CodeDirectory we emit. Reconstruct its fixed fields
 /// from the executable layout and bounded identifier size, so even an in-bounds
 /// redirect of the hash array cannot overwrite the identifier or another directory.
-pub fn hash_offset(blob: &[u8], limit: usize, text_len: u64, main: bool) -> Option<usize> {
+pub(crate) fn hash_offset(blob: &[u8], limit: usize, text_len: u64, main: bool) -> Option<usize> {
     let header = blob.get(..BLOB_HEADER + DIRECTORY_HEADER)?;
     let offset = usize::try_from(u32::from_be_bytes(header.get(BLOB_HEADER + 16..BLOB_HEADER + 20)?.try_into().ok()?)).ok()?;
     let hashes = BLOB_HEADER.checked_add(offset)?;

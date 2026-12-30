@@ -99,7 +99,7 @@ pub(crate) const EXPANSIONS: &str = "proc-macro/expansions";
 /// ([`ProcRunner::keep`]): names the store and the record that refused (rule 19). The command
 /// fails with it, never quietly leaving the next command to run the calls again (rule 3).
 #[derive(Debug)]
-pub(crate) struct KeepError {
+pub struct KeepError {
     pub(crate) error: blaze_proc_macro::record::RecordError,
 }
 

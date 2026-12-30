@@ -27,7 +27,7 @@ pub(crate) struct Row<'n> {
 
 /// Why the table could not be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum TextsError {
+pub enum TextsError {
     /// A file of the caller's that the names library did not read as a file of the program's
     /// crate (a file no `mod` reaches is not read: the rungs give only reached files).
     NotRead { path: std::string::String },

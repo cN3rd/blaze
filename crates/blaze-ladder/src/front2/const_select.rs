@@ -60,7 +60,7 @@ pub(crate) enum SelectWhy {
 /// at `Self` = `self_ty` (`None`: the arguments hold no `Self`), and why no definition was
 /// selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ConstSelectRefused {
+pub struct ConstSelectRefused {
     pub(crate) constant: ItemKey,
     pub(crate) trait_: ItemKey,
     pub(crate) self_ty: Option<tc::PNode>,

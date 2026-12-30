@@ -25,7 +25,7 @@ use super::EncError;
 
 /// What `get(i)` costs a scheme, the chooser's bound (ordered: cheaper first).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum GetCost {
+pub(crate) enum GetCost {
     /// One load of the block's entry and one of the value.
     Constant,
     /// A binary search over a block's runs: at most 10 loads.
@@ -36,7 +36,7 @@ pub enum GetCost {
 
 /// A block's scheme, its entry's `scheme` byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Scheme {
+pub(crate) enum Scheme {
     For,
     Linear,
     Rle,
@@ -46,9 +46,9 @@ pub enum Scheme {
 
 impl Scheme {
     /// Every scheme, in the order the chooser breaks a tie by.
-    pub const ALL: [Scheme; 5] = [Scheme::For, Scheme::Linear, Scheme::Rle, Scheme::Delta, Scheme::Delta2];
+    pub(crate) const ALL: [Scheme; 5] = [Scheme::For, Scheme::Linear, Scheme::Rle, Scheme::Delta, Scheme::Delta2];
 
-    pub const fn id(self) -> u8 {
+    pub(crate) const fn id(self) -> u8 {
         match self {
             Scheme::For => 1,
             Scheme::Linear => 2,
@@ -58,7 +58,7 @@ impl Scheme {
         }
     }
 
-    pub const fn of_id(id: u8) -> Option<Scheme> {
+    pub(crate) const fn of_id(id: u8) -> Option<Scheme> {
         match id {
             1 => Some(Scheme::For),
             2 => Some(Scheme::Linear),
@@ -69,7 +69,7 @@ impl Scheme {
         }
     }
 
-    pub const fn cost(self) -> GetCost {
+    pub(crate) const fn cost(self) -> GetCost {
         match self {
             Scheme::For | Scheme::Linear => GetCost::Constant,
             Scheme::Rle => GetCost::Log,
@@ -77,7 +77,7 @@ impl Scheme {
         }
     }
 
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Scheme::For => "for",
             Scheme::Linear => "linear",

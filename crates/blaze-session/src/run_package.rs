@@ -148,7 +148,7 @@ type Owneds = Vec<Owned>;
 
 /// Why no program was chosen: each names what was asked and what the workspace has.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum PickError {
+pub enum PickError {
     /// `-p <asked>` names no member: the members' packages, in the layout's order.
     NoSuchPackage { asked: Owned, packages: Owneds },
     /// The package has no binary target (a library alone).

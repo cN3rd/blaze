@@ -37,7 +37,7 @@ pub enum AdtUnmade {
 /// A [`HeadError`] by its variant; an item's own refusal ([`HeadError::Item`]) with its
 /// [`Why`]'s variant and the item-relative range it names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HeadClass {
+pub enum HeadClass {
     NoText,
     Cfg,
     NotAHead(&'static str),

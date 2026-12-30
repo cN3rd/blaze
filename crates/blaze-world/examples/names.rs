@@ -108,16 +108,16 @@ mod owners {
     const NEEDS_MACOS: &str = "--owners needs macOS: it counts the heap by libmalloc zone (malloc_create_zone)";
 
     /// The owners, by index: 0 is everything not tagged (the world, the graph, the counting).
-    pub const NAMES: [&str; 5] = ["untagged (world, graph, counts, results' shells)", "a crate's own solve (its tables, expansions, its records)", "decoded dependency scopes (shared for the run)", "proc-macro runs (the runtime, produced tokens)", "source texts read to the heap"];
-    pub const SOLVE: u8 = 1;
-    pub const DECODED: u8 = 2;
-    pub const PROC: u8 = 3;
-    pub const SOURCE: u8 = 4;
+    pub(super) const NAMES: [&str; 5] = ["untagged (world, graph, counts, results' shells)", "a crate's own solve (its tables, expansions, its records)", "decoded dependency scopes (shared for the run)", "proc-macro runs (the runtime, produced tokens)", "source texts read to the heap"];
+    pub(super) const SOLVE: u8 = 1;
+    pub(super) const DECODED: u8 = 2;
+    pub(super) const PROC: u8 = 3;
+    pub(super) const SOURCE: u8 = 4;
 
     #[repr(C)]
     #[derive(Default)]
     #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "made only by libmalloc's malloc_zone_statistics, on macOS"))]
-    pub struct Stats {
+    pub(super) struct Stats {
         pub blocks_in_use: u32,
         pub size_in_use: usize,
         pub max_size_in_use: usize,
@@ -154,24 +154,24 @@ mod owners {
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn enable() {
+    pub(super) fn enable() {
         panic!("{NEEDS_MACOS}")
     }
 
     /// Sets this thread's owner, giving back the one before.
-    pub fn set(owner: u8) -> u8 {
+    pub(super) fn set(owner: u8) -> u8 {
         assert!(usize::from(owner) < NAMES.len(), "invalid heap owner");
         OWNER.with(|o| o.replace(owner))
     }
 
     /// This thread's owner: what a thread it spawns for the same work takes.
-    pub fn get() -> u8 {
+    pub(super) fn get() -> u8 {
         OWNER.with(Cell::get)
     }
 
     /// Each owner's statistics: `None` for one without its zone.
     #[cfg(not(target_os = "macos"))]
-    pub fn stats() -> [Option<Stats>; 5] {
+    pub(super) fn stats() -> [Option<Stats>; 5] {
         panic!("{NEEDS_MACOS}")
     }
 
@@ -498,11 +498,11 @@ mod stages {
     use blaze_scope::task::Stage;
 
     const N: usize = Stage::ALL.len();
-    pub static NS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-    pub static BYTES: [AtomicI64; N] = [const { AtomicI64::new(0) }; N];
-    pub static MARKS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-    pub static THROWN_NS: AtomicU64 = AtomicU64::new(0);
-    pub static THROWN_TRIES: AtomicU64 = AtomicU64::new(0);
+    pub(super) static NS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
+    pub(super) static BYTES: [AtomicI64; N] = [const { AtomicI64::new(0) }; N];
+    pub(super) static MARKS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
+    pub(super) static THROWN_NS: AtomicU64 = AtomicU64::new(0);
+    pub(super) static THROWN_TRIES: AtomicU64 = AtomicU64::new(0);
 
     thread_local! {
         /// The stage this thread is in and since when; the footprint at its last sample; the
@@ -512,7 +512,7 @@ mod stages {
         static TRY: Cell<Option<u64>> = const { Cell::new(None) };
     }
 
-    pub fn mark(stage: Stage) {
+    pub(super) fn mark(stage: Stage) {
         let now = Instant::now();
         let before = AT.replace(Some((stage, now)));
         MARKS[slot(&Stage::ALL, stage)].fetch_add(1, Ordering::Relaxed);
@@ -548,7 +548,7 @@ mod stages {
     }
 
     /// The rows, then every counter back to zero for the next thread count.
-    pub fn print(threads: usize) {
+    pub(super) fn print(threads: usize) {
         let total: u64 = NS.iter().map(|n| n.load(Ordering::Relaxed)).sum();
         for (at, s) in Stage::ALL.into_iter().enumerate() {
             let (ns, bytes, marks) = (NS[at].swap(0, Ordering::Relaxed), BYTES[at].swap(0, Ordering::Relaxed), MARKS[at].swap(0, Ordering::Relaxed));
@@ -585,15 +585,15 @@ mod parts {
     use blaze_scope::task::ExpandPart;
 
     const N: usize = ExpandPart::ALL.len();
-    pub static NS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-    pub static SIZE: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-    pub static MARKS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
+    pub(super) static NS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
+    pub(super) static SIZE: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
+    pub(super) static MARKS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
     /// By macro name and run kind: calls, ns, output bytes (the rendered text), and how many
     /// calls repeated an input text already seen for that macro in this process.
-    pub static MACROS: Mutex<Option<HashMap<(String, &'static str), Row>>> = Mutex::new(None);
+    pub(super) static MACROS: Mutex<Option<HashMap<(String, &'static str), Row>>> = Mutex::new(None);
 
     #[derive(Default, Clone, Copy)]
-    pub struct Row {
+    pub(super) struct Row {
         calls: u64,
         ns: u64,
         run_ns: u64,
@@ -619,7 +619,7 @@ mod parts {
         }
     }
 
-    pub fn mark(part: ExpandPart, macro_name: &str, size: usize) {
+    pub(super) fn mark(part: ExpandPart, macro_name: &str, size: usize) {
         let now = Instant::now();
         let before = AT.replace((part != ExpandPart::End).then_some((part, now)));
         let at = slot(&ExpandPart::ALL, part);
@@ -660,7 +660,7 @@ mod parts {
     /// By (definition, digest of the input text): the calls seen and the input's bytes.
     static SEEN: Mutex<Option<HashMap<(blaze_ids::id::ItemKey, [u8; 32]), (u64, u64)>>> = Mutex::new(None);
 
-    pub fn seen(def: blaze_ids::id::ItemKey, input: &str) {
+    pub(super) fn seen(def: blaze_ids::id::ItemKey, input: &str) {
         let start = Instant::now();
         let digest = blaze_ids::id::ContentId::of("names example macro input", input.as_bytes()).0;
         let mut seen = SEEN.lock().unwrap_or_else(|p| panic!("the seen calls' lock was poisoned: {p}"));
@@ -673,7 +673,7 @@ mod parts {
     }
 
     /// The rows, then every counter back to zero for the next thread count.
-    pub fn print(threads: usize) {
+    pub(super) fn print(threads: usize) {
         let seen = SEEN.lock().unwrap_or_else(|p| panic!("the seen calls' lock was poisoned: {p}")).take().unwrap_or_default();
         let (all, bytes): (u64, u64) = seen.values().fold((0, 0), |a, r| (a.0 + r.0, a.1 + r.0 * r.1));
         let distinct_bytes: u64 = seen.values().map(|r| r.1).sum();

@@ -120,7 +120,7 @@ impl blaze_zir::body::Cfg for ParserCfg<'_> {
 /// Signature parser invocations over one worker's records. A Bodies stretch reads its own
 /// count, including unsuccessful lowerings and a seed that froze a head on that worker.
 #[derive(Default)]
-pub(crate) struct HeadLowerings {
+pub struct HeadLowerings {
     total: core::cell::Cell<u64>,
 }
 
@@ -278,7 +278,7 @@ impl core::fmt::Display for Infrastructure {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) enum FilingCause {
+pub enum FilingCause {
     Shape(&'static str),
     GapStorage { refusal: RegionsRefusal, error: RowsError },
     LifetimeCount { cause: core::num::TryFromIntError, storage: Option<RowsError> },
@@ -358,7 +358,7 @@ pub enum HeadError {
 const _: () = assert!(core::mem::size_of::<HeadError>() <= 56);
 
 #[derive(Debug)]
-pub(crate) struct Dependency {
+pub struct Dependency {
     pub(crate) need: Want,
     pub(crate) by: Want,
 }
@@ -2584,7 +2584,7 @@ pub enum RegionGap {
 /// Why a restored trait's associated type has no regions ([`Store::ensure_assoc_regions`]):
 /// only a completed refusal may mark the type's regions unlaid.
 #[derive(Debug)]
-pub(crate) enum AssocRegionsFailed {
+pub enum AssocRegionsFailed {
     /// The trait's or the member's text did not lower, the trait's members did not list, or a
     /// head a bound needs was not made.
     Head(HeadError),

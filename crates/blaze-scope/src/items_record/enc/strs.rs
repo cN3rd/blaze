@@ -38,7 +38,7 @@ const KIND_DICT: u8 = 2;
 
 /// How a string column is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StrScheme {
+pub(crate) enum StrScheme {
     Plain,
     Fsst,
     /// A dictionary whose distinct strings are plain.
@@ -49,9 +49,9 @@ pub enum StrScheme {
 
 impl StrScheme {
     /// In the order a tie goes by.
-    pub const ALL: [StrScheme; 4] = [StrScheme::Plain, StrScheme::Fsst, StrScheme::DictPlain, StrScheme::DictFsst];
+    pub(crate) const ALL: [StrScheme; 4] = [StrScheme::Plain, StrScheme::Fsst, StrScheme::DictPlain, StrScheme::DictFsst];
 
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             StrScheme::Plain => "plain",
             StrScheme::Fsst => "fsst",
@@ -63,7 +63,7 @@ impl StrScheme {
 
 /// How a string column is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StrPolicy {
+pub(crate) struct StrPolicy {
     /// The dearest `get` a dictionary's codes may cost.
     pub max_get: GetCost,
     /// This scheme, else the chooser's.
@@ -71,12 +71,12 @@ pub struct StrPolicy {
 }
 
 impl StrPolicy {
-    pub const RECORD: StrPolicy = StrPolicy { max_get: GetCost::Log, only: None };
+    pub(crate) const RECORD: StrPolicy = StrPolicy { max_get: GetCost::Log, only: None };
 }
 
 /// What the chooser wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StrChoice {
+pub(crate) struct StrChoice {
     pub scheme: StrScheme,
     pub bytes: usize,
     /// Symbols of the FSST table, 0 with none.
@@ -193,7 +193,7 @@ fn write_fsst(
 }
 
 /// Appends `strs` as a column under `policy`.
-pub fn encode_strs(
+pub(crate) fn encode_strs(
     strs: &[&[u8]],
     policy: StrPolicy,
     out: &mut Vec<u8>,
@@ -267,7 +267,7 @@ pub fn encode_strs(
 
 /// A plain or FSST column, checked by [`Flat::open`].
 #[derive(Clone, Debug)]
-pub struct Flat<'a> {
+pub(crate) struct Flat<'a> {
     offsets: IntView<'a>,
     /// The strings' bytes, or their codes.
     bytes: &'a [u8],
@@ -307,7 +307,7 @@ impl<'a> Flat<'a> {
         Ok((Flat { offsets, bytes: data, fsst }, end))
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.offsets.len() - 1
     }
 
@@ -321,7 +321,7 @@ impl<'a> Flat<'a> {
     }
 
     /// The buffer string `i` may need, or zero for an absent row.
-    pub fn need(&self, i: usize) -> usize {
+    pub(crate) fn need(&self, i: usize) -> usize {
         if i >= self.len() {
             return 0;
         }
@@ -346,14 +346,14 @@ impl<'a> Flat<'a> {
 
 /// A string column, checked once by [`StrView::open`]: reads through it check nothing again.
 #[derive(Clone, Debug)]
-pub enum StrView<'a> {
+pub(crate) enum StrView<'a> {
     Flat(Flat<'a>),
     Dict { strings: Flat<'a>, codes: IntView<'a> },
 }
 
 impl<'a> StrView<'a> {
     /// The column that is all of `bytes`.
-    pub fn open(bytes: &'a [u8]) -> Result<StrView<'a>, EncError> {
+    pub(crate) fn open(bytes: &'a [u8]) -> Result<StrView<'a>, EncError> {
         let (view, size) = match read8(bytes, 0, "a string column's kind")? {
             KIND_DICT => {
                 let n = (read32(bytes, 1, "a string column's count")?) as usize;
@@ -381,14 +381,14 @@ impl<'a> StrView<'a> {
         Ok(view)
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         match self {
             StrView::Flat(flat) => flat.len(),
             StrView::Dict { strings, codes } => if strings.len() == 0 { 0 } else { codes.len() },
         }
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
@@ -409,14 +409,14 @@ impl<'a> StrView<'a> {
     }
 
     /// The buffer [`StrView::get`] of row `i` may need: 0 for plain bytes, which are borrowed.
-    pub fn need(&self, i: usize) -> usize {
+    pub(crate) fn need(&self, i: usize) -> usize {
         self.row(i).map_or(0, |(flat, row)| flat.need(row))
     }
 
     /// String `i` (below `len`): borrowed from the column when it is plain, else decoded into
     /// `buf` (at least [`StrView::need`] long).
     #[inline(always)]
-    pub fn get<'b>(&'b self, i: usize, buf: &'b mut [u8]) -> Result<&'b [u8], EncError> {
+    pub(crate) fn get<'b>(&'b self, i: usize, buf: &'b mut [u8]) -> Result<&'b [u8], EncError> {
         let (flat, row) = self.row(i)
             .ok_or(EncError::Corrupt { what: "a row without a string", at: 1 })?;
         flat.get(row, buf)

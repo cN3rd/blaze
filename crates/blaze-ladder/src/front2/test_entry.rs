@@ -55,7 +55,7 @@ pub(crate) enum EntryShape {
 
 /// A test function whose entry this front end does not make, by name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum TestEntryRefusal {
+pub enum TestEntryRefusal {
     /// The store holds no head for the test fn (its lowering did not make one).
     NoHead { test: LibKey },
     /// A member of an impl or a trait: "free functions" only.

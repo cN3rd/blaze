@@ -125,37 +125,37 @@ fn complete_field<T>(field: Option<T>) -> T {
 }
 
 #[cfg(test)]
-pub fn set32(out: &mut [u8], at: usize, value: u32) {
+pub(crate) fn set32(out: &mut [u8], at: usize, value: u32) {
     complete_field(put32(out, at, value));
 }
 
 #[cfg(test)]
-pub fn set64(out: &mut [u8], at: usize, value: u64) {
+pub(crate) fn set64(out: &mut [u8], at: usize, value: u64) {
     complete_field(put64(out, at, value));
 }
 
 #[cfg(test)]
-pub fn get16(bytes: &[u8], at: usize) -> u16 {
+pub(crate) fn get16(bytes: &[u8], at: usize) -> u16 {
     complete_field(rd_u16(bytes, at))
 }
 
 #[cfg(test)]
-pub fn get32(bytes: &[u8], at: usize) -> u32 {
+pub(crate) fn get32(bytes: &[u8], at: usize) -> u32 {
     complete_field(rd_u32(bytes, at))
 }
 
 #[cfg(test)]
-pub fn get64(bytes: &[u8], at: usize) -> u64 {
+pub(crate) fn get64(bytes: &[u8], at: usize) -> u64 {
     complete_field(rd_u64(bytes, at))
 }
 
 #[cfg(test)]
-pub fn get_be32(bytes: &[u8], at: usize) -> u32 {
+pub(crate) fn get_be32(bytes: &[u8], at: usize) -> u32 {
     complete_field(rd_be32(bytes, at))
 }
 
 #[cfg(test)]
-pub fn get_be64(bytes: &[u8], at: usize) -> u64 {
+pub(crate) fn get_be64(bytes: &[u8], at: usize) -> u64 {
     complete_field(rd_be64(bytes, at))
 }
 

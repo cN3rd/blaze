@@ -797,7 +797,7 @@ fn default_drop_with_alloc<W: Adts + ?Sized>(
 /// A bug planted in the walk by a test's control ([`Adts::planted`]).
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Planted {
+pub enum Planted {
     Nothing,
     /// A false guard goes to the next ARM, never to the next `|` alternative of its own arm
     /// (the wrong answer of rung x0-match-02-guards, 2026-11-16).

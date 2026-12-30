@@ -19,7 +19,7 @@ const MOST_NODES: usize = 64;
 
 /// Which of the walk's sites met the instance it cannot run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CalleeGap {
+pub enum CalleeGap {
     /// A call resolved to an item the program tables no fn for: the walk (front2 reach.rs
     /// `Instances`) never reached it, and no left-out cause was filed for it.
     NotTabled,

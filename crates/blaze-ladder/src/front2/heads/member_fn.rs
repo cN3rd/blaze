@@ -40,7 +40,7 @@ use super::{FrameLowering, Member, Store, Want, format, members};
 /// generic parameters, their bounds, its `Self`): a member fn's want reads it, never lowers
 /// the impl's header again. Its associated types and clauses are the impl's own records
 /// (`ImplHead::assoc`, `Store::preds`).
-pub(crate) struct MemberFrame {
+pub struct MemberFrame {
     pub(crate) module: LibKey,
     pub(crate) generics: u32,
     pub(crate) is_const: bool,

@@ -170,7 +170,7 @@ pub enum RegionsRefusal {
 /// Where a lifetime name of a [`Scope`] or a `for<..>` binder is declared: the second place
 /// [`RegionsRefusal::Shadowed`] names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DeclaredAt {
+pub enum DeclaredAt {
     /// In the item's own text (its generics, an outer `for<..>`), at this item-relative range.
     Here(Range),
     /// In its container's text (the impl's or trait's generics), at this range relative to the

@@ -753,7 +753,7 @@ impl Program {
 
 /// Why the names records of `blaze run` could not be had.
 #[derive(Debug)]
-pub(crate) enum RunNamesError {
+pub enum RunNamesError {
     /// The answer holds no `UnitGraph` row: no lock matched, so no crate list.
     NoGraph,
     /// A store read or put, or the crate list's read (work.rs `payload`); boxed, as `CliError`

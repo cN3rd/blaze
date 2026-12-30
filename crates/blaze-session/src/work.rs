@@ -560,7 +560,7 @@ pub(crate) fn crate_payload(
 
 /// Why an input's record could not be read ([`CliError::Input`]).
 #[derive(Debug)]
-pub(crate) enum InputWhy {
+pub enum InputWhy {
     /// The store holds nothing at its key.
     Absent,
     /// Its bytes are not a record of this tool's form.

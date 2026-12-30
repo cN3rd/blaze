@@ -55,7 +55,7 @@ pub(crate) enum ProjectionWhy {
 
 /// The projection `<self_ty as trait_>::name` that has no ground form, and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ProjectionRefused {
+pub struct ProjectionRefused {
     pub(crate) trait_: ItemKey,
     pub(crate) name: tc::Name,
     /// `Self`'s node at the asked arguments (`None`: no arguments).

@@ -48,7 +48,7 @@ impl DataDedupPlan {
 
 /// Borrowed data projected by the caller. Only eligible objects return a symbol.
 /// Equal digests are candidates for exact comparison, never proof of equality.
-pub trait Datum {
+pub(crate) trait Datum {
     fn align(&self) -> u32;
     fn byte_len(&self) -> usize;
     fn candidate(&self) -> Option<Symbol>;
@@ -66,7 +66,7 @@ fn validate_pins(pinned_symbols: &[Symbol]) -> Result<(), FoldError> {
 /// `by_target` must be a permutation with candidates in strictly increasing
 /// symbol order. Layout visits that order and needs each representative first.
 /// `pinned_symbols` must be sorted for binary search.
-pub fn dedup_readonly_data<D: Datum>(
+pub(crate) fn dedup_readonly_data<D: Datum>(
     data: &[D],
     by_target: &[u32],
     is_init: &[bool],
@@ -245,7 +245,7 @@ fn index(value: usize) -> u32 {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Digest(u64, u64);
+pub(crate) struct Digest(u64, u64);
 
 fn splitmix(mut word: u64) -> u64 {
     word = (word ^ (word >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -254,20 +254,20 @@ fn splitmix(mut word: u64) -> u64 {
 }
 
 impl Digest {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(0x243F_6A88_85A3_08D3, 0x1319_8A2E_0370_7344)
     }
 
-    pub fn word(&mut self, word: u64) {
+    pub(crate) fn word(&mut self, word: u64) {
         self.0 = splitmix(self.0 ^ word.wrapping_add(0x9E37_79B9_7F4A_7C15));
         self.1 = splitmix(self.1.wrapping_add(word ^ 0xD1B5_4A32_D192_ED03));
     }
 
-    pub fn len(&mut self, len: usize) {
+    pub(crate) fn len(&mut self, len: usize) {
         self.word(usize_to_u64(len));
     }
 
-    pub fn bytes(&mut self, bytes: &[u8]) {
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) {
         self.len(bytes.len());
         let chunks = bytes.chunks_exact(8);
         let rem = chunks.remainder();
@@ -285,11 +285,11 @@ impl Digest {
         }
     }
 
-    pub fn space(&mut self, space: Space) {
+    pub(crate) fn space(&mut self, space: Space) {
         self.word(u64::from(space.wire_byte()));
     }
 
-    pub fn target(&mut self, target: Target) {
+    pub(crate) fn target(&mut self, target: Target) {
         self.space(target.space);
         self.bytes(&target.symbol.0);
     }
@@ -478,12 +478,12 @@ impl TargetNorm<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub struct Node<'r> {
+pub(crate) struct Node<'r> {
     pub symbol: Symbol,
     pub record: RecordView<'r>,
 }
 
-pub trait Source: Sync {
+pub(crate) trait Source: Sync {
     fn members(&self) -> usize;
     fn member(&self, index: usize) -> Option<Node<'_>>;
     fn data_len(&self) -> usize;
@@ -491,7 +491,7 @@ pub trait Source: Sync {
     fn tag(&self, kind: RelocKind) -> u64;
 }
 
-pub trait HashJobs {
+pub(crate) trait HashJobs {
     type Error: From<FoldError>;
 
     fn dispatch(
@@ -557,7 +557,7 @@ fn at_mut<T, I: core::slice::SliceIndex<[T]>>(table: &mut [T], index: I) -> Resu
     table.get_mut(index).ok_or(FoldError::Incomplete("ICF table write"))
 }
 
-pub struct Records<'a, S> {
+pub(crate) struct Records<'a, S> {
     pub source: S,
     pub order: &'a [u32],
     pub by_symbol: &'a [u32],
@@ -795,7 +795,7 @@ fn function_class(member_to_pos: &[u32], classes: &[u32], member: u32) -> Option
 }
 
 #[derive(Clone, Copy, Default)]
-pub struct Entry {
+pub(crate) struct Entry {
     hash: Digest,
     pos: u32,
     hashed: bool,
@@ -970,7 +970,7 @@ impl ClassSpan {
 }
 
 #[derive(Default)]
-pub struct RefinementWork {
+pub(crate) struct RefinementWork {
     #[cfg(test)]
     pub touches: usize,
 }
@@ -1361,7 +1361,7 @@ fn member_positions(records: &Records<'_, impl Source>) -> Result<CapVec<u32>, F
     Ok(positions)
 }
 
-pub fn fold_records<J: HashJobs>(
+pub(crate) fn fold_records<J: HashJobs>(
     records: &Records<'_, impl Source>,
     pinned_symbols: &[Symbol],
     is_x86_64: bool,
@@ -1444,7 +1444,7 @@ pub fn fold_records<J: HashJobs>(
 
 #[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
-pub enum VerifyError {
+pub(crate) enum VerifyError {
     Setup(FoldError),
     Length { expected: usize, actual: usize },
     InvalidFold { canonical: u32, member: u32 },
@@ -1452,7 +1452,7 @@ pub enum VerifyError {
 
 /// Independently compare each folded pair under the final map.
 #[cfg(test)]
-pub fn verify(
+pub(crate) fn verify(
     records: &Records<'_, impl Source>, rep: &[u32],
 ) -> Result<(), VerifyError> {
     if rep.len() != records.order.len() {

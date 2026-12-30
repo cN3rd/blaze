@@ -25,7 +25,7 @@ const MAGIC: &[u8; 6] = b"BZEF01";
 const HEADER: usize = 24;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EliasFanoError {
+pub(super) enum EliasFanoError {
     NotMonotone { index: usize, previous: u64, value: u64 },
     Enc(EncError),
 }
@@ -92,7 +92,7 @@ impl Layout {
 
 /// Append one column. Returns its byte length. Check input before growing
 /// the output so a rejected sequence leaves any earlier columns intact.
-pub fn encode_to<T: Copy + Into<u64>>(
+pub(super) fn encode_to<T: Copy + Into<u64>>(
     values: &[T], out: &mut Vec<u8>,
 ) -> Result<usize, EliasFanoError> {
     let n = values.len();
@@ -137,7 +137,7 @@ pub fn encode_to<T: Copy + Into<u64>>(
 }
 
 
-pub fn encode_u64_to(
+pub(super) fn encode_u64_to(
     values: &[u64], out: &mut Vec<u8>,
 ) -> Result<usize, EliasFanoError> {
     encode_to(values, out)
@@ -146,7 +146,7 @@ pub fn encode_u64_to(
 /// A verified, allocation-free view. The high length and both directories
 /// use u32 positions, allowing up to u32::MAX high bits per column.
 #[derive(Clone, Copy, Debug)]
-pub struct EliasFanoView<'a> {
+pub(super) struct EliasFanoView<'a> {
     n: usize,
     width: u8,
     universe: u64,
@@ -157,7 +157,7 @@ pub struct EliasFanoView<'a> {
 }
 
 impl<'a> EliasFanoView<'a> {
-    pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, EliasFanoError> {
+    pub(super) fn from_bytes(bytes: &'a [u8]) -> Result<Self, EliasFanoError> {
         let header = bytes.get(..HEADER).ok_or_else(|| corrupt("short Elias-Fano header", bytes.len()))?;
         if header.get(..6) != Some(MAGIC.as_slice()) || header.get(7) != Some(&0) {
             return Err(corrupt("Elias-Fano magic, version or reserved field", 0));
@@ -225,19 +225,19 @@ impl<'a> EliasFanoView<'a> {
         Ok(view)
     }
 
-    pub fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.n
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.n == 0
     }
 
-    pub fn low_bits(&self) -> u8 {
+    pub(super) fn low_bits(&self) -> u8 {
         self.width
     }
 
-    pub fn universe(&self) -> u64 {
+    pub(super) fn universe(&self) -> u64 {
         self.universe
     }
 
@@ -268,18 +268,18 @@ impl<'a> EliasFanoView<'a> {
     /// Clamp past-end reads to the final offset (zero for an empty column).
     /// Use `checked_get` to distinguish a missing offset.
     #[inline(always)]
-    pub fn get(&self, i: usize) -> u64 {
+    pub(super) fn get(&self, i: usize) -> u64 {
         self.checked_get(i).unwrap_or(self.universe)
     }
 
     #[inline(always)]
-    pub fn checked_get(&self, i: usize) -> Option<u64> {
+    pub(super) fn checked_get(&self, i: usize) -> Option<u64> {
         Some(self.value(self.select1(i)?.0, i))
     }
 
     /// Adjacent offsets, or an empty span at the end if no pair remains.
     #[inline(always)]
-    pub fn get_pair(&self, i: usize) -> (u64, u64) {
+    pub(super) fn get_pair(&self, i: usize) -> (u64, u64) {
         let end = (self.universe, self.universe);
         if i >= self.n.saturating_sub(1) {
             return end;
@@ -304,7 +304,7 @@ impl<'a> EliasFanoView<'a> {
 
     /// Rightmost offset <= val. Jump to the end of its bucket and inspect
     /// the last low field first. Binary search only inside a crowded bucket.
-    pub fn predecessor(&self, val: u64) -> Option<(usize, u64)> {
+    pub(super) fn predecessor(&self, val: u64) -> Option<(usize, u64)> {
         if self.is_empty() {
             return None;
         }
@@ -355,7 +355,7 @@ impl<'a> EliasFanoView<'a> {
 }
 
 /// Validate and append all offsets, returning the number appended.
-pub fn decode(
+pub(super) fn decode(
     bytes: &[u8], out: &mut Vec<u64>
 ) -> Result<usize, EliasFanoError> {
     let view = EliasFanoView::from_bytes(bytes)?;

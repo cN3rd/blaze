@@ -22,7 +22,7 @@ pub(crate) fn show_windows_banner(subcommand: &str) -> bool {
 
 /// An owned manifest diagnostic.
 #[derive(Debug)]
-pub(crate) struct ManifestRefused {
+pub struct ManifestRefused {
     pub(crate) why: Box<str>,
 }
 

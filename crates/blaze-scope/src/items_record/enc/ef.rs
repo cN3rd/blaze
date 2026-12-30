@@ -95,35 +95,35 @@ use super::{EncError, Output, array_at, groups, len32, patch32};
 const KIND_SORTED_IDS: u8 = 4;
 
 /// Bytes of the header: kind, `l`, `n`, `u`, the upper bits' length.
-pub const HEADER: usize = 18;
+pub(crate) const HEADER: usize = 18;
 
 /// One hint every this many ones and every this many zeros. Above 64, so at most one sample
 /// falls in a word of the upper bits.
-pub const QUANTUM: usize = 256;
+pub(crate) const QUANTUM: usize = 256;
 const _: () = assert!(QUANTUM > 64);
 
 /// Upper bits of at most this many 64-bit words carry no hints: they are scanned whole.
-pub const SHORT_WORDS: usize = 8;
+pub(crate) const SHORT_WORDS: usize = 8;
 
 /// The most ids a list holds: its upper bits, at most `3n`, stay positions a `u32` holds.
-pub const MOST_IDS: usize = 1 << 30;
+pub(crate) const MOST_IDS: usize = 1 << 30;
 
 /// What `open` refuses, each named by its `EncError::Corrupt { what, .. }`.
-pub const SHORT: &str = "a sorted id list shorter than its header";
-pub const NOT_IDS: &str = "not a sorted id list (another form number)";
-pub const COUNT: &str = "a sorted id list of more ids than its universe or than one holds";
-pub const WIDTH: &str = "a sorted id list whose low-bit width is not the one its count and universe give";
-pub const UPPER: &str = "a sorted id list whose upper bits do not fit its count and universe";
-pub const LENGTH: &str = "a sorted id list whose length is not the one its header's counts give";
-pub const PADDING: &str = "a sorted id list with a padding bit set";
-pub const ONES: &str = "a sorted id list whose upper bits do not hold one one an id";
-pub const END: &str = "a sorted id list whose upper bits do not end at its last id";
-pub const ORDER: &str = "a sorted id list whose ids do not increase below its universe";
-pub const HINT: &str = "a sorted id list with a select hint its upper bits do not give";
+pub(crate) const SHORT: &str = "a sorted id list shorter than its header";
+pub(crate) const NOT_IDS: &str = "not a sorted id list (another form number)";
+pub(crate) const COUNT: &str = "a sorted id list of more ids than its universe or than one holds";
+pub(crate) const WIDTH: &str = "a sorted id list whose low-bit width is not the one its count and universe give";
+pub(crate) const UPPER: &str = "a sorted id list whose upper bits do not fit its count and universe";
+pub(crate) const LENGTH: &str = "a sorted id list whose length is not the one its header's counts give";
+pub(crate) const PADDING: &str = "a sorted id list with a padding bit set";
+pub(crate) const ONES: &str = "a sorted id list whose upper bits do not hold one one an id";
+pub(crate) const END: &str = "a sorted id list whose upper bits do not end at its last id";
+pub(crate) const ORDER: &str = "a sorted id list whose ids do not increase below its universe";
+pub(crate) const HINT: &str = "a sorted id list with a select hint its upper bits do not give";
 
 /// Why a list was not written.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BuildError {
+pub(crate) enum BuildError {
     /// Id `index` is `id`, not above the one before it, `previous`.
     NotIncreasing { index: usize, previous: u64, id: u64 },
     /// Id `index` is `id`, not below the universe bound.
@@ -158,7 +158,7 @@ impl fmt::Display for BuildError {
 impl core::error::Error for BuildError {}
 
 /// `l` for `n` ids below `universe`.
-pub fn low_width_for(n: usize, universe: u64) -> u8 {
+pub(crate) fn low_width_for(n: usize, universe: u64) -> u8 {
     if n == 0 {
         return 0;
     }
@@ -332,7 +332,7 @@ pub(crate) fn select_from(
 
 /// Appends strictly increasing `ids` below `universe`. Invalid input leaves `out`
 /// unchanged. Equal ids and universe produce equal bytes.
-pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -> Result<usize, BuildError> {
+pub(crate) fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -> Result<usize, BuildError> {
     let n = ids.len();
     if n > MOST_IDS {
         return Err(BuildError::Enc(EncError::TooLong { what: "a sorted id list", len: n }));
@@ -396,7 +396,7 @@ pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -> Resul
 /// A sorted id list, checked once by [`SortedIds::open`]: reads through it check nothing
 /// again and allocate nothing.
 #[derive(Clone, Copy, Debug)]
-pub struct SortedIds<'a> {
+pub(crate) struct SortedIds<'a> {
     n: usize,
     w: u8,
     universe: u64,
@@ -414,7 +414,7 @@ fn corrupt(what: &'static str, at: usize) -> EncError {
 
 impl<'a> SortedIds<'a> {
     /// The list that is all of `bytes`, checked whole (see the module).
-    pub fn open(bytes: &'a [u8]) -> Result<SortedIds<'a>, EncError> {
+    pub(crate) fn open(bytes: &'a [u8]) -> Result<SortedIds<'a>, EncError> {
         let Some(header) = array_at::<HEADER>(bytes, 0) else {
             return Err(corrupt(SHORT, bytes.len()));
         };
@@ -462,7 +462,7 @@ impl<'a> SortedIds<'a> {
 
     /// The bytes a list of `n` ids below `universe` takes at most (its ids spread to the
     /// bound); `None` when no such list exists (`n` above `universe` or [`MOST_IDS`]).
-    pub fn most_bytes(n: usize, universe: u64) -> Option<usize> {
+    pub(crate) fn most_bytes(n: usize, universe: u64) -> Option<usize> {
         if n > MOST_IDS || (n as u64) > universe {
             return None;
         }
@@ -541,16 +541,16 @@ impl<'a> SortedIds<'a> {
     }
 
     /// Ids in the list.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.n
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.n == 0
     }
 
     /// The bound every id is below.
-    pub fn universe(&self) -> u64 {
+    pub(crate) fn universe(&self) -> u64 {
         self.universe
     }
 
@@ -589,7 +589,7 @@ impl<'a> SortedIds<'a> {
 
     /// Id `index`, or `None` at or past `len`.
     #[inline(always)]
-    pub fn get(&self, index: usize) -> Option<u64> {
+    pub(crate) fn get(&self, index: usize) -> Option<u64> {
         if index >= self.n {
             return None;
         }
@@ -599,7 +599,7 @@ impl<'a> SortedIds<'a> {
     /// The first id not below `x`, and its index; `None` when every id is below `x`. The
     /// bucket of `x`'s high part starts after zero `high - 1` (one select on the zeros); its
     /// ids are then read forward, and the first past the bucket is above `x`.
-    pub fn next_geq(&self, x: u64) -> Option<(usize, u64)> {
+    pub(crate) fn next_geq(&self, x: u64) -> Option<(usize, u64)> {
         if self.n == 0 || x >= self.universe {
             return None;
         }
@@ -625,29 +625,29 @@ impl<'a> SortedIds<'a> {
         None
     }
 
-    pub fn contains(&self, x: u64) -> bool {
+    pub(crate) fn contains(&self, x: u64) -> bool {
         self.next_geq(x).is_some_and(|(_, id)| id == x)
     }
 
     /// The ids in order, decoded forward a word of the upper bits at a time.
-    pub fn iter(&self) -> Iter<'a> {
+    pub(crate) fn iter(&self) -> Iter<'a> {
         Iter::at(*self, 0, 0)
     }
 
     /// Leapfrog forward through both lists without rescanning crowded buckets.
-    pub fn intersection<'b>(&self, other: &SortedIds<'b>) -> Intersection<'a, 'b> {
+    pub(crate) fn intersection<'b>(&self, other: &SortedIds<'b>) -> Intersection<'a, 'b> {
         Intersection { left: self.iter(), right: other.iter(), from: Some(0) }
     }
 
     /// Whether any id is in both lists: the first step of [`SortedIds::intersection`].
-    pub fn intersects(&self, other: &SortedIds<'_>) -> bool {
+    pub(crate) fn intersects(&self, other: &SortedIds<'_>) -> bool {
         self.intersection(other).next().is_some()
     }
 }
 
 /// A list's ids in order ([`SortedIds::iter`]).
 #[derive(Clone, Debug)]
-pub struct Iter<'a> {
+pub(crate) struct Iter<'a> {
     ids: SortedIds<'a>,
     /// The upper word read, and its ones not yet taken.
     word: usize,
@@ -702,7 +702,7 @@ impl ExactSizeIterator for Iter<'_> {}
 
 /// The ids two lists share, in order ([`SortedIds::intersection`]).
 #[derive(Clone, Debug)]
-pub struct Intersection<'a, 'b> {
+pub(crate) struct Intersection<'a, 'b> {
     left: Iter<'a>,
     right: Iter<'b>,
     /// The least id not yet answered; `None` once done.

@@ -37,7 +37,7 @@ pub(crate) mod coerce;
 pub(crate) mod coerce_lub;
 pub(crate) mod coerce_nested;
 pub(crate) mod coerce_interior;
-pub mod call_args;
+pub(crate) mod call_args;
 pub(crate) mod const_check;
 pub mod const_requires;
 pub mod const_try;

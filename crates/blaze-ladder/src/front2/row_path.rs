@@ -59,7 +59,7 @@ pub(crate) struct RowPath {
 /// owner) is named by nothing the program declares and is of no kind a segment is written
 /// for. Refused by name (rule 3), never printed from the key.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct NoRowPath {
+pub struct NoRowPath {
     /// The row's item.
     pub(crate) item: ItemShown,
     /// The item whose segment has no name.

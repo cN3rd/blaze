@@ -347,7 +347,7 @@ impl<R: Ring> Pump<R> {
     /// Whether the drain tick is armed (the one timer): the simulation's question (the driver
     /// asks [`Pump::next_deadline`]).
     #[cfg(test)]
-    pub fn ticking(&self) -> bool {
+    pub(super) fn ticking(&self) -> bool {
         self.next_tick.is_some()
     }
 

@@ -62,7 +62,7 @@ pub use records::{BucketReadUnion, ImplTablesDone, TRAIT_HELD, TablesError, Tabl
 /// A candidate impl whose header the store does not hold when the answer is made, or an
 /// inherent impl's fn whose signature it does not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unfilled {
+pub enum Unfilled {
     Rows(RowsError),
     Impl(LibKey),
     Fn(ItemKey),
@@ -1340,7 +1340,7 @@ pub struct Homes {
 /// Which crate's local types the self type of a question can be, read from its shape alone
 /// ([`trait_local`], [`inherent_local`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Local {
+pub enum Local {
     /// Any crate's (a reference or a fundamental wrapper of a type not seen in the shape, a
     /// nominal type whose crate or marks were not read): no bounded impl is dropped.
     Any,

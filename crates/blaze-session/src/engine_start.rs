@@ -50,7 +50,7 @@ pub(crate) fn write_start_profile(root: &std::path::Path, phases: &Phases) -> Re
 
 /// Why `run` or `test` did not start from the engine's answer, naming the thing (rule 19).
 #[derive(Debug)]
-pub(crate) enum StartError {
+pub enum StartError {
     /// The program's native image could not be had (engine_native.rs `NativeError`): its words,
     /// kept in the command's frame-free form because the error outlives the start's frame.
     Native { shown: std::boxed::Box<str> },

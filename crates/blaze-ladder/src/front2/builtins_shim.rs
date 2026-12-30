@@ -118,7 +118,7 @@ impl Builtins {
 
 /// A routine an `f128` operation needs that the program's compiler_builtins does not give.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct BuiltinsRefused {
+pub struct BuiltinsRefused {
     pub(crate) routine: SoftFloat,
     pub(crate) why: Found,
 }

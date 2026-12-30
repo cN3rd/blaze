@@ -264,7 +264,7 @@ const USAGE: &str =
 
 /// Why `blaze gc` or budget configuration refused (rule 19).
 #[derive(Debug)]
-pub(crate) enum GcError {
+pub enum GcError {
     /// Invalid budget in an environment variable or CLI flag.
     InvalidBudget { source: &'static str, why: &'static str },
     /// Failed to acquire the exclusive GC lock file.

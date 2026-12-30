@@ -122,7 +122,7 @@ pub(crate) enum AliasSlot {
 /// A type alias's laid regions ([`Heads::alias_slots`]): its declared lifetime count and its
 /// type's slots.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct AliasRegions {
+pub struct AliasRegions {
     pub(crate) lifetimes: u32,
     pub(crate) slots: Vec<AliasSlot>,
 }
@@ -229,7 +229,7 @@ pub(crate) enum SuperLifetime {
 /// plus any direct `Self: 'r` bounds inherited through trait alias supertraits
 /// (`trait LtAlias<'a> = 'a; trait Sub<'x>: LtAlias<'x> {}`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SuperLifetimes {
+pub struct SuperLifetimes {
     pub(crate) edges: Vec<(LibKey, u32, u32)>,
     pub(crate) args: Vec<SuperLifetime>,
     pub(crate) alias_outlives: Vec<SuperLifetime>,
@@ -536,7 +536,7 @@ fn known(n: Option<u32>) -> tc::regions::Count {
 /// Its clauses are over `Self` = `Param(0)` and its own parameters after it; an alias named in
 /// them is already expanded (its head was made first), so a use substitutes once.
 #[derive(Clone, Debug)]
-pub(crate) struct TraitAliasHead {
+pub struct TraitAliasHead {
     /// Its generics, `Self` included.
     pub(crate) generics: u32,
     /// Its bounds on `Self` and its where clauses, as clauses (trait clauses and the
@@ -3355,7 +3355,7 @@ fn region_index(index: usize, r: Range) -> Result<u32, RegionRefusal> {
 /// Why a made type's region slots are not laid: the erased type stands; the head's regions
 /// are refused by this name (rule 19), never guessed (rule 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RegionRefusal {
+pub enum RegionRefusal {
     /// The one counter or the column refused (blaze-typeck regions.rs).
     Regions(RegionError),
     /// A lifetime written by name that no scope of the head declares (E0261).

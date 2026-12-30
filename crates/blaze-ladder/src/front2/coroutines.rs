@@ -177,7 +177,7 @@ pub(crate) fn pty_eq_across(ta: PTys<'_>, a: PTy, tb: PTys<'_>, b: PTy) -> bool 
             (PNode::Param(i), PNode::Param(j)) if i == j => {}
             (PNode::ConstParam(i), PNode::ConstParam(j)) if i == j => {}
             (PNode::ExAuto(kx), PNode::ExAuto(ky)) | (PNode::Foreign(kx), PNode::Foreign(ky)) if kx == ky => {}
-            (PNode::ConstValue { ty: tx, bits: vx }, PNode::ConstValue { ty: ty, bits: vy }) if vx == vy => {
+            (PNode::ConstValue { ty: tx, bits: vx }, PNode::ConstValue { ty, bits: vy }) if vx == vy => {
                 if !push_pair(&mut stack, &mut sp, tx, ty) {
                     return false;
                 }

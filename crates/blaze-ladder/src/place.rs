@@ -254,7 +254,7 @@ pub(crate) struct Tls {
 
 /// Why the program could not be placed or entered.
 #[derive(Debug)]
-pub(crate) enum PlaceError {
+pub enum PlaceError {
     /// The launcher refused the table or the edit.
     Launcher(blaze_launch_rt::Error),
     Edit(blaze_launch_rt::EditError),

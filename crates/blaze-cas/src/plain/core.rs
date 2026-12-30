@@ -3465,7 +3465,7 @@ enum Phase<A: Allocator + Clone> {
 
 /// What comes after the maps of a new generation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Then {
+pub enum Then {
     Open,
     /// The segments it wrote are [`Plain::committing`].
     Commit,

@@ -371,7 +371,7 @@ fn path_shown(path: &str) -> (arrayvec::ArrayString<PATH_SHOWN>, bool) {
 
 /// Why a command's findings were not all printed: each names the file (rule 19).
 #[derive(Debug)]
-pub(crate) enum DrawError {
+pub enum DrawError {
     /// The work on one file's findings panicked (its message is the panic hook's, above this).
     Stopped { doing: &'static str, path: arrayvec::ArrayString<PATH_SHOWN>, cut: bool },
     /// The file was written between the listing of its findings and their drawing: their

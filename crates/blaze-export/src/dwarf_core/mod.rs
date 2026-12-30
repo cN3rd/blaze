@@ -375,14 +375,14 @@ pub fn encode_debug_line(
 }
 
 #[derive(Clone, Copy)]
-pub struct FunctionRange {
+pub(crate) struct FunctionRange {
     pub symbol: Symbol,
     pub at: u64,
     pub len: u64,
     pub folded: bool,
 }
 
-pub fn encode_placed(
+pub(crate) fn encode_placed(
     info: &DebugLineInfo<'_>,
     placed: impl Iterator<Item = FunctionRange>,
     min_inst_len: u8,

@@ -1038,7 +1038,7 @@ enum Read {
 }
 
 #[derive(Clone, Copy)]
-enum Step<T> {
+pub enum Step<T> {
     Done(T),
     Wait(Node),
 }
@@ -1109,7 +1109,7 @@ impl<'a, K: Copy + TryInto<usize>, V: Copy> DenseMap<K, V> {
     }
 }
 
-struct Guess {
+pub struct Guess {
     cells: DenseMap<CellId, Option<Value>>,
     items: DenseMap<ItemId, Option<Outcome>>,
     /// Non-zero monotonic epoch assigned when this guess is active for `Frag::guess_prev_live`.

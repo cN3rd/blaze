@@ -1894,7 +1894,7 @@ impl Linkage {
 
 /// Why a `#[linkage]` attribute is refused: never read as absent (rule 3).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum LinkageRefused {
+pub enum LinkageRefused {
     /// A value Rust reads that blaze's records cannot carry yet ([`Linkage::carried`]).
     Unsupported { value: Linkage },
     /// A string that is none of the nine values: Rust refuses it too ("invalid linkage

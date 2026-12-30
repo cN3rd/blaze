@@ -29,23 +29,23 @@ use super::bits;
 use super::{EncError, read8};
 
 /// The most symbols a table holds; code 255 is the escape.
-pub const MAX_SYMBOLS: usize = 255;
+pub(crate) const MAX_SYMBOLS: usize = 255;
 
 /// The code before a literal byte.
-pub const ESCAPE: u8 = 255;
+pub(crate) const ESCAPE: u8 = 255;
 
 /// Rounds of the table's construction.
-pub const ROUNDS: usize = 5;
+pub(crate) const ROUNDS: usize = 5;
 
 /// The most bytes of sample a table is built from.
-pub const SAMPLE: usize = 16 * 1024;
+pub(crate) const SAMPLE: usize = 16 * 1024;
 
 /// A pseudo-code for a byte no symbol is: `256 + byte`. Codes 0..256 are the table's.
 const CODES: usize = 512;
 
 /// A symbol table, ready to encode with.
 #[derive(Clone, Debug)]
-pub struct Table {
+pub(crate) struct Table {
     /// Symbol `c`'s bytes, little-endian in a `u64`, zero past its length.
     symbols: [u64; MAX_SYMBOLS],
     lens: [u8; MAX_SYMBOLS],
@@ -72,7 +72,7 @@ fn window(s: &[u8], at: usize) -> (u64, usize) {
 
 impl Table {
     /// The table of no symbol: every byte escaped.
-    pub fn empty() -> Table {
+    pub(crate) fn empty() -> Table {
         Table { symbols: [0; MAX_SYMBOLS], lens: [0; MAX_SYMBOLS], n: 0, order: [0; MAX_SYMBOLS], first: [0; 257] }
     }
 
@@ -101,11 +101,11 @@ impl Table {
         table
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.n
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.n == 0
     }
 
@@ -124,7 +124,7 @@ impl Table {
     }
 
     /// The table built from `sample` (strings, of which at most [`SAMPLE`] bytes are read).
-    pub fn build(sample: &[&[u8]]) -> Result<Table, EncError> {
+    pub(crate) fn build(sample: &[&[u8]]) -> Result<Table, EncError> {
         let mut table = Table::empty();
         let mut single = super::scratch::<u32>(CODES);
         let mut pairs = super::scratch::<u32>(CODES * CODES);
@@ -219,7 +219,7 @@ impl Table {
     }
 
     /// Appends `s` cut into the table's codes.
-    pub fn encode(&self, s: &[u8], out: &mut Vec<u8>) -> Result<(), EncError> {
+    pub(crate) fn encode(&self, s: &[u8], out: &mut Vec<u8>) -> Result<(), EncError> {
         let worst = s.len().checked_mul(2).ok_or(EncError::TooLong {
             what: "an escaped FSST string",
             len: s.len(),
@@ -243,12 +243,12 @@ impl Table {
     }
 
     /// Bytes [`Table::write`] takes.
-    pub fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         1 + self.n + self.lens[..self.n].iter().map(|&l| usize::from(l)).sum::<usize>()
     }
 
     /// Writes the table into its `self.size()` reserved bytes. A shorter buffer is left untouched.
-    pub fn write(&self, out: &mut [u8]) {
+    pub(crate) fn write(&self, out: &mut [u8]) {
         if out.len() < self.size() {
             return;
         }
@@ -265,7 +265,7 @@ impl Table {
 
 /// A table read from a column: what decoding needs, made once by [`Decoder::open`].
 #[derive(Clone, Debug)]
-pub struct Decoder {
+pub(crate) struct Decoder {
     symbols: [u64; 256],
     /// Zero for a code no symbol is (the escape's too).
     lens: [u8; 256],
@@ -273,7 +273,7 @@ pub struct Decoder {
 
 impl Decoder {
     /// The table at the start of `bytes`, and the bytes it takes; `at` names its place.
-    pub fn open(bytes: &[u8], at: usize) -> Result<(Decoder, usize), EncError> {
+    pub(crate) fn open(bytes: &[u8], at: usize) -> Result<(Decoder, usize), EncError> {
         let n = usize::from(read8(bytes, 0, "a symbol table's count")?);
         let lens = bytes.get(1..1 + n).ok_or(EncError::Corrupt { what: "a symbol table's lengths", at })?;
         let mut decoder = Decoder { symbols: [0; 256], lens: [0; 256] };
@@ -295,14 +295,14 @@ impl Decoder {
     }
 
     /// The most bytes `codes` can decode to: 8 a code.
-    pub fn bound(codes: &[u8]) -> usize {
+    pub(crate) fn bound(codes: &[u8]) -> usize {
         codes.len().saturating_mul(8)
     }
 
     /// `codes` decoded into the start of `buf` (at least [`Decoder::bound`] long); the bytes
     /// written. `index` names the string in an error.
     #[inline(always)]
-    pub fn decode(&self, codes: &[u8], buf: &mut [u8], index: usize) -> Result<usize, EncError> {
+    pub(crate) fn decode(&self, codes: &[u8], buf: &mut [u8], index: usize) -> Result<usize, EncError> {
         let need = Decoder::bound(codes);
         let have = buf.len();
         if have < need {

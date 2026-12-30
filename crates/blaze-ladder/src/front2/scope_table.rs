@@ -517,7 +517,7 @@ impl ExpansionTexts for blaze_zir::body::Expansions<'_> {
 
 /// Borrowed view of a body's `blaze-scope` hand block modules and direct item-level call keys.
 #[derive(Clone, Copy)]
-pub(super) struct HandBlocks<'a> {
+pub struct HandBlocks<'a> {
     /// Module key for each hand `{ ... }` block of `nested.blocks`.
     pub(super) modules: &'a [Option<LibKey>],
     /// Module key for [`blaze_scope::blocks::HEAD_BLOCK_MODULE`] when a library body's own text

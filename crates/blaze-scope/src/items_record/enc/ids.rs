@@ -20,7 +20,7 @@ use super::{EncError, len32, read8, read32};
 const KIND_IDS: u8 = 3;
 
 /// Appends `rows` as a column of ids and returns the bytes written.
-pub fn encode_ids<const W: usize>(rows: &[[u8; W]], out: &mut Vec<u8>) -> Result<usize, EncError> {
+pub(crate) fn encode_ids<const W: usize>(rows: &[[u8; W]], out: &mut Vec<u8>) -> Result<usize, EncError> {
     let start = out.len();
     let Ok(width) = u8::try_from(W) else {
         return Err(EncError::TooLong { what: "an id's width", len: W });
@@ -42,7 +42,7 @@ pub fn encode_ids<const W: usize>(rows: &[[u8; W]], out: &mut Vec<u8>) -> Result
 
 /// A column of ids, checked once by [`IdView::open`]: reads through it check nothing again.
 #[derive(Clone, Copy, Debug)]
-pub struct IdView<'a, const W: usize> {
+pub(crate) struct IdView<'a, const W: usize> {
     table: &'a [u8],
     distinct: usize,
     codes: IntView<'a>,
@@ -51,7 +51,7 @@ pub struct IdView<'a, const W: usize> {
 impl<'a, const W: usize> IdView<'a, W> {
     /// The column that is all of `bytes`: its width must be `W`, and every code must name an
     /// id of the table (checked here, once, by decoding the codes).
-    pub fn open(bytes: &'a [u8]) -> Result<IdView<'a, W>, EncError> {
+    pub(crate) fn open(bytes: &'a [u8]) -> Result<IdView<'a, W>, EncError> {
         if read8(bytes, 0, "a column's kind")? != KIND_IDS {
             return Err(EncError::Corrupt { what: "not a column of ids", at: 0 });
         }
@@ -86,23 +86,23 @@ impl<'a, const W: usize> IdView<'a, W> {
         Ok(IdView { table, distinct, codes })
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.codes.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.codes.is_empty()
     }
 
     /// The distinct ids, in order of first use, borrowed from the encoded bytes.
-    pub fn table(&self) -> impl ExactSizeIterator<Item = &'a [u8; W]> {
+    pub(crate) fn table(&self) -> impl ExactSizeIterator<Item = &'a [u8; W]> {
         (0..self.distinct).map(|i| self.id(i))
     }
 
     /// Row `i`'s id, or an all-zero id outside the column. Zero is also a
     /// valid id, so check `i < len()` first to distinguish missing rows.
     #[inline(always)]
-    pub fn get(&self, i: usize) -> &'a [u8; W] {
+    pub(crate) fn get(&self, i: usize) -> &'a [u8; W] {
         if i >= self.len() {
             return &[0; W];
         }

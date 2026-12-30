@@ -107,7 +107,7 @@ pub(crate) fn placeholder_traits(body: &Body<'_>) -> impl Iterator<Item = blaze_
 /// Why core's `rt::Argument` constructor for a placeholder was not found (rule 19: each names
 /// the constructor).
 #[derive(Debug)]
-pub(crate) enum ArgumentNewFail {
+pub enum ArgumentNewFail {
     /// The program declares no `#[lang = "format_argument"]` type.
     NoArgumentType { name: &'static str },
     /// `Argument`'s library key has no checker key of its own (rule 21).

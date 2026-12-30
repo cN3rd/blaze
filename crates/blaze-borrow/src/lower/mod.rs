@@ -980,7 +980,7 @@ fn range_of(body: &BodyView<'_>, e: ExprId) -> Range {
 /// A type as the lowering holds it: a checked type, or a reference to one (a temporary the
 /// lowering makes for an overloaded deref or index, whose type the record does not name).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TyD {
+pub struct TyD {
     wrap: Option<Mutbl>,
     ty: PTy,
 }
@@ -998,7 +998,7 @@ enum At {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Val {
+pub struct Val {
     at: At,
     ty: TyD,
 }
@@ -1008,7 +1008,7 @@ struct Val {
 /// exact origins are a stretch of `origs` laid for it (`Lower::field_slot`): copies of the
 /// value's origins in the field type's order, not a slice of the value's own stretch.
 #[derive(Clone, Copy, Debug)]
-struct PInfo {
+pub struct PInfo {
     start: u32,
     len: u32,
     exact: bool,
@@ -1723,7 +1723,7 @@ type CallableState = BTreeMap<u32, Vec<CallableEnv>>;
 
 /// One body's lowering. `R` is the call rule (rule 78, D156: one_call.rs); a lowering named
 /// without it is production's ([`one_call::Production`]).
-struct Lower<'b, 'c, F: Facts, R: one_call::CallRule = one_call::Production> {
+pub struct Lower<'b, 'c, F: Facts, R: one_call::CallRule = one_call::Production> {
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     tys: PTys<'c>,

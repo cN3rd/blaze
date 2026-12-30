@@ -108,11 +108,11 @@ impl Limits for SimLimits {
 }
 pub(crate) struct CapRange<T> { shipped: T, min: T, max: T }
 impl<T: Int> CapRange<T> {
-    pub fn new(shipped: T, min: T, max: T) -> Option<Self> {
+    pub(crate) fn new(shipped: T, min: T, max: T) -> Option<Self> {
         (min.to_ordered() <= max.to_ordered() && max.to_ordered() <= shipped.to_ordered())
             .then_some(Self { shipped, min, max })
     }
-    pub fn draw(self, tape: &Tape, label: &'static str) -> T {
+    pub(crate) fn draw(self, tape: &Tape, label: &'static str) -> T {
         if self.min.to_ordered() == self.shipped.to_ordered() || tape.below(8, label) == 7 {
             self.shipped
         } else { tape.tiny_cap(self.min, self.max, label) }

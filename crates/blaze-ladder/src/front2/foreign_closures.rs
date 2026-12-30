@@ -40,7 +40,7 @@ struct Row {
 
 /// Why a closure's row holds no signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RowRefusal {
+pub enum RowRefusal {
     /// blaze-build `layout::closure_facts` refused it (a node it does not copy): its text.
     Copy(&'static str),
 }

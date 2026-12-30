@@ -128,7 +128,7 @@ fn err_flush(err: &Mutex<&mut (dyn std::io::Write + Send)>) -> std::io::Result<(
 
 /// Why the driver stopped the command: each names the step and the thing (rule 19).
 #[derive(Debug)]
-pub(crate) enum DriveError {
+pub enum DriveError {
     Loop(LoopError),
     Run(RunError),
     /// A test's run failed in blaze (not in the test), or the run's setup did.

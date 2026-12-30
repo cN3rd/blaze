@@ -453,7 +453,7 @@ pub trait LtoProgressSink: Sync {
 
 /// Pre-lowered in-memory [`BuiltLir`] + walk declarations handed directly into export LTO without
 /// serializing to or decoding from `BLZLIR03` bytes.
-pub(crate) struct InMemoryBuiltLir {
+pub struct InMemoryBuiltLir {
     pub(crate) built: BuiltLir,
     pub(crate) declared: Vec<DeclaredRow>,
 }

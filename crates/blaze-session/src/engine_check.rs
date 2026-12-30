@@ -68,7 +68,7 @@ type RenderOut<'a> = std::sync::Mutex<&'a mut (dyn std::io::Write + Send)>;
 
 /// Why `engine-check` stopped, naming the thing (rule 19).
 #[derive(Debug)]
-pub(crate) enum EngineCheckError {
+pub enum EngineCheckError {
     /// The engine refused its own run (engine.rs `EngineError`).
     Engine(EngineError),
     /// The compiled-world scheduler rejected a node, edge or completion.
