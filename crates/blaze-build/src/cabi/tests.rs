@@ -11,7 +11,6 @@ use crate::layout::{LayoutCx, Layouts, ReprAttrs};
 
 const U8: PNode = PNode::Uint(UintTy::U8);
 const U32: PNode = PNode::Uint(UintTy::U32);
-const U64: PNode = PNode::Uint(UintTy::U64);
 const F32: PNode = PNode::Float(FloatTy::F32);
 const F64: PNode = PNode::Float(FloatTy::F64);
 

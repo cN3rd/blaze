@@ -2936,10 +2936,6 @@ fn ub_checks_is_the_building_profiles_answer() {
     std::println!("ub_checks: on {} {}, off {} {}; overflow_checks: on {}, off {}", seen[0].0, seen[0].1, seen[1].0, seen[1].1, flows[0], flows[1]);
 }
 
-/// Expose a typed host function pointer for an absolute relocation in native test code.
-pub(crate) fn host_address<F: core::ops::FnPtr>(entry: F) -> u64 {
-    entry.as_ptr().expose_provenance().get() as u64
-}
 
 /// `panic_bounds_check` on the host: an index out of bounds stops the test.
 #[cfg(target_arch = "aarch64")]

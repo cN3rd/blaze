@@ -4422,12 +4422,5 @@ mod record_multi_spread_tests {
         Ok(())
     }
 
-    fn record_facts(world: &Fx) -> Fixture<&Fx> {
-        Fixture::<&Fx> {
-            adt: |f, key| f.data.adt_of(key),
-            int_lit: |_, _, _| Some(3),
-            ..Fixture::new(world)
-        }
-    }
 
 }

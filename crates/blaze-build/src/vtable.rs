@@ -346,9 +346,6 @@ pub fn vtable_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: Conten
     table_key(concrete, principal, args, shape, None, ground)
 }
 
-fn allocation(cause: TryReserveError) -> BuildError {
-    BuildError::Vtable { at: None, error: VtableError::Allocation(cause) }
-}
 
 fn principal_types(concrete: PTy, args: &[PTy])
     -> Result<CapVec<PTy>, BuildError>
