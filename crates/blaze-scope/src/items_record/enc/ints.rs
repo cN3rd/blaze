@@ -365,10 +365,6 @@ impl<'a> IntView<'a> {
         self.decode_block_as(b, out, true)
     }
 
-    /// [`IntView::decode_block`] by the scalar unpack: its twin.
-    pub fn decode_block_scalar(&self, b: usize, out: &mut [u64]) -> usize {
-        self.decode_block_as(b, out, false)
-    }
 
     fn decode_block_as(&self, b: usize, out: &mut [u64], vector: bool) -> usize {
         match self {

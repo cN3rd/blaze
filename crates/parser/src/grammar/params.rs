@@ -303,107 +303,14 @@ fn opt_self_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Result<(), Marke
     Ok(())
 }
 
-/// Whether the parser is at a `comptime` parameter qualifier (`comptime T: Type`,
-/// `comptime mut n: usize`), never consuming a plain parameter named `comptime: u32`.
 
 
-/// Whether the parser is at a prefix view list `{fields}` immediately followed by a type
-/// inside a reference type (`&{vel} Body`, `&'a mut {pos} Body`).
-pub(super) fn at_prefix_view_type<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.prefix_view_end(0).map_or(false, |after| types::TYPE_FIRST.contains(p.peek_kind(after)))
-}
 
-/// Parses an optional prefix partial-struct view qualifier on a named parameter
-/// (`&{vel} other: &Body`, `&'a mut {pos, vel} other: &mut Body`).
-fn opt_prefix_view_param<S: Sink>(p: &mut Parser<'_, S>) {
-    if !p.at(AMP) {
-        return;
-    }
-    let mut pos = 1;
-    if p.nth_at(pos, LIFETIME_IDENT) {
-        pos += 1;
-    }
-    if p.nth_at(pos, MUT_KW) {
-        pos += 1;
-    }
-    let Some(after) = p.prefix_view_end(pos) else {
-        return;
-    };
-    if !p.is_name_before_colon_at(after) {
-        return;
-    }
-    p.bump(AMP);
-    if p.at(LIFETIME_IDENT) {
-        lifetime(p);
-    }
-    p.eat(MUT_KW);
-    field_view_braces(p);
-}
-
-/// `#![blaze::views]`'s field view clause on a receiver (`&self.{a, mut b}`, `&self.{.. - b}`)
-/// or arbitrary reference type (`&T.{a, mut b}`, `&mut T.{a, b}`, `&T.{.. - b}`, `&T.{}`):
-/// the `.`, braces, optional `..`, `-`, `mut`, and `NAME_REF` per field are direct
-/// children of the enclosing `SELF_PARAM` or `REF_TYPE`. Parsed in every crate: no Rust program
-/// has `.{` after a `self` parameter or reference type, so every Rust program parses unchanged.
-pub(super) fn field_view<S: Sink>(p: &mut Parser<'_, S>) {
-    p.bump(DOT);
-    field_view_braces(p);
-}
-
-/// Parses the `{a, mut b}` / `{.. - b}` / `{}` field-view list shared by postfix (`.{...}`)
-/// and prefix (`&{pos} self`, `&mut {pos} Body`) view syntax.
-pub(super) fn field_view_braces<S: Sink>(p: &mut Parser<'_, S>) {
-    const MISSING_EXCLUSION: &str = "expected a field name after `-` in view type";
-    p.bump(L_CURLY);
-    while !p.at(EOF) && !p.at(R_CURLY) {
-        if p.at(DOT2) {
-            p.bump(DOT2);
-            // Support `&self.{.. - b}` and chained `&self.{.. - a - b}`.
-            while p.eat(MINUS) {
-                bump_view_field_name(p, MISSING_EXCLUSION);
-            }
-        } else if p.eat(MINUS) {
-            // Support comma-separated exclusions `&self.{.. - a, - b}`.
-            bump_view_field_name(p, MISSING_EXCLUSION);
-        } else {
-            p.eat(MUT_KW);
-            bump_view_field_name(p, "expected a field name in view type");
-        }
-        if !p.at(R_CURLY) && !p.expect_token(COMMA) {
-            break;
-        }
-    }
-    p.expect_token(R_CURLY);
-}
 
 fn at_view_component<S: Sink>(p: &Parser<'_, S>, offset: usize) -> bool {
     matches!(p.nth(offset), IDENT | INT_NUMBER)
 }
 
-fn bump_view_field_name<S: Sink>(p: &mut Parser<'_, S>, message: &'static str) {
-    if at_view_component(p, 0) {
-        let m = p.start();
-        // Like offset_of, keep `0.1` in the name for the reader to split.
-        // split_float emits FIELD_EXPR nodes, but this whole path is one NAME_REF.
-        loop {
-            let trailing_dot = p.float_ends_in_dot();
-            p.bump_any();
-            if !trailing_dot {
-                break;
-            }
-            if !at_view_component(p, 0) {
-                p.error("expected a field name after `.` in view type");
-                break;
-            }
-        }
-        m.complete(p, NAME_REF);
-    } else if matches!(p.current(), R_CURLY | COMMA | EOF) {
-        // Leave separators and the closer to the field list, even after a modifier.
-        p.error(message);
-    } else {
-        p.err_and_bump(message);
-    }
-}
 
 fn self_as_name<S: Sink>(p: &mut Parser<'_, S>) {
     let m = p.start();

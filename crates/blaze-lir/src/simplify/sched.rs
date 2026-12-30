@@ -441,62 +441,26 @@ impl<'id> FuncInstSoa<'id> {
     fn use_blocks(&self) -> &[u32] {
         &self.use_block
     }
-    fn use_blocks_mut(&mut self) -> &mut [u32] {
-        &mut self.use_block
-    }
-    fn last_use_insts(&self) -> &[u32] {
-        &self.last_use_inst
-    }
-    fn last_use_insts_mut(&mut self) -> &mut [u32] {
-        &mut self.last_use_inst
-    }
     fn same_block_val_uses(&self) -> &[u32] {
         &self.same_block_val_uses
-    }
-    fn same_block_val_uses_mut(&mut self) -> &mut [u32] {
-        &mut self.same_block_val_uses
     }
     fn seg_rem_uses(&self) -> &[u32] {
         &self.seg_rem_uses
     }
-    fn seg_rem_uses_mut(&mut self) -> &mut [u32] {
-        &mut self.seg_rem_uses
-    }
     fn seg_stamps(&self) -> &[u32] {
         &self.seg_stamp
-    }
-    fn seg_stamps_mut(&mut self) -> &mut [u32] {
-        &mut self.seg_stamp
     }
     fn rep_param_stamps(&self) -> &[u32] {
         &self.rep_param_stamp
     }
-    fn rep_param_stamps_mut(&mut self) -> &mut [u32] {
-        &mut self.rep_param_stamp
-    }
     fn global_rep_heads(&self) -> &[usize] {
         &self.global_rep_head
-    }
-    fn global_rep_heads_mut(&mut self) -> &mut [usize] {
-        &mut self.global_rep_head
     }
     fn val_maps(&self) -> &[u32] {
         &self.val_map
     }
     fn val_maps_mut(&mut self) -> &mut [u32] {
         &mut self.val_map
-    }
-    fn blk_last_uses(&self) -> &[u32] {
-        &self.blk_last_use
-    }
-    fn blk_last_uses_mut(&mut self) -> &mut [u32] {
-        &mut self.blk_last_use
-    }
-    fn blk_stamps(&self) -> &[u32] {
-        &self.blk_stamp
-    }
-    fn blk_stamps_mut(&mut self) -> &mut [u32] {
-        &mut self.blk_stamp
     }
     fn rem_non_exit_uses(&self) -> &[u16] {
         &self.rem_non_exit_uses
@@ -650,38 +614,20 @@ impl<'id> SegInstSoa<'id> {
     fn lats(&self) -> &[u32] {
         &self.lat
     }
-    fn lats_mut(&mut self) -> &mut [u32] {
-        &mut self.lat
-    }
     fn intra_val_uses(&self) -> &[u32] {
         &self.intra_val_uses
-    }
-    fn intra_val_uses_mut(&mut self) -> &mut [u32] {
-        &mut self.intra_val_uses
     }
     fn heights(&self) -> &[u32] {
         &self.height
     }
-    fn heights_mut(&mut self) -> &mut [u32] {
-        &mut self.height
-    }
     fn ready_ats(&self) -> &[u32] {
         &self.ready_at
-    }
-    fn ready_ats_mut(&mut self) -> &mut [u32] {
-        &mut self.ready_at
     }
     fn rep_heads(&self) -> &[usize] {
         &self.rep_head
     }
-    fn rep_heads_mut(&mut self) -> &mut [usize] {
-        &mut self.rep_head
-    }
     fn select_fams(&self) -> &[Option<(u32, u32)>] {
         &self.select_fam
-    }
-    fn select_fams_mut(&mut self) -> &mut [Option<(u32, u32)>] {
-        &mut self.select_fam
     }
     fn flags(&self) -> &[u16] {
         &self.flags

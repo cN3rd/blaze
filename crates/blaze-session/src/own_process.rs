@@ -3152,10 +3152,6 @@ impl<'t> SymbolTierTable<'t> {
         })
     }
 
-    #[inline]
-    fn is_loaded_opt(&self, sym: &[u8; 32]) -> bool {
-        self.row_of(sym).map_or(false, |r| self.rows[r].flags.contains(SymbolTierFlags::LOADED_OPT))
-    }
 
     fn loaded_opt_len(&self) -> usize {
         usize::try_from(self.loaded_opt_count).unwrap_or(usize::MAX)

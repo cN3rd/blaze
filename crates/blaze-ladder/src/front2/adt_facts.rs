@@ -330,28 +330,6 @@ impl<'s, 'a> AdtFactsInput<'s> {
         self.solve_inner()
     }
 
-    /// Replay only the failing ADT against the settled variances. The first
-    /// prefix that rules out covariance ends at a witnessing field, even if
-    /// later fields meet contravariance down to invariance.
-    pub(super) fn offending_field(&self, table: &AdtFactsTable, key: u128, slot: usize) -> Option<usize> {
-        let at = self.rows.binary_search_by_key(&key, |row| row.key).ok()?;
-        let row = self.rows.as_slice().get(at)?;
-        let fields = self.fields.as_slice().get(row.fields.0..row.fields.1)?;
-        let look = Look { rows: &self.rows, table };
-        { 
-            let mut ctx = Vec::new();
-            let mut out = Vec::new();
-            out.resize(table.variances(key)?.len(), Solving::Bi);
-            for (index, field) in fields.iter().enumerate() {
-                let laid = self.laid.as_slice().get(field.laid.0..field.laid.1)?;
-                constrain_field(laid, field.col, row.lifetimes, row.generics, &look, &mut ctx, &mut out).ok()?;
-                if matches!(*out.as_slice().get(slot)?, Solving::In | Solving::Contra) {
-                    return Some(index);
-                }
-            }
-        }
-        None
-    }
 
     fn solve_inner(&mut self) -> AdtFactsTable {
         self.rows.sort_unstable_by_key(|r| r.key);

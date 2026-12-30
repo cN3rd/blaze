@@ -50,13 +50,6 @@ pub fn get(data: &[u8], i: usize, w: u8) -> u64 {
     get_at(data, (i / 8).saturating_mul(width), (i % 8) * width, w)
 }
 
-/// The value of width `w` starting at bit `bit` of `data`: one unaligned 8-byte load, a shift
-/// and a mask (and a ninth byte above 56 bits). As in [`get`], missing bits
-/// read as zero. Widths outside 1..=64 return zero.
-#[inline(always)]
-pub fn get_bit(data: &[u8], bit: usize, w: u8) -> u64 {
-    get_at(data, 0, bit, w)
-}
 
 /// Keep a block's byte base separate from the local bit offset. Converting
 /// the entire column offset to bits would overflow on 32-bit hosts.

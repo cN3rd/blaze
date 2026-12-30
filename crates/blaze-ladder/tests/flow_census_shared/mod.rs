@@ -54,8 +54,6 @@ type Text = String;
 
 /// Examples kept per form.
 const EXAMPLES: usize = 3;
-/// The address space of the frame one body's check is made in (committed only as used).
-const BODY_RESERVE: usize = 8 << 30;
 /// How many characters of a body's text a range shows.
 const SNIPPET: usize = 80;
 /// How many characters of a refusal's own words an example shows.

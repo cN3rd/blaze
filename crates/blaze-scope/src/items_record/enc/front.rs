@@ -442,27 +442,6 @@ pub struct Walk<'a, 'b> {
 }
 
 impl Walk<'_, '_> {
-    /// The next string, borrowed from the buffer until the next call; `None` after the last.
-    pub fn next_text(&mut self) -> Option<&[u8]> {
-        if self.next >= self.view.count {
-            return None;
-        }
-        let data = self.view.data;
-        let shared = if self.next % BUCKET == 0 {
-            0
-        } else {
-            let Ok(len) = varint_at(data, &mut self.at) else { return None };
-            len
-        };
-        let Ok(rest_len) = varint_at(data, &mut self.at) else { return None };
-        // `shared + rest_len` is a string's length, never past `longest`, which `buf` holds.
-        let end = shared.checked_add(rest_len)?;
-        let rest = data.get(self.at..self.at.checked_add(rest_len)?)?;
-        self.buf.get_mut(shared..end)?.copy_from_slice(rest);
-        self.at += rest_len;
-        self.next += 1;
-        self.buf.get(..end)
-    }
 }
 
 

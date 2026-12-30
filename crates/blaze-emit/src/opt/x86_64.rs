@@ -607,33 +607,21 @@ impl X64InstTable {
         &self.inst_block
     }
 
-    fn inst_block_mut(&mut self) -> &mut [u32] {
-        &mut self.inst_block
-    }
 
     fn use_count(&self) -> &[u32] {
         &self.use_count
     }
 
-    fn use_count_mut(&mut self) -> &mut [u32] {
-        &mut self.use_count
-    }
 
     fn const_u64(&self) -> &[Option<u64>] {
         &self.const_u64
     }
 
-    fn const_u64_mut(&mut self) -> &mut [Option<u64>] {
-        &mut self.const_u64
-    }
 
     fn fusion(&self) -> &[X64Fusion] {
         &self.fusion
     }
 
-    fn fusion_mut(&mut self) -> &mut [X64Fusion] {
-        &mut self.fusion
-    }
 
     fn flags(&self) -> &[u8] {
         &self.flags
@@ -647,57 +635,36 @@ impl X64InstTable {
         &self.slot_folded
     }
 
-    fn slot_folded_mut(&mut self) -> &mut [u32] {
-        &mut self.slot_folded
-    }
 
     fn imm_uses(&self) -> &[u32] {
         &self.imm_uses
     }
 
-    fn imm_uses_mut(&mut self) -> &mut [u32] {
-        &mut self.imm_uses
-    }
 
     fn last_use(&self) -> &[usize] {
         &self.last_use
     }
 
-    fn last_use_mut(&mut self) -> &mut [usize] {
-        &mut self.last_use
-    }
 
     fn use_weight(&self) -> &[u32] {
         &self.use_weight
     }
 
-    fn use_weight_mut(&mut self) -> &mut [u32] {
-        &mut self.use_weight
-    }
 
     fn loc_of(&self) -> &[X64Loc] {
         &self.loc_of
     }
 
-    fn loc_of_mut(&mut self) -> &mut [X64Loc] {
-        &mut self.loc_of
-    }
 
     fn hint(&self) -> &[u8] {
         &self.hint
     }
 
-    fn hint_mut(&mut self) -> &mut [u8] {
-        &mut self.hint
-    }
 
     fn phi_partner(&self) -> &[u32] {
         &self.phi_partner
     }
 
-    fn phi_partner_mut(&mut self) -> &mut [u32] {
-        &mut self.phi_partner
-    }
 }
 
 /// Per-block x86-64 loop-depth, header-alignment, and emitted byte-offset state in a set of contiguous columns.
@@ -735,25 +702,16 @@ impl X64BlockTable {
         &self.depth
     }
 
-    fn depth_mut(&mut self) -> &mut [u32] {
-        &mut self.depth
-    }
 
     fn is_loop_header(&self) -> &[bool] {
         &self.is_loop_header
     }
 
-    fn is_loop_header_mut(&mut self) -> &mut [bool] {
-        &mut self.is_loop_header
-    }
 
     fn byte_off(&self) -> &[usize] {
         &self.byte_off
     }
 
-    fn byte_off_mut(&mut self) -> &mut [usize] {
-        &mut self.byte_off
-    }
 }
 
 #[inline]

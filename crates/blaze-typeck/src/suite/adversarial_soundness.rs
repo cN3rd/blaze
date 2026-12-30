@@ -38,9 +38,6 @@ fn has_code(diags: &[(DiagCode, Option<Name>)], code: DiagCode) -> bool {
     diags.iter().any(|&(c, _)| c == code)
 }
 
-fn has_code_named(diags: &[(DiagCode, Option<Name>)], code: DiagCode, name: &str) -> bool {
-    diags.iter().any(|&(c, n)| c == code && n == Some(Name::of(name)))
-}
 
 // =================================================================================================
 // 1. Match Exhaustiveness Soundness (`enum`, `bool`, integers, tuples, guards, uninhabited types)

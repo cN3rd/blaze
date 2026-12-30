@@ -359,9 +359,6 @@ impl<'t, S: Sink> Parser<'t, S> {
         self.with_flag(ParserFlags::IN_CAST, false, parse)
     }
 
-    pub(crate) fn generic_closer(&self) -> bool {
-        self.flags.has(ParserFlags::GENERIC_CLOSER)
-    }
 
     pub(crate) fn with_generic_closer(
         &mut self,
@@ -549,45 +546,6 @@ impl<'t, S: Sink> Parser<'t, S> {
         pos < limit && self.inp.kind(pos) == SyntaxKind::FN_KW
     }
 
-    /// Scans a bounded prefix field-view brace list `{a, mut b}` / `{.. - b}` / `{}` starting at
-    /// `self.pos + brace_offset` and returns the offset relative to `self.pos` immediately after
-    /// the matching `}`. Rejects record types (`{ a: u8 }`) immediately on `:`.
-    pub(crate) fn prefix_view_end(&self, brace_offset: usize) -> Option<usize> {
-        let limit = self.inp.len();
-        let start = self.pos.checked_add(brace_offset)?;
-        if start >= limit || self.inp.kind(start) != SyntaxKind::L_CURLY {
-            return None;
-        }
-        let mut pos = start + 1;
-        for _ in 0..256 {
-            if pos >= limit {
-                return None;
-            }
-            let kind = self.inp.kind(pos);
-            if kind == SyntaxKind::R_CURLY {
-                return Some((pos + 1) - self.pos);
-            }
-            if matches!(
-                kind,
-                SyntaxKind::IDENT
-                    | SyntaxKind::INT_NUMBER
-                    | SyntaxKind::MUT_KW
-                    | SyntaxKind::COMMA
-                    | SyntaxKind::MINUS
-            ) || (kind == SyntaxKind::FLOAT_NUMBER && !self.inp.extensions_at(pos).is_none()) {
-                pos += 1;
-            } else if kind == SyntaxKind::DOT && pos + 1 < limit && self.inp.is_joint(pos)
-                && self.inp.kind(pos + 1) == SyntaxKind::DOT
-            {
-                pos += 2;
-            } else if kind == SyntaxKind::DOT && !self.inp.extensions_at(pos).is_none() {
-                pos += 1;
-            } else {
-                return None;
-            }
-        }
-        None
-    }
 
     /// Reuse a read-only grammar predicate at a later token with its own extension marks.
     pub(crate) fn test_at(&mut self, offset: usize, predicate: impl FnOnce(&Self) -> bool) -> bool {
@@ -620,24 +578,6 @@ impl<'t, S: Sink> Parser<'t, S> {
             && self.inp.kind(pos + 2) == SyntaxKind::COLON)
     }
 
-    /// Whether `self.pos + offset` is `<ident_or_wild> :` (single `:`, not `::`).
-    pub(crate) fn is_name_before_colon_at(&self, offset: usize) -> bool {
-        let pos = self.pos.saturating_add(offset);
-        let limit = self.inp.len();
-        if pos.saturating_add(1) >= limit {
-            return false;
-        }
-        let name = self.inp.kind(pos);
-        if !(name.is_any_identifier() || name == SyntaxKind::UNDERSCORE) {
-            return false;
-        }
-        if self.inp.kind(pos + 1) != SyntaxKind::COLON {
-            return false;
-        }
-        !(pos + 2 < limit
-            && self.inp.is_joint(pos + 1)
-            && self.inp.kind(pos + 2) == SyntaxKind::COLON)
-    }
 
     /// Look past a parenthesized group without rescanning nested `with` calls.
     pub(crate) fn after_paren(&mut self, offset: usize) -> SyntaxKind {

@@ -170,31 +170,6 @@ fn verification_gate_reads_tokens_in_leading_attributes() {
     }
 }
 
-fn item_hashes_include_inherited_verification_with_identical_item_bytes() -> Result<(), alloc::string::String> {
-    let text = "fn f() { 42; }";
-    let parse = |gate: VerificationEnabled| {
-        let outline = file_items::outline_with_syntax(
-            text, body::Edition::E2024, Bodies::Skipped, Extensions::NONE, gate,
-        );
-        let item = &outline.items()[0];
-        let file = {
-            lower::parse(text, Edition::Edition2024, Extensions::NONE, gate, true)
-                .map_err(test_error)?
-        };
-        let fingerprint = file.view().item_fingerprint(0);
-        Ok::<_, alloc::string::String>((
-            outline.surface(), item.hash, item.signature_hash, fingerprint.sig_hash, fingerprint.body_hash,
-        ))
-    };
-    let a = parse(VerificationEnabled::Disabled)?;
-    let b = parse(VerificationEnabled::Enabled)?;
-    assert_ne!(a.0, b.0);
-    assert_ne!(a.1, b.1);
-    assert_ne!(a.2, b.2);
-    assert_ne!(a.3, b.3);
-    assert_ne!(a.4, b.4);
-    Ok(())
-}
 
 #[test]
 fn expanding_begins_once_for_lexed_and_folded_paths() -> Result<(), alloc::string::String> {

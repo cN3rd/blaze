@@ -13,51 +13,6 @@ use crate::lowering_counts::{reset, snapshot};
 mod data;
 mod drops;
 
-pub(super) fn compare_machine(
-    view: &BodyView<'_>, checked: &blaze_typeck::Checked<'_>, sig: &FnSig<'_>, adts: &dyn Adts
-) -> (blaze_lir::Func, blaze_lir::coroutine_machine::MachineShape) {
-
-    use crate::body_lower::{LowerEntry, lower_checked_direct};
-    let mut ground = PortableTys::new();
-    let mut subst = Subst { args: &[], ground: &mut ground };
-    reset();
-    let (func, shape) = match crate::build_do_machine_body(view, checked, sig, &mut subst, adts, 2) {
-        Ok(value) => value,
-        Err(err) => panic!("build machine: {err:?}"),
-    };
-    assert_direct();
-    let mut owned_ground = PortableTys::new();
-    let mut subst = Subst { args: &[], ground: &mut owned_ground };
-    reset();
-    let exec = match crate::exec_body(view, checked) {
-        Ok(value) => value,
-        Err(err) => panic!("runtime machine: {err:?}"),
-    };
-    let air = match lower_checked_direct(&exec, sig, &mut subst, adts,
-        LowerEntry::Owned { source_entry: true }) {
-        Ok(value) => value,
-        Err(err) => panic!("lower machine: {err:?}"),
-    };
-    let mut air = air;
-    let plan = {
-        match crate::machine_lower::prepare(&mut air, &mut subst, adts, 2) {
-            Ok(plan) => plan,
-            Err(err) => panic!("prepare machine: {err:?}"),
-        }
-    };
-    let owned = match air.into_owned() {
-        Ok(value) => value,
-        Err(err) => panic!("own machine AIR: {err:?}"),
-    };
-    let owned = owned;
-    let (reference, expected) = crate::body_layout::owned_pre_split(&owned, &mut subst, adts, plan);
-    let copies = assert_owned_counts();
-    assert!(copies > 0, "machine argument initializers precede the original entry");
-    assert_eq!(func.view(), reference.view());
-    assert_eq!(shape, expected);
-    assert_eq!(ground, owned_ground);
-    (func, shape)
-}
 
 fn check_source(world: &TestWorld, view: &BodyView<'_>) -> blaze_typeck::Checked<'static> {
     let mut infer = InferCtx::new();

@@ -1648,13 +1648,6 @@ pub(crate) fn valid_range_of(path: &str, args: &str, kind: tc::AdtKind, out: &mu
     Ok(())
 }
 
-/// Whether `key` is the lang item `lang` of its crate (question 15, [`NamesSource::each_lang`]).
-fn is_lang_item<'n, S: NamesSource<'n>>(names: S, key: LibKey, lang: &str) -> bool {
-    let Some(krate) = names.crate_of(key) else { return false };
-    let mut found = false;
-    names.each_lang(krate, &mut |n, k| found |= n == lang && k == key);
-    found
-}
 
 /// Strip just the Blaze tool prefix, accepting spaces around the separator.
 fn blaze_attr(path: &str) -> Option<&str> {

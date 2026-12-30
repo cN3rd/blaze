@@ -605,23 +605,6 @@ impl<const N: usize> Moves<N> {
         out
     }
 
-    /// For a `write` that never raises a row: each crate files moved into held at the greater
-    /// of its row in `rows` and what the base's row in `base_rows` and the moves allow it, so
-    /// the write keeps the lower of that and its count.
-    pub(crate) fn raise_rows(&self, rows: &mut BTreeMap<String, [usize; N]>, base_rows: &BTreeMap<String, [usize; N]>) {
-        let transfers = self.transfers();
-        let into: BTreeSet<&str> = self.files.iter().map(|it| it.moved.to_crate.as_str()).collect();
-        for krate in into {
-            let then = base_rows.get(krate).copied().unwrap_or([0; N]);
-            let row = rows.entry(krate.to_owned()).or_insert([0; N]);
-            for (column, slot) in row.iter_mut().enumerate() {
-                if let Some(most) = transfers[krate][column].allowed(then[column]) {
-                    *slot = (*slot).max(most);
-                }
-            }
-        }
-        rows.retain(|_, row| *row != [0; N]);
-    }
 }
 
 /// The files moved whole between crates since `base` ([`Moved`]), with what each held then and

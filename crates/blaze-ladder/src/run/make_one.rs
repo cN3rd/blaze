@@ -9283,18 +9283,6 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         Self::of_start(names, entry, roots.maker_start, typing, builder, watch)
     }
 
-    /// Like [`Self::of_roots`], with a live or framed compiled world.
-    pub(crate) fn of_roots_with_world(
-        names: NamesRecords<'n>,
-        entry: Option<ItemKey>,
-        roots: &crate::run::special::Roots,
-        typing: T,
-        builder: &Builder,
-        watch: Option<MakeWatch<'n>>,
-        world: impl IntoWorldBridge<'n>,
-    ) -> Self {
-        Self::of_start_with_world(names, entry, roots.maker_start, typing, builder, watch, world)
-    }
 
     /// [`Maker::of_roots`] for the `entry` and `start` read off those roots beforehand
     /// (`Roots::maker_start`): what a maker made away from the roots needs (blaze-cli
@@ -9344,10 +9332,6 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         }
     }
 
-    /// Borrow emission data even on walks with no misses.
-    pub(crate) fn world_fn_emit_view(&self, key: ItemKey) -> Option<FnEmitView<'n>> {
-        self.world_bridge()?.fn_emit_view(key)
-    }
 
     /// Which start class this maker was made for (`MakerKind::ByRule(entry)` or
     /// `MakerKind::Direct`), so a keeper of makers can verify that a make is handed to a maker
@@ -9499,11 +9483,6 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         self.emit_mode = EmitMode::LirOnly;
     }
 
-    /// Enables or disables direct `(watch.report)(sizes)` callbacks on slow/large functions
-    /// (gated behind `--stats` / `BLAZE_STATS` so raw stderr writes never clobber the live TUI).
-    pub(crate) fn set_report_slow_makes(&mut self, enabled: bool) {
-        self.report_slow_makes = enabled;
-    }
 
     /// Updates [`EmitMode`] on this maker (e.g. switching back to [`EmitMode::Full`] when walking
     /// post-LTO `extra_roots`).
@@ -9536,12 +9515,6 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         self.plant = plant;
     }
 
-    /// Whether an instance made in this session touched a thread-local. A FOUND record's use of
-    /// one is said by bzcode03's declared rows (kinds 4 and 5); until that form lands the
-    /// caller makes the getter's and ender's records when this is true or its own records say so.
-    pub(crate) fn made_thread_locals(&self) -> bool {
-        self.made.as_ref().is_some_and(|(_, s)| s.core.work.thread_locals)
-    }
 
     /// The checks the makes cost so far.
     pub fn checks(&self) -> CheckCount {

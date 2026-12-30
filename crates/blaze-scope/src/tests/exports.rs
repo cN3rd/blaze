@@ -157,7 +157,3 @@ fn dollar_crate_of_a_crate_that_is_not_a_dependency_of_the_caller_is_the_definin
         .unwrap_or_else(|e| panic!("`f`, imported by `pub use $crate::inner::f` in `c`: {e}"));
     assert_eq!(f.krate, 0, "`f` is `a`'s");
 }
-
-fn alloc_global() -> &'static crate::resolve::ScopeStorage<'static> {
-    crate::tests::retained()
-}

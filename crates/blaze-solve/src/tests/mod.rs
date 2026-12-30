@@ -314,32 +314,7 @@ fn fulfill_wake_equals_rescan() {
     });
 }
 
-/// The auto-trait cycle cases (coinductive): the control's subject.
-fn cycle_cases(t: &Tape) -> Result<(), Broke> {
-    let _ = t.below(2, "draw");
-    let r = run_all(&|n: &str| n.contains("cycle")).map_err(|e| Broke::Harness(format!("{e}")))?;
-    if r.cases == 0 {
-        return Err(Broke::Harness(String::from("no cycle case")));
-    }
-    if let Some(f) = r.failures.first() {
-        return Err(Broke::Oracle(format!("a cycle case answers wrong: {f}")));
-    }
-    Ok(())
-}
 
-/// The cases named in `names` (exact names), each answering as written: the trait-object
-/// controls' subject.
-fn named_cases(t: &Tape, names: &[&str]) -> Result<(), Broke> {
-    let _ = t.below(2, "draw");
-    let r = run_all(&|n: &str| names.contains(&n)).map_err(|e| Broke::Harness(format!("{e}")))?;
-    if r.cases != (names.len() as u32) {
-        return Err(Broke::Harness(format!("{} of {} named cases found", r.cases, names.len())));
-    }
-    if let Some(f) = r.failures.first() {
-        return Err(Broke::Oracle(format!("an object case answers wrong: {f}")));
-    }
-    Ok(())
-}
 
 /// The Reference, "Dynamically sized types": trait objects are DSTs, so `dyn Tr: Sized` fails;
 /// with the bug (an object is `Sized`) `sized_dyn_no` answers yes.

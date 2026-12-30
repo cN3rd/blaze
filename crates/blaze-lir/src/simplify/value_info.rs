@@ -2072,20 +2072,11 @@ impl<'id> InstExprSoa<'id> {
     fn op0s(&self) -> &[u32] {
         &self.op0
     }
-    fn op0s_mut(&mut self) -> &mut [u32] {
-        &mut self.op0
-    }
     fn op1s(&self) -> &[u32] {
         &self.op1
     }
-    fn op1s_mut(&mut self) -> &mut [u32] {
-        &mut self.op1
-    }
     fn op2s(&self) -> &[u32] {
         &self.op2
-    }
-    fn op2s_mut(&mut self) -> &mut [u32] {
-        &mut self.op2
     }
     fn owners(&self) -> &[u32] {
         &self.owner
@@ -2096,20 +2087,11 @@ impl<'id> InstExprSoa<'id> {
     fn expr_kinds(&self) -> &[ExprKind] {
         &self.expr_kind
     }
-    fn expr_kinds_mut(&mut self) -> &mut [ExprKind] {
-        &mut self.expr_kind
-    }
     fn widths(&self) -> &[u8] {
         &self.width
     }
-    fn widths_mut(&mut self) -> &mut [u8] {
-        &mut self.width
-    }
     fn stables(&self) -> &[bool] {
         &self.stable
-    }
-    fn stables_mut(&mut self) -> &mut [bool] {
-        &mut self.stable
     }
     fn columns(&self) -> (&[ValFact], &[u32], &[u32], &[u32], &[u32], &[ExprKind], &[u8], &[bool]) {
         (
@@ -2190,20 +2172,11 @@ impl<'id> BlockDomSoa<'id> {
     fn dom_tins(&self) -> &[u32] {
         &self.dom_tin
     }
-    fn dom_tins_mut(&mut self) -> &mut [u32] {
-        &mut self.dom_tin
-    }
     fn dom_touts(&self) -> &[u32] {
         &self.dom_tout
     }
-    fn dom_touts_mut(&mut self) -> &mut [u32] {
-        &mut self.dom_tout
-    }
     fn nearest_ref_doms(&self) -> &[u32] {
         &self.nearest_ref_dom
-    }
-    fn nearest_ref_doms_mut(&mut self) -> &mut [u32] {
-        &mut self.nearest_ref_dom
     }
     fn columns(&self) -> (&[u32], &[u32], &[u32]) {
         (&self.dom_tin[..], &self.dom_tout[..], &self.nearest_ref_dom[..])
@@ -2330,26 +2303,14 @@ impl<'id> AnalyzeBlockSoa<'id> {
     fn cur_spans(&self) -> &[(u32, u32)] {
         &self.cur_span
     }
-    fn cur_spans_mut(&mut self) -> &mut [(u32, u32)] {
-        &mut self.cur_span
-    }
     fn cur_nearest_ref_doms(&self) -> &[u32] {
         &self.cur_nearest_ref_dom
-    }
-    fn cur_nearest_ref_doms_mut(&mut self) -> &mut [u32] {
-        &mut self.cur_nearest_ref_dom
     }
     fn next_spans(&self) -> &[(u32, u32)] {
         &self.next_span
     }
-    fn next_spans_mut(&mut self) -> &mut [(u32, u32)] {
-        &mut self.next_span
-    }
     fn next_nearest_ref_doms(&self) -> &[u32] {
         &self.next_nearest_ref_dom
-    }
-    fn next_nearest_ref_doms_mut(&mut self) -> &mut [u32] {
-        &mut self.next_nearest_ref_dom
     }
     fn flags(&self) -> &[u8] {
         &self.flags

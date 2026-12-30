@@ -118,10 +118,6 @@ fn table_index(n: usize) -> Result<u32, CheckError> {
     u32::try_from(n).map_err(|cause| CheckError::Limit(Limit::Narrowed(cause)))
 }
 
-fn table_index16(n: usize) -> Result<u16, CheckError> {
-    u16::try_from(n)
-        .map_err(|cause| CheckError::Limit(Limit::Narrowed(cause)))
-}
 
 /// An unsuccessful push leaves ownership of the row with the caller.
 fn push_linear<T>(

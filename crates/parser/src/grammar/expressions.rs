@@ -453,68 +453,6 @@ fn expr_bp_here<S: Sink>(
     Some((lhs, blocklike))
 }
 
-/// In `x |> match { ... }` the pipe supplies the scrutinee. A block scrutinee
-/// in `x |> match { value } { ... }` still starts an ordinary prefix match.
-/// A top-level arm arrow in the first braces decides this immediately.
-fn at_pipe_match<S: Sink>(p: &Parser<'_, S>, r: Restrictions) -> bool {
-    if !p.at(MATCH_KW) || !p.nth_at(1, L_CURLY) {
-        return false;
-    }
-    let mut depth = 0usize;
-    let mut offset = 2;
-    let mut empty = true;
-    let mut checking_body = false;
-    loop {
-        let kind = p.peek_kind(offset);
-        if kind == EOF {
-            return true;
-        }
-        if depth == 0 && empty {
-            if kind == INNER_DOC_COMMENT {
-                offset += 1;
-                continue;
-            }
-            if kind == POUND && p.nth_at(offset + 1, BANG) && p.nth_at(offset + 2, L_BRACK) {
-                depth = 1;
-                offset += 3;
-                continue;
-            }
-            empty = kind == R_CURLY;
-        }
-        if kind.is_l_delimiter() {
-            depth += 1;
-        } else if kind.is_r_delimiter() {
-            if depth == 0 {
-                if kind != R_CURLY {
-                    return true;
-                }
-                if checking_body {
-                    // Reserve the second braces for the enclosing match or
-                    // condition unless a third group can fill that role.
-                    // Prefer the original prefix parse for `if x |> match {} {} {}`.
-                    return !((empty || r.match_scrutinee) && p.nth_at(offset + 1, L_CURLY));
-                }
-                // An arrowless nonempty block starts a scrutinee, which may
-                // continue through operators or suffixes before its arm list.
-                if !empty || !p.nth_at(offset + 1, L_CURLY) {
-                    return empty;
-                }
-                // In a condition the next braces may be the loop/if body.
-                // In an outer match they may instead be its arm list.
-                if !r.forbid_structs {
-                    return false;
-                }
-                checking_body = true;
-                offset += 2;
-                continue;
-            }
-            depth -= 1;
-        } else if depth == 0 && (!checking_body || !r.match_scrutinee) && p.nth_at(offset, FAT_ARROW) {
-            return !checking_body;
-        }
-        offset += 1;
-    }
-}
 
 const LHS_FIRST: TokenSet =
     atom::ATOM_EXPR_FIRST.union(TokenSet::new(&[AMP, STAR, BANG, DOT, MINUS, UNDERSCORE, POUND]));

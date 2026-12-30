@@ -41,7 +41,6 @@ use alloc::{
 };
 use core::marker::PhantomData;
 
-const TEST_ALLOC: Global = Global;
 
 use blaze_format::Aligned;
 use blaze_ids::ContentId;

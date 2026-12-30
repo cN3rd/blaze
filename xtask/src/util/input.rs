@@ -152,19 +152,6 @@ impl Fields<'_> {
         InputError(format!("{} is one of {}, not {}", self.at(name), listed.join(", "), json::to_string(value)))
     }
 
-    /// A `Literal[...] | None` of strings whose default is `None`.
-    pub(crate) fn one_of_or_null(&self, name: &str, allowed: &[&str]) -> Result<Option<String>, InputError> {
-        match self.get(name) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::String(it)) if allowed.contains(&it.as_str()) => Ok(Some(it.as_str().to_owned())),
-            Some(other) => Err(InputError(format!(
-                "{} or {} is null, not {}",
-                self.not_one_of(name, allowed, other).0,
-                self.at(name),
-                json::to_string(other)
-            ))),
-        }
-    }
 
     /// A `str | None` field whose default is `None`.
     pub(crate) fn str_or_null(&self, name: &str) -> Result<Option<String>, InputError> {
@@ -202,19 +189,6 @@ impl Fields<'_> {
         }
     }
 
-    /// A `tuple[Literal[...], ...]` field of strings, `default` when it was not given.
-    pub(crate) fn ones_of(&self, name: &str, allowed: &[&str], default: &[&str]) -> Result<Vec<String>, InputError> {
-        let Some(value) = self.get(name) else { return Ok(default.iter().map(|it| (*it).to_owned()).collect()) };
-        let Value::Array(items) = value else { return Err(self.not_a(name, "list", value)) };
-        items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| match item {
-                Value::String(it) if allowed.contains(&it.as_str()) => Ok(it.as_str().to_owned()),
-                other => Err(self.not_one_of(&format!("{name}[{i}]"), allowed, other)),
-            })
-            .collect()
-    }
 
     /// A `tuple[T, ...]` field of objects, each read into `T`; `required` refuses its absence,
     /// and otherwise it is empty when not given.
@@ -231,14 +205,6 @@ impl Fields<'_> {
         self.get(name).cloned().unwrap_or(Value::Null)
     }
 
-    /// A field that is itself an object read into `T`, required: its absence and a null are
-    /// refused.
-    pub(crate) fn object_required<T: Input>(&self, name: &str) -> Result<T, InputError> {
-        match self.get(name) {
-            None => self.required(name, None),
-            Some(value) => of::<T>(value, &self.at(name)),
-        }
-    }
 
     /// A field that is itself an object read into `T`, `None` when it was not given or is null
     /// (`T | None = None`); `required` refuses its absence.

@@ -436,16 +436,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         Ok(scratch)
     }
 
-    /// Run the same bounded usefulness search as a match with one unguarded arm.
-    /// Products of literals and wildcards need no body-wide resolution index.
-    pub(super) fn payload_covers_type(&mut self, root: PatId, needs_index: bool, steps: &mut usize) -> Result<bool, Stop> {
-        let ty = self.checked_pat_ty(root)?;
-        if needs_index {
-            return self.payloads_cover_type(core::slice::from_ref(&root), ty, steps);
-        }
-        let mut scratch = MatrixScratch::new();
-        Ok(self.matrix_has_uncovered_budgeted(core::iter::once(root), ty, &mut scratch, steps)?.is_none())
-    }
 
     /// Use the reference-stripped view for union discrimination, but check
     /// explicit references against their own type since some may be implicit.
@@ -468,95 +458,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         Ok((id, pat))
     }
 
-    /// Coverage of a product requires coverage of every projection. Inspect
-    /// only this row, leaving correlations between columns to the matrix.
-    pub(super) fn payloads_may_cover(
-        &mut self, root: PatId, member: Ty, coverage: &mut PayloadCoverage, rows: usize,
-    ) -> Result<bool, Stop> {
-        let peeled = self.peel_refs_resolved(member)?;
-        let view = self.ty.view(peeled);
-        let (root, pat) = self.peel_payload(root, view)?;
-        let mut possible = true;
-        let mut project = |m: &mut Self, pos: u64, id: PatId| -> Result<(), Stop> {
-            let ty = m.peel_refs_resolved(m.checked_pat_ty(id)?)?;
-            let scalar = m.ty.view(ty);
-            let (id, field) = m.peel_payload(id, scalar)?;
-            let column = if rows == 1 {
-                if !coverage.columns.contains_key(&pos) {
-                    coverage.columns.try_reserve(1).map_err(table_alloc)?;
-                }
-                coverage.columns.entry(pos).or_insert_with(ScalarCoverage::new)
-            } else if let Some(column) = coverage.columns.get_mut(&pos) {
-                column
-            } else {
-                return Ok(());
-            };
-            if column.rows.checked_add(1) == Some(rows) && !m.record_scalar_payload(id, field, scalar, column)? {
-                column.rows = rows;
-                possible = false;
-            }
-            Ok(())
-        };
-        if let Pat::Tuple { elems, rest } | Pat::TupleStruct { elems, rest, .. } | Pat::Slice { elems, rest } = pat {
-            let width = if let TyView::Tuple(types) = view {
-                u64::from(self.ty.list_len(types))
-            } else if let TyView::Array(_, length) = view {
-                let Some(len) = self.len_of(length) else { return Ok(rows > 1) };
-                len
-            } else if let TyView::Adt(key, _) = view {
-                let Some(adt) = self.reads.adt(key)? else { return Ok(rows > 1) };
-                let [variant] = match_variants(adt)? else { return Ok(rows > 1) };
-                u64::from(crate::table_index(adt.checked_fields(variant)?.len())?)
-            } else {
-                return Ok(rows > 1);
-            };
-            // Tuple rests are gaps. Slice rests occupy a slot in the pattern list.
-            let prefix = rest.unwrap_or(elems.len);
-            let suffix = elems.len.saturating_sub(prefix)
-                .saturating_sub(u32::from(matches!(pat, Pat::Slice { rest: Some(_), .. })));
-            let pats = self.body.pat_list(elems)?;
-            for (pos, &id) in (0..prefix).zip(pats) {
-                project(self, u64::from(pos), id)?;
-            }
-            for (offset, &id) in (1..=suffix).zip(pats.iter().rev()) {
-                let Some(pos) = width.checked_sub(u64::from(offset)) else { return Ok(rows > 1) };
-                project(self, pos, id)?;
-            }
-        } else if let (TyView::Adt(key, _), Pat::Struct { fields, .. }) = (view, pat) {
-            let Some(adt) = self.reads.adt(key)? else { return Ok(rows > 1) };
-            let [variant] = match_variants(adt)? else { return Ok(rows > 1) };
-            let declared = adt.checked_fields(variant)?;
-            for field in self.body.field_pat_list(fields)? {
-                let Some(pos) = self.find_adt_field(key, 0, declared, field.name)? else { return Ok(rows > 1) };
-                project(self, u64::from(pos), field.pat)?;
-            }
-        } else {
-            possible = self.record_scalar_payload(root, pat, view, &mut coverage.scalar)?;
-        }
-        // Only ranges bypass irrefutable_payload's single-row matrix search.
-        Ok(possible && (rows > 1 || matches!(pat, Pat::Range { .. })))
-    }
 
-    /// Alternatives contribute to the same row. Charge each before queuing it
-    /// so nested or-patterns share one expansion budget.
-    fn record_scalar_payload(
-        &mut self, mut id: PatId, mut pat: Pat, view: TyView, coverage: &mut ScalarCoverage,
-    ) -> Result<bool, Stop> {
-        let mut pending = Vec::new();
-        let mut remaining = MAX_ROW_EXPANSION_STEPS - 1;
-        let mut possible = false;
-        loop {
-            if let Pat::Or { alts } = pat {
-                let alternatives = self.body.pat_list(alts)?;
-                remaining = remaining.checked_sub(alternatives.len()).ok_or(CheckError::Limit(Limit::Steps))?;
-                crate::error::extend(&mut pending, alternatives).map_err(table_alloc)?;
-            } else {
-                possible |= self.scalar_may_cover(id, pat, view, coverage)?;
-            }
-            let Some(next) = pending.pop() else { return Ok(possible) };
-            (id, pat) = self.peel_payload(next, view)?;
-        }
-    }
 
     /// Keep literal-only columns independent of the resolution index.
     fn scalar_rank(&mut self, id: PatId, domain: Domain) -> Result<Option<u128>, Stop> {
@@ -569,42 +471,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         rank
     }
 
-    /// Track distinct ranks across rows, including repeated literals and overlapping ranges.
-    fn scalar_may_cover(&mut self, id: PatId, pat: Pat, view: TyView, coverage: &mut ScalarCoverage) -> Result<bool, Stop> {
-        if matches!(view, TyView::Bool) {
-            coverage.bool_mask |= if let Pat::Lit(Lit::Bool(value)) = pat {
-                1 << u8::from(value)
-            } else if let Some(rank) = self.scalar_rank(id, Domain { last: 1, sign: 0 })? {
-                1 << rank
-            } else {
-                3
-            };
-            return Ok(coverage.bool_mask == 3);
-        }
-        let domain = if let TyView::Int(i) = view {
-            Domain::integer(i.bit_width(0), true)
-        } else if let TyView::Uint(u) = view {
-            Domain::integer(u.bit_width(0), false)
-        } else if matches!(view, TyView::Char) {
-            Some(Domain::CHAR)
-        } else {
-            None
-        };
-        let Some(domain) = domain else {
-            // The matrix cannot exhaust an open or target-dependent domain with literals alone.
-            coverage.unresolved |= !matches!(view, TyView::Int(_) | TyView::Uint(_) | TyView::Float(_) | TyView::Str)
-                || !matches!(pat, Pat::Lit(_) | Pat::NegLit(_));
-            return Ok(coverage.unresolved);
-        };
-        let range = if let Pat::Range { lo, hi, inclusive } = pat {
-            domain.range(lo, hi, inclusive, |id| self.scalar_rank(id, domain))?
-        } else if let Some(rank) = self.scalar_rank(id, domain)? {
-            RankedRange::Closed(rank, rank)
-        } else {
-            RankedRange::Unknown
-        };
-        coverage.cover_range(domain, range)
-    }
 
     /// Keep only the resolution index and reusable buffers across searches.
     /// Charge repeated prefix scans before materializing rows. A single DFS
@@ -1819,19 +1685,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         Ok(())
     }
 
-    pub(super) fn indexed_pat_def(&mut self, p: PatId) -> Result<Option<Def>, Stop> {
-        let scratch = self.indexed_matrix_scratch()?;
-        let def = scratch.defs.get(&p).copied();
-        self.matrix_scratch = Some(scratch);
-        Ok(def)
-    }
 
-    pub(super) fn indexed_union_pat(&mut self, p: PatId, outer: Option<TyList>) -> Result<Option<UnionPat>, Stop> {
-        let mut scratch = self.indexed_matrix_scratch()?;
-        let pattern = self.union_pattern(p, outer, &mut scratch)?;
-        self.matrix_scratch = Some(scratch);
-        Ok(pattern)
-    }
 
     /// A residual binding remaps the value before its subpattern runs. Only
     /// narrowing and matrix specialization need the original discriminant.

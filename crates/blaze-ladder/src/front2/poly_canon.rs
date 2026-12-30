@@ -295,30 +295,9 @@ impl ParamUse {
         }
     }
 
-    /// Returns `true` iff the parameter is eligible for Phase 2 reference/Box witness passing.
-    #[inline]
-    pub(crate) const fn is_witness_ref(self) -> bool {
-        matches!(self.level(), CanonLevel::WitnessRef)
-    }
 
-    /// Returns `true` iff the parameter is eligible for Phase 3 by-value witness passing.
-    #[inline]
-    pub(crate) const fn is_witness_byval(self) -> bool {
-        matches!(self.level(), CanonLevel::WitnessByVal)
-    }
 
-    /// Returns `true` iff the parameter is effectively unused (never referenced, or only inside
-    /// `PhantomData`).
-    #[inline]
-    pub(crate) const fn is_unused(self) -> bool {
-        matches!(self.level(), CanonLevel::Unused)
-    }
 
-    /// Returns `true` iff the parameter can be canonicalized at least as `OPAQUE_PTR`.
-    #[inline]
-    pub(crate) const fn is_opaque_ptr(self) -> bool {
-        matches!(self.level(), CanonLevel::OpaquePtr)
-    }
 
     /// Returns `true` iff the parameter is layout-only canonicalizable.
     #[inline]

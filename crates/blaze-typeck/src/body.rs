@@ -780,25 +780,8 @@ impl<'b> BodyView<'b> {
         self.unsafe_blocks.binary_search(&e).is_ok()
     }
 
-    /// The cost mark of loop `e` ([`BodyView::loop_marks`]), or [`LoopCost::Normal`] when unmarked.
-    pub(crate) fn loop_cost(&self, e: ExprId) -> LoopCost {
-        match self.loop_marks.binary_search_by_key(&e, |&(x, _)| x) {
-            Ok(i) => self.loop_marks.get(i).map_or(LoopCost::Normal, |row| row.1),
-            Err(_) => LoopCost::Normal,
-        }
-    }
 
-    /// Returns the [`ForIndicesLoop`] descriptor if loop `e` was lowered from `for pat in col_root.indices()`.
-    pub(crate) fn for_indices_of(&self, e: ExprId) -> Option<ForIndicesLoop> {
-        let i = self.for_indices_loops.binary_search_by_key(&e, |r| r.loop_expr).ok()?;
-        self.for_indices_loops.get(i).copied()
-    }
 
-    /// Returns `Name::of("<field>")` if method call `e` was written as `<field>_mut`.
-    pub(crate) fn mut_method_base(&self, e: ExprId) -> Option<Name> {
-        let i = self.mut_method_bases.binary_search_by_key(&e, |&(x, _)| x).ok()?;
-        self.mut_method_bases.get(i).map(|&(_, base)| base)
-    }
 
     /// Whether statement `s` was written `region [mut] r = expr;`.
     #[inline]

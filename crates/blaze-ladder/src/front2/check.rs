@@ -2839,16 +2839,6 @@ pub(crate) fn resolve_instance_full<'n, S: NamesSource<'n>>(
     resolve_instance_in(r, item, module, args, )
 }
 
-pub(super) fn resolve_instance_with_scratch<'n, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>,
-    item: ItemKey,
-    args: &[tc::PTy],
-) -> Result<Option<(ItemKey, Vec<tc::PTy>)>, CheckFail> {
-    let Some(module) = instance_module(r, item)? else {
-        return Ok(None);
-    };
-    resolve_instance_in(r, item, module, args, )
-}
 
 fn instance_module<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, item: ItemKey) -> Result<Option<LibKey>, CheckFail> {
     let container = match r.keys.origin(item) {

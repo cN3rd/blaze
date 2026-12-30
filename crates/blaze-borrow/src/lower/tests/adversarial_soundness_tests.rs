@@ -29,10 +29,6 @@ use blaze_typeck::{ExprId, FnPtrHeader, IntSuffix, ItemKey, LangItem, List, Mutb
 use crate::lower::{AdtFacts, CalleeFacts, Facts, Plant, Region, Variance};
 use super::region_fixture::{Decls, FnHead, P0, P1, checked, findings};
 
-/// Own the patched column until the fixture's borrowed view is finished.
-fn fixture_copy<T: Clone>(values: &[T]) -> Vec<T> {
-    values.to_vec()
-}
 
 #[derive(Default)]
 pub(super) struct AdvFacts {

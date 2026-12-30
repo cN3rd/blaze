@@ -486,32 +486,3 @@ pub(crate) fn decode(e: &Entry, bodies: &[u8], out: &mut [u64], vector: bool) {
         None => out.fill(0),
     }
 }
-
-/// What patched frame of reference (PFOR: Zukowski, Héman, Nes and Boncz, ICDE 2006) would
-/// save on a block over plain frame of reference, estimated: the width `b` that minimizes
-/// `n * b` plus, for each value that does not fit `b` bits, an exception of a 10-bit position
-/// and its remaining high bits; the bytes it would take and the plain `For` bytes. Not a
-/// scheme: the cost example prints it so the sample says whether exceptions pay.
-pub fn pfor_estimate(values: &[u64]) -> (usize, usize) {
-    let n = values.len();
-    let min = values.iter().copied().min().unwrap_or(0);
-    let max = values.iter().copied().max().unwrap_or(0);
-    let full = bits::width_of(max - min);
-    let mut by_width = [0usize; 65];
-    for &v in values {
-        by_width[usize::from(bits::width_of(v - min))] += 1;
-    }
-    let plain = ENTRY + bits::packed_len(n, full);
-    let mut best = plain;
-    let mut above = 0usize;
-    for b in (0..=usize::from(full)).rev() {
-        // Values wider than `b`: the exceptions at this width.
-        let bits = (n as u128) * (b as u128)
-            + (above as u128) * ((10 + usize::from(full) - b) as u128);
-        // Two bytes for the exception count beside `For`'s entry.
-        // At most 74 bits per input u64, so the byte count fits usize.
-        best = best.min(ENTRY + 2 + (((bits + 7) / 8) as usize));
-        above += by_width[b];
-    }
-    (best, plain)
-}

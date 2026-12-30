@@ -4977,26 +4977,3 @@ fn tok_size_and_word_table_invariants() {
         }
     }
 }
-
-fn error_defaults_are_production_only_in_rust_editions() {
-    assert_eq!(Rule::IgnoredFallibleResult.version(), 12);
-    for (rule, id, expr) in [
-        (Rule::LossyMapErr, 104, "r.map_err(|_: E| Other);"),
-        (Rule::IgnoredFallibleResult, 105, "let _ = w.write_all(bytes);"),
-    ] {
-        assert_eq!(rule.id(), id);
-        for step in [Step::Edition, Step::Strict] {
-            assert!(step.rules().runs(rule));
-            assert_eq!(step.levels().of(rule), Level::Error);
-        }
-        let only = RuleSet::only(&[rule]);
-        let body = fixture_text(format_args!("fn f() {{ {expr} }}"));
-        assert_eq!(found(&only, &body, FILE).len(), 1);
-        for attr in ["test", "cfg(test)"] {
-            let test = fixture_text(format_args!("#[{attr}] {body}"));
-            assert!(found(&only, &test, FILE).is_empty());
-        }
-        let quoted = fixture_text(format_args!("fn f() {{ stringify!({expr}); }}"));
-        assert!(found(&only, &quoted, FILE).is_empty());
-    }
-}

@@ -24,37 +24,9 @@ pub(crate) fn try_push<T>(out: &mut Vec<T>, value: T) -> Result<(), TryReserveEr
     Ok(())
 }
 
-pub(crate) fn try_string(capacity: usize) -> Result<String, TryReserveError> {
-    let mut text = String::new();
-    text.try_reserve_exact(capacity)?;
-    Ok(text)
-}
 
 pub(crate) fn try_push_str(out: &mut String, text: &str) -> Result<(), TryReserveError> {
     out.try_reserve(text.len())?;
     out.push_str(text);
-    Ok(())
-}
-
-/// Keep the original prefix on both failure and unwind.
-pub(crate) fn try_append<E>(
-    out: &mut String, append: impl FnOnce(&mut String) -> Result<(), E>,
-) -> Result<(), E> {
-    let prefix = out.len();
-    struct Rollback<'a> {
-        out: &'a mut String,
-        prefix: usize,
-        committed: bool,
-    }
-    impl Drop for Rollback<'_> {
-        fn drop(&mut self) {
-            if !self.committed {
-                self.out.truncate(self.prefix);
-            }
-        }
-    }
-    let mut rollback = Rollback { out, prefix, committed: false };
-    append(rollback.out)?;
-    rollback.committed = true;
     Ok(())
 }

@@ -1491,25 +1491,6 @@ fn a_call_names_its_callee() {
     assert!(text.lines().any(|l| l.contains("call") && l.contains("ref0")), "{text}");
 }
 
-fn assert_named_call_slots(built: &Built) {
-    let lir = built.func.view();
-    fixture_ok(blaze_lir::verify(lir), "verify named call");
-    let mut passed = Vec::new();
-    for block in 0..lir.blocks() {
-        for inst in lir.block(blaze_lir::Block(fixture_ok(u32::try_from(block), "block index"))) {
-            if lir.op(inst) == blaze_lir::Op::Call {
-                let mut operands = lir.operands(inst);
-                let _callee = operands.reference();
-                let _sig = operands.sig();
-                for value in operands.values().iter() {
-                    assert_eq!(lir.op(value.index()), blaze_lir::Op::Iconst);
-                    passed.push(lir.data.get(value.index()).copied());
-                }
-            }
-        }
-    }
-    assert_eq!(passed.as_slice(), &[Some(11), Some(22), Some(33)]);
-}
 
 
 

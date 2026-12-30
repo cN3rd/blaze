@@ -136,11 +136,6 @@ pub fn encode_to<T: Copy + Into<u64>>(
     Ok(layout.end)
 }
 
-pub fn encode_u32_to(
-    values: &[u32], out: &mut Vec<u8>,
-) -> Result<usize, EliasFanoError> {
-    encode_to(values, out)
-}
 
 pub fn encode_u64_to(
     values: &[u64], out: &mut Vec<u8>,

@@ -156,102 +156,11 @@ pub(crate) fn impl_item<S: Sink>(p: &mut Parser<'_, S>, stop_on_r_curly: bool) {
     item_or_macro(p, stop_on_r_curly, false, false);
 }
 
-/// Whether the parser is positioned at a Blaze-edition trait law item:
-/// `law <ident>([<params>]): <expr>;` or `law <ident><generics>([<params>]): <expr>;`.
-///
-/// Strictly bounded lookahead (`n <= 2`) and strictly gated on `p.blaze_comptime_enabled()`, so
-/// plain Rust editions (`2015`..`2024`, `Extensions::NONE`) never enter this branch. No valid Rust
-/// trait item starts with two consecutive `IDENT` tokens followed by `(` or `<` (`default`/`pure`/
-/// `comptime` modifiers are followed by `fn`/`type`/`const`, and macro calls by `!` or `::`).
-fn at_trait_law_item<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.at(IDENT) && p.nth_at(1, IDENT) && matches!(p.nth(2), L_PAREN | L_ANGLE)
-}
 
-/// Whether the parser is positioned at a Blaze-edition erased impl proof item:
-/// `proof <ident> = <expr_or_lean_ref>;`.
-///
-/// Strictly bounded lookahead (`n <= 2`) and strictly gated on `p.blaze_comptime_enabled()`. No
-/// valid Rust impl item starts with `IDENT IDENT =` (not `==` or `=>`).
-fn at_impl_proof_item<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.at_contextual_kw(PROOF_KW)
-        && p.nth_at(1, IDENT)
-        && p.nth_at(2, EQ)
-        && !p.nth_at(2, EQ2)
-        && !p.nth_at(2, FAT_ARROW)
-}
 
-/// Parses an erased `law <ident>([<params>]): <expr>;` specification inside a `trait` block
-/// (Blaze edition / extensions gated, bounded by parser recursion depth, erased before runtime
-/// codegen).
-fn trait_law_item<S: Sink>(p: &mut Parser<'_, S>) {
-    if p.with_depth(trait_law_item_here).is_none() {
-        depth_limit_error(p);
-    }
-}
 
-fn trait_law_item_here<S: Sink>(p: &mut Parser<'_, S>) {
-    assert!(at_trait_law_item(p));
-    let m = p.start();
-    // Contextual `law` lead identifier (verified as exact `"law"` during ZIR extraction).
-    p.bump(IDENT);
-    name(p);
-    generic_params::opt_generic_param_list(p);
-    if p.at(L_PAREN) {
-        params::param_list_fn_def(p, false);
-    } else {
-        p.error("expected `(` for trait law parameter list");
-    }
-    p.expect_token(COLON);
-    // Laws are part of the trait's verified specification: parse in full even in outline mode.
-    p.in_full(|p| {
-        expressions::expr(p);
-    });
-    p.expect_token(SEMICOLON);
-    m.complete(p, SPEC_CLAUSE);
-}
 
-/// Parses an erased `proof <ident> = <expr_or_lean_ref>;` item inside an `impl` block
-/// (Blaze edition / extensions gated, bounded by parser recursion depth, erased before runtime
-/// codegen).
-///
-/// Accepts either an external theorem reference (`lean:BlazeLir.LawfulTraits.nat_ord_refl`) or a
-/// proof expression (`auto`, algebraic witness, etc.).
-fn impl_proof_item<S: Sink>(p: &mut Parser<'_, S>) {
-    if p.with_depth(impl_proof_item_here).is_none() {
-        depth_limit_error(p);
-    }
-}
 
-fn impl_proof_item_here<S: Sink>(p: &mut Parser<'_, S>) {
-    assert!(at_impl_proof_item(p));
-    let m = p.start();
-    // Contextual `proof` lead identifier (verified as exact `"proof"` during ZIR extraction).
-    p.bump(IDENT);
-    name(p);
-    p.expect_token(EQ);
-    if p.at(IDENT) && p.nth_at(1, COLON) && !p.nth_at(1, COLON2) {
-        // External proof reference, e.g. `lean:BlazeLir.LawfulTraits.nat_ord_refl`.
-        p.bump(IDENT);
-        p.bump(COLON);
-        if p.at(IDENT) {
-            p.bump(IDENT);
-            while p.eat(DOT) {
-                if !p.eat(IDENT) {
-                    p.error("expected identifier segment in proof reference");
-                    break;
-                }
-            }
-        } else {
-            p.error("expected theorem path after proof scheme `:`");
-        }
-    } else {
-        p.in_full(|p| {
-            expressions::expr(p);
-        });
-    }
-    p.expect_token(SEMICOLON);
-    m.complete(p, SPEC_CLAUSE);
-}
 
 /// Parses `comptime for <ident> in <expr> { <assoc-items>* }` inside an `impl` block
 /// (Blaze edition / extensions gated, bounded by parser recursion depth).

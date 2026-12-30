@@ -533,22 +533,6 @@ fn question_mark_on_result_with_the_same_error_type() {
     assert_eq!(selected_impl(&fx, s.from_residual_tr, &mut c, ExprId(6)), Some(s.result_from_residual));
 }
 
-/// `fn propagate(x: Result<u8, Src>) -> Result<u8, Dst> { Ok(x?) }`.
-/// Use the actual Try and FromResidual impls, including the blanket identity From impl.
-fn check_union_question(src: &[PNode], dst: &[PNode]) -> (crate::fixture::Fx, crate::Checked<'static>, ExprId) {
-    let (mut fx, items) = rung_7c();
-    let mut error_ty = |members: &[PNode]| {
-        if let [one] = members {
-            return fx.ty(*one);
-        }
-        let types: Vec<_> = members.iter().map(|&member| fx.ty(member)).collect();
-        let list = fx.list(&types);
-        fx.ty(PNode::Union(list))
-    };
-    let source = error_ty(src);
-    let target = error_ty(dst);
-    check_result_question(fx, items, source, target)
-}
 
 fn check_result_question(
     mut fx: crate::fixture::Fx,
@@ -600,22 +584,6 @@ fn check_result_question(
     (fx, c, site)
 }
 
-/// UnionWiden stores the target, not a second copy of the tag map. Recover
-/// the mapping from the checked operand (the parameter x) and target lists.
-fn recorded_error_tags(c: &crate::Checked<'_>, target: crate::portable::PTy) -> Vec<usize> {
-    use crate::tests::success;
-    let types = c.types.view();
-    let Some(&operand) = c.expr_ty.first() else { panic!("missing x") };
-    let PNode::Adt(_, args) = success(types.node(operand)) else { panic!("expected Result") };
-    let &[_, source] = success(types.list(args)) else { panic!("expected two Result parameters") };
-    let PNode::Union(from) = success(types.node(source)) else { panic!("expected source union") };
-    let PNode::Union(to) = success(types.node(target)) else { panic!("expected target union") };
-    let destination = success(types.list(to));
-    success(types.list(from)).iter().map(|member| {
-        let Some(tag) = destination.iter().position(|ty| ty == member) else { panic!("missing member") };
-        tag
-    }).collect()
-}
 
 #[test]
 fn no_core_result_selects_from_residual_without_a_constructor_in_the_body() {

@@ -566,14 +566,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         self.finish_nominal_struct(f, e, inits, base, 1, 2, false)
     }
 
-    /// Whether ADT `k` is a braced nominal struct (eligible for `.{ ... }` inferred struct
-    /// literals).
-    fn is_braced_struct(&mut self, k: ItemKey) -> Result<bool, Stop> {
-        Ok(self.reads.adt(k)?.is_some_and(|adt| {
-            adt.kind == AdtKind::Struct
-                && adt.variants.first().is_some_and(|v| v.ctor == crate::world::CtorKind::Braces)
-        }))
-    }
 
     /// An enum-level attribute reserves new variants, not new fields on existing
     /// variants. The owning ADT always determines the crate, even for a ctor key.

@@ -1002,42 +1002,6 @@ fn int_literal(text: &str, r: Range) -> Result<Option<(u128, &str)>, Why> {
     Ok(has_digit.then_some((value, "")))
 }
 
-fn union_literal(
-    tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, literal: lf::UnionLiteral, bits: u32,
-) -> Result<PTy, tc::zir::Refused> {
-    use tc::zir::{Refused, parse_pattern_type, pattern_type};
-    let range = v.site(literal.range)?;
-    let text = v.text_at(literal.range)?;
-    let base = match literal.lit {
-        lf::Lit::Int(None) => PNode::Int(tc::IntTy::I32),
-        lf::Lit::Int(Some(lf::IntSuffix::Int(i))) => PNode::Int(i),
-        lf::Lit::Int(Some(lf::IntSuffix::Uint(u))) => PNode::Uint(u),
-        lf::Lit::Char => PNode::Char,
-        lf::Lit::Byte => PNode::Uint(tc::UintTy::U8),
-        lf::Lit::Bool(value) => {
-            let base = tys.intern(PNode::Bool)?;
-            let n = u128::from(value);
-            return Ok(tys.pattern(base, base, 1, &[(n, n)])?);
-        }
-        lf::Lit::Str => {
-            let bytes = crate::front_words::string_bytes(text)
-                .ok_or(Refused::Form { what: "invalid string literal in union", range })?;
-            let digest = blaze_ty::pat_ty::ConstPatMember::from_bytes(&bytes, text).digest128();
-            let string = tys.intern(PNode::Str)?;
-            let base = tys.intern(PNode::Ref(tc::Mutbl::Not, string))?;
-            return Ok(tys.pattern_const_set(base, &[digest])?);
-        }
-        lf::Lit::Float(_) | lf::Lit::CStr | lf::Lit::ByteStr(_) => {
-            return Err(Refused::Form { what: "unsupported singleton in union", range });
-        }
-    };
-    let base = tys.intern(base)?;
-    let written = format!("_ is {text}");
-    let pattern = parse_pattern_type(&written, range)?;
-    pattern_type(tys, base, &pattern, bits, range, &mut |_| {
-        Err(Refused::Form { what: "expected a singleton literal", range })
-    })
-}
 
 /// Enclosing head-item text coordinates for an [`ExpandedOwner`] when `Builder::owner` holds the
 /// unexpanded head text containing the macro call.

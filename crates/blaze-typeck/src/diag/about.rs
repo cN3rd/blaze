@@ -92,17 +92,6 @@ impl About {
         About::Path { last }
     }
 
-    /// Two conflicting `with` bindings in the same scope frame for a scoped behavioral trait `using` param.
-    pub(crate) const fn ambiguous_scoped(
-        expected: Ty,
-        name: Name,
-        first_name: Name,
-        first_range: Range,
-        second_name: Name,
-        second_range: Range,
-    ) -> About {
-        About::AmbiguousScoped { expected, name, first_name, first_range, second_name, second_range }
-    }
 }
 
 impl PendingDiag {

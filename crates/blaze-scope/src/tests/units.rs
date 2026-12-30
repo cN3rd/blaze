@@ -135,19 +135,6 @@ fn graph(units: Vec<Unit>) -> UnitGraph {
     UnitGraph { units, resolver: Resolver::V3, meta: std::vec::Vec::new(), left_out: std::vec::Vec::new() }
 }
 
-const LOCK_OWN: &str = r#"version = 4
-[[package]]
-name = "app"
-version = "1.0.0"
-dependencies = ["blaze-own"]
-[[package]]
-name = "blaze-own"
-version = "1.0.0"
-dependencies = ["leaf"]
-[[package]]
-name = "leaf"
-version = "1.0.0"
-"#;
 
 #[test]
 fn binary_and_integration_tests_with_the_same_name_have_distinct_keys() {

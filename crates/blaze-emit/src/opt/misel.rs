@@ -3574,25 +3574,16 @@ impl InstSelSoa {
         &self.inst_block
     }
 
-    fn inst_blocks_mut(&mut self) -> &mut [u32] {
-        &mut self.inst_block
-    }
 
     fn const_u64s(&self) -> &[Option<u64>] {
         &self.const_u64
     }
 
-    fn const_u64s_mut(&mut self) -> &mut [Option<u64>] {
-        &mut self.const_u64
-    }
 
     fn use_counts(&self) -> &[u32] {
         &self.use_count
     }
 
-    fn use_counts_mut(&mut self) -> &mut [u32] {
-        &mut self.use_count
-    }
 
     fn flags(&self) -> &[SelInstFlags] {
         &self.flags
@@ -3606,9 +3597,6 @@ impl InstSelSoa {
         &self.pattern
     }
 
-    fn patterns_mut(&mut self) -> &mut [SelPattern] {
-        &mut self.pattern
-    }
 }
 
 /// The result type distinguishes i128 halves from overflow/cmpxchg value and flag.
@@ -11378,37 +11366,16 @@ impl PatternScratchSoa {
         )
     }
 
-    fn peel_children(&self) -> &[u32] {
-        &self.peel_child
-    }
 
-    fn peel_children_mut(&mut self) -> &mut [u32] {
-        &mut self.peel_child
-    }
 
-    fn aux_counts(&self) -> &[u32] {
-        &self.aux_count
-    }
 
-    fn aux_counts_mut(&mut self) -> &mut [u32] {
-        &mut self.aux_count
-    }
 
-    fn ptr_use_lens(&self) -> &[u8] {
-        &self.ptr_use_len
-    }
 
-    fn ptr_use_lens_mut(&mut self) -> &mut [u8] {
-        &mut self.ptr_use_len
-    }
 
     fn ptr_uses(&self) -> &[[u32; MAX_ADDR_FOLD_USES]] {
         &self.ptr_uses
     }
 
-    fn ptr_uses_mut(&mut self) -> &mut [[u32; MAX_ADDR_FOLD_USES]] {
-        &mut self.ptr_uses
-    }
 }
 
 /// Identify the lanes of one 128 -> 64 shuffle, including masks indexing either
