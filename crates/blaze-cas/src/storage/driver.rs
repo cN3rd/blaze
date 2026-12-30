@@ -4,19 +4,16 @@ use std::{
     collections::BTreeMap,
     io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 use blaze_core::{
-    Completion, DirName, Done, Driver, Effect, Extent, FileName, IoError, Mapping, Meta, Tag,
+    Completion, DirName, Done, Driver, Effect, FileName, IoError, Mapping, Meta, Tag,
     boot::{Boot, NoBoot},
     wait::Deadline,
 };
 
 use super::Storage;
-
-static REPLACEMENT: AtomicU64 = AtomicU64::new(0);
 
 pub struct StorageDriver<S: Storage> {
     storage: S,
@@ -54,22 +51,11 @@ impl<S: Storage> StorageDriver<S> {
 
     fn replace(&self, path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
         self.parent(path)?;
-        let number = REPLACEMENT.fetch_add(1, Ordering::Relaxed);
-        let temp = path.with_file_name(format!(".blaze-{}-{number}.tmp", std::process::id()));
-        self.storage.write(&temp, bytes)?;
         if durable {
-            self.storage.sync(&temp)?;
+            self.storage.write(path, bytes)
+        } else {
+            self.storage.write_unsynced(path, bytes)
         }
-        if let Err(error) = self.storage.rename(&temp, path) {
-            let _ = self.storage.remove(&temp);
-            return Err(error);
-        }
-        if durable {
-            self.storage.sync_dir(
-                path.parent().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?,
-            )?;
-        }
-        Ok(())
     }
 
     fn listed(&self, dir: &DirName, result: &mut Vec<(FileName, Meta)>) -> io::Result<()> {
@@ -117,24 +103,22 @@ impl<S: Storage> StorageDriver<S> {
                 Ok(Done::Read(bytes))
             }
             Effect::Map { file, extent, .. } => {
-                let bytes = self.storage.read(&self.file(&file))?;
-                let bytes = match extent {
-                    Extent::Whole => bytes.as_slice(),
-                    Extent::Range { at, len } => {
-                        let at = usize::try_from(at)
-                            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-                        let len = usize::try_from(len)
-                            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-                        bytes
-                            .get(
-                                at..at
-                                    .checked_add(len)
-                                    .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?,
-                            )
-                            .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?
-                    }
-                };
-                Ok(Done::Mapped(Mapping::copy(bytes)))
+                Ok(Done::Mapped(Mapping::owned(self.storage.map(&self.file(&file), extent)?)))
+            }
+            Effect::MapWrite { file, len, .. } => {
+                Ok(Done::MappedWrite(blaze_core::MappingWrite::owned(self.storage.map_write(&self.file(&file), len)?)))
+            }
+            Effect::Allocate { file, len, .. } => {
+                self.storage.allocate(&self.file(&file), len)?;
+                Ok(Done::Allocated)
+            }
+            Effect::TruncateExisting { file, len, .. } => {
+                self.storage.truncate_existing(&self.file(&file), len)?;
+                Ok(Done::Truncated)
+            }
+            Effect::SyncExisting { file, .. } => {
+                self.storage.sync_existing(&self.file(&file))?;
+                Ok(Done::Synced)
             }
             Effect::Truncate { file, len, .. } => {
                 let path = self.file(&file);
@@ -167,7 +151,7 @@ impl<S: Storage> StorageDriver<S> {
                 Ok(Done::Synced)
             }
             Effect::Barrier { file, .. } => {
-                self.storage.sync(&self.file(&file))?;
+                self.storage.barrier(&self.file(&file))?;
                 Ok(Done::Ordered)
             }
             Effect::SyncDir { dir, .. } => {
@@ -179,18 +163,10 @@ impl<S: Storage> StorageDriver<S> {
                 let to = self.file(&to);
                 self.parent(&to)?;
                 self.storage.rename(&from, &to)?;
-                if let Some(parent) = from.parent() {
-                    self.storage.sync_dir(parent)?;
-                }
-                if to.parent() != from.parent() {
-                    self.storage.sync_dir(
-                        to.parent().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?,
-                    )?;
-                }
                 Ok(Done::Renamed)
             }
             Effect::RenameUnsynced { from, to, .. } => {
-                self.storage.rename(&self.file(&from), &self.file(&to))?;
+                self.storage.rename_unsynced(&self.file(&from), &self.file(&to))?;
                 Ok(Done::Renamed)
             }
             Effect::Remove { file, .. } => {
@@ -236,6 +212,8 @@ impl<S: Storage> StorageDriver<S> {
                 Ok(Done::Unlocked)
             }
             Effect::Timer { after, .. } => {
+                // The CAS retry timer has no filesystem operation. The driver compatibility
+                // layer still needs to keep its own clock and completion for that effect.
                 std::thread::sleep(after);
                 Ok(Done::Fired)
             }
@@ -276,10 +254,80 @@ impl<S: Storage> Driver for StorageDriver<S> {
     }
 
     fn boot(&self) -> Result<Boot, NoBoot> {
-        Err(NoBoot { source: "storage", why: "no boot identity".into() })
+        self.storage.boot()
     }
 
     fn direct_mmap_root(&self) -> Option<String> {
         self.storage.supports_direct_mmap().then(|| self.root.to_string_lossy().into_owned())
     }
+
+    fn storage_backed(&self) -> bool { true }
+
+    fn storage_head(&self, file: &FileName, len: usize) -> Option<io::Result<Option<(Meta, Vec<u8>)>>> {
+        Some(self.storage.read_identity(&self.file(file), len).map(|read| read.map(|(f, bytes)| (Meta {
+            len: f.len, dir: f.dir, modified_ns: f.modified_ns, changed_ns: f.changed_ns, ino: f.ino, dev: f.dev,
+        }, bytes))))
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct FaultDriver {
+    inner: StorageDriver<super::FaultStorage>,
+    disk: super::FaultStorage,
+    root: PathBuf,
+    written: u64,
+    fail: u32,
+    rng: rand_xoshiro::SplitMix64,
+}
+
+#[cfg(test)]
+impl FaultDriver {
+    pub fn new(seed: u64, faults: blaze_core::sim::Faults) -> Self {
+        use rand_xoshiro::rand_core::SeedableRng;
+        let disk = super::FaultStorage::seeded(seed);
+        Self { inner: StorageDriver::new("/sim", disk.clone()), disk, root: "/sim".into(), written: 0, fail: faults.fail_one_in, rng: rand_xoshiro::SplitMix64::seed_from_u64(seed) }
+    }
+    fn path(&self, file: &FileName) -> PathBuf { self.root.join(file.as_str()) }
+    pub fn crash(&mut self) { self.inner.completions.clear(); self.inner.locks.clear(); self.disk.crash(); }
+    pub fn processes_died(&mut self) { self.disk.processes_died(); }
+    pub fn advance(&mut self, by: Duration) { self.disk.advance(by); }
+    pub fn wall_ns(&self) -> u64 { self.disk.wall_ns() }
+    pub fn contents(&self, file: &FileName) -> Vec<u8> { self.disk.contents(&self.path(file)) }
+    pub fn exists(&self, file: &FileName) -> bool { self.disk.exists(&self.path(file)) }
+    pub fn change(&mut self, file: &FileName, bytes: &[u8]) { self.disk.change(&self.path(file), bytes); }
+    pub fn delete(&mut self, file: &FileName) { self.disk.delete(&self.path(file)); }
+    pub fn rot(&mut self, file: &FileName, at: u64, bytes: &[u8]) { self.disk.rot(&self.path(file), at, bytes); }
+    pub fn fail_syncs(&mut self, dir: FileName) { self.disk.fail_syncs(&self.path(&dir)); }
+    pub fn repair_syncs(&mut self) { self.disk.repair_syncs(); }
+    pub fn fill(&mut self, dir: FileName, room: u64) { self.disk.fill(&self.path(&dir), room); }
+    pub fn heal(&mut self) { self.fail = 0; self.disk.repair_syncs(); }
+    pub fn bytes_written(&self) -> u64 { self.written }
+    pub fn mkdir(&mut self, dir: &FileName) { self.disk.mkdir(&self.path(dir)); }
+}
+
+#[cfg(test)]
+impl Driver for FaultDriver {
+    fn submit(&mut self, effects: &mut Vec<Effect>) {
+        use rand_xoshiro::rand_core::Rng;
+        let mut remaining = Vec::new();
+        for effect in effects.drain(..) {
+            if self.fail != 0 && self.rng.next_u64() % u64::from(self.fail) == 0 {
+                self.inner.completions.push(Completion { tag: effect.tag(), done: Done::Failed(IoError("injected fault".into())) });
+                continue;
+            }
+            match &effect {
+                Effect::Append { bytes, .. } | Effect::Write { bytes, .. } | Effect::WriteUnsynced { bytes, .. } | Effect::WriteAt { bytes, .. } => self.written += bytes.len() as u64,
+                _ => {}
+            }
+            remaining.push(effect);
+        }
+        self.inner.submit(&mut remaining);
+    }
+    fn poll(&mut self, out: &mut Vec<Completion>, until: Deadline) -> usize { self.inner.poll(out, until) }
+    fn in_flight(&self) -> usize { self.inner.in_flight() }
+    fn now(&self) -> Duration { self.inner.now() }
+    fn wall_ns(&self) -> u64 { self.inner.wall_ns() }
+    fn boot(&self) -> Result<Boot, NoBoot> { self.inner.boot() }
+    fn storage_backed(&self) -> bool { true }
+    fn storage_head(&self, file: &FileName, len: usize) -> Option<io::Result<Option<(Meta, Vec<u8>)>>> { self.inner.storage_head(file, len) }
 }

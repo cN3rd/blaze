@@ -3958,6 +3958,37 @@ fn storage_driver_crash_cuts_never_expose_uncommitted_records() {
 }
 
 #[test]
+fn storage_head_identity_reconciles_a_concurrent_publish_at_every_write_boundary() {
+    use crate::storage::{FaultStorage, Storage, StorageDriver};
+    let head = Path::new("/sim/plain/head");
+    for boundary in 0..48 {
+        let root = test_root();
+        let disk = FaultStorage::seeded(400 + boundary);
+        let open = |n| Driven::with(StorageDriver::new("/sim", disk.clone()), Path::new("/sim"), cfg(n, n + 1, true, &root), &root);
+        let mut first = must_ok(open(1), "first writer");
+        must_ok(first.put(key(1), Namespace::LOCAL, TAG, &value(1)), "old put");
+        must_ok(first.commit_with(&[]), "old commit");
+        let mut reader = must_ok(open(2), "reader");
+        let old = must_some(must_ok(reader.head_identity_on_disk(), "old head"), "old identity");
+        let mut writer = must_ok(open(3), "concurrent writer");
+        must_ok(writer.put(key(2), Namespace::LOCAL, TAG, &value(2)), "new put");
+        writer.cut(Some(Cut::After(boundary as u32)));
+        let _ = writer.commit_with(&[]);
+        let bytes = disk.contents(head);
+        let expected = match format::read_head(&bytes) {
+            format::HeadRead::Committed(slot, _, _) => slot.generation,
+            _ => panic!("committed head disappeared"),
+        };
+        let old_inode = disk.stat(head).unwrap().unwrap().ino;
+        disk.write(head, &bytes).unwrap();
+        let got = must_some(must_ok(reader.head_identity_on_disk(), "read across publish"), "new identity");
+        assert_eq!(got.generation, expected, "boundary {boundary}");
+        assert_ne!(got.ino, old_inode, "boundary {boundary}");
+        assert!(got.generation >= old.generation);
+    }
+}
+
+#[test]
 fn standard_storage_reopens_a_committed_record() {
     use crate::storage::{StdStorage, StorageDriver};
     let path = std::path::PathBuf::from(format!(".work/cas-standard-storage-{}", std::process::id()));

@@ -1934,12 +1934,17 @@ pub struct Mapping(std::sync::Arc<Held>);
 enum Held {
     /// A file mapped by [`Effect::Map`].
     File(fs::Mapped),
+    Owned(std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>),
     /// Bytes copied into blocks of sixteen-byte alignment: an image's records need their buffer
     /// that aligned (`blaze_format::ALIGN`), as a mapped file's page is.
     Copied(raw::Aligned),
 }
 
 impl Mapping {
+    pub fn owned(bytes: impl AsRef<[u8]> + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(Held::Owned(std::sync::Arc::new(bytes))))
+    }
+
     pub(crate) fn file(mapped: fs::Mapped) -> Mapping {
         Mapping(std::sync::Arc::new(Held::File(mapped))) // alloc: one per file mapped, at open
     }
@@ -1967,6 +1972,7 @@ impl Mapping {
         match &*self.0 {
             Held::File(mapped) => mapped.bytes(),
             Held::Copied(copied) => copied.bytes(),
+            Held::Owned(bytes) => bytes.as_ref().as_ref(),
         }
     }
 
@@ -1976,7 +1982,7 @@ impl Mapping {
     pub(crate) fn slack(&self) -> usize {
         match &*self.0 {
             Held::File(mapped) => mapped.slack(),
-            Held::Copied(_) => 0,
+            Held::Copied(_) | Held::Owned(_) => 0,
         }
     }
 
@@ -1990,7 +1996,7 @@ impl Mapping {
     pub(crate) fn advise(&self, advice: MapAdvice) -> std::io::Result<()> {
         match &*self.0 {
             Held::File(mapped) => mapped.advise(advice),
-            Held::Copied(_) => Ok(()),
+            Held::Copied(_) | Held::Owned(_) => Ok(()),
         }
     }
 }
@@ -2003,12 +2009,16 @@ pub struct MappingWrite(Writable);
 
 enum Writable {
     File(fs::MappedWrite),
+    Owned(Box<dyn MappingBytes>),
     /// The simulation's: the bytes, put into the slot the simulator holds when dropped.
     Sim {
         bytes: Vec<u8>,
         back: sim::Drawn,
     },
 }
+
+pub trait MappingBytes: AsRef<[u8]> + AsMut<[u8]> + Send + Sync {}
+impl<T: AsRef<[u8]> + AsMut<[u8]> + Send + Sync> MappingBytes for T {}
 
 impl Drop for Writable {
     fn drop(&mut self) {
@@ -2019,6 +2029,10 @@ impl Drop for Writable {
 }
 
 impl MappingWrite {
+    pub fn owned(bytes: impl MappingBytes + 'static) -> Self {
+        Self(Writable::Owned(Box::new(bytes)))
+    }
+
     pub(crate) fn file(mapped: fs::MappedWrite) -> MappingWrite {
         MappingWrite(Writable::File(mapped))
     }
@@ -2032,6 +2046,7 @@ impl MappingWrite {
         match &mut self.0 {
             Writable::File(mapped) => mapped.bytes_mut(),
             Writable::Sim { bytes, .. } => bytes,
+            Writable::Owned(bytes) => bytes.as_mut().as_mut(),
         }
     }
 
@@ -2039,6 +2054,7 @@ impl MappingWrite {
         match &self.0 {
             Writable::File(mapped) => mapped.len(),
             Writable::Sim { bytes, .. } => bytes.len(),
+            Writable::Owned(bytes) => bytes.as_ref().as_ref().len(),
         }
     }
 
@@ -2070,6 +2086,7 @@ impl Clone for MappingWrite {
         let bytes = match &self.0 {
             Writable::File(mapped) => mapped.bytes().to_vec(),
             Writable::Sim { bytes, .. } => bytes.clone(),
+            Writable::Owned(bytes) => bytes.as_ref().as_ref().to_vec(),
         };
         // A slot no simulator drains.
         MappingWrite::sim(bytes, std::sync::Arc::new(parking_lot::Mutex::new(None)))
@@ -2663,6 +2680,12 @@ pub trait Driver {
     fn direct_mmap_root(&self) -> Option<String> {
         None
     }
+
+    /// Temporary bridge for a store already backed by synchronous storage.
+    fn storage_head(&self, _file: &FileName, _len: usize) -> Option<std::io::Result<Option<(Meta, Vec<u8>)>>> {
+        None
+    }
+    fn storage_backed(&self) -> bool { false }
 }
 
 /// The system's wall clock now, in nanoseconds since the Unix epoch: what every native

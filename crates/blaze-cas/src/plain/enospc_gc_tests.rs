@@ -29,7 +29,8 @@ use core::time::Duration;
 use std::alloc::Global;
 use std::collections::{BTreeMap, BTreeSet};
 
-use blaze_core::sim::{Faults, Sim};
+use blaze_core::sim::Faults;
+use crate::storage::FaultDriver as Sim;
 use blaze_core::wait::Deadline;
 use blaze_core::{Driver, Effect, FileName};
 use blaze_ids::ContentId;

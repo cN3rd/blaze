@@ -25,9 +25,10 @@ use core::time::Duration;
 
 use blaze_core::{
     Driver, FileName,
-    sim::{Faults, Sim},
+    sim::Faults,
     wait::Deadline,
 };
+use crate::storage::FaultDriver as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use foldhash::fast::FixedState as BuildKeyHasher;

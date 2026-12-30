@@ -107,6 +107,7 @@ impl Named {
     }
 }
 
+#[derive(Clone)]
 struct FaultState {
     files: BTreeMap<PathBuf, Image>,
     names: Vec<(Named, u64)>,
@@ -156,6 +157,13 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 }
 
 impl FaultStorage {
+    #[cfg(test)]
+    pub(crate) fn fork(&self, seed: u64) -> Self {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        state.rng = SplitMix64::seed_from_u64(seed);
+        Self { state: Arc::new(Mutex::new(state)) }
+    }
+
     pub fn seeded(seed: u64) -> Self {
         let mut boots = SplitMix64::seed_from_u64(seed ^ 0xB007_B007_B007_B007);
         let boot = boot(&mut boots);
@@ -194,6 +202,11 @@ impl FaultStorage {
         self.state.lock().unwrap_or_else(|error| error.into_inner()).files.get(path).map(Image::contents).unwrap_or_default()
     }
     pub fn exists(&self, path: &Path) -> bool { self.state.lock().unwrap_or_else(|error| error.into_inner()).files.contains_key(path) }
+    pub fn mkdir(&self, path: &Path) {
+        let mut s = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let child = path.join(".directory");
+        s.made(&child);
+    }
     pub fn change(&self, path: &Path, bytes: &[u8]) {
         let mut s = self.state.lock().unwrap_or_else(|error| error.into_inner());
         s.outside_named(path);
@@ -374,6 +387,21 @@ impl Drop for FaultLock {
 }
 
 impl Storage for FaultStorage {
+    fn read_identity(&self, path: &Path, len: usize) -> io::Result<Option<(FileFacts, Vec<u8>)>> {
+        let mut s = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let short = s.read_fault(path)?;
+        let Some(file) = s.files.get(path) else {
+            if path == Path::new("") || path == Path::new(".") || path == Path::new("/") || s.files.keys().any(|name| name.starts_with(path)) {
+                return Ok(Some((FileFacts { dir: true, ino: 1, dev: 1, ..FileFacts::default() }, Vec::new())));
+            }
+            return Ok(None);
+        };
+        let facts = FileFacts { len: file.len_after(file.ops.len()) as u64, dir: false, modified_ns: file.modified, changed_ns: file.changed, ino: file.ino + 1, dev: 1 };
+        let mut bytes = file.contents();
+        bytes.truncate(len);
+        if short && !bytes.is_empty() { bytes.pop(); }
+        Ok(Some((facts, bytes)))
+    }
     fn read_at(&self, path: &Path, at: u64, out: &mut [u8]) -> io::Result<usize> {
         let mut s = self.state.lock().unwrap_or_else(|error| error.into_inner());
         let short = s.read_fault(path)?;

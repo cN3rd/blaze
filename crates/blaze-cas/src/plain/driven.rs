@@ -298,6 +298,7 @@ pub struct HeadIdentity {
 /// effect queues stay blaze-core's process-heap vectors (`Driver::submit`, `Driver::poll`).
 pub struct Driven<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
     driver: D,
+    storage: Option<StorageDriver<StdStorage>>,
     root: PathBuf,
     core: Plain<A>,
     effects: Vec<Effect>,
@@ -551,8 +552,12 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
 
     fn bare(driver: D, root: &Path, mut core: Plain<A>) -> Driven<D, A> {
         core.set_stream_commits(true);
+        let storage = if driver.storage_backed() { None } else {
+            driver.direct_mmap_root().map(|root| StorageDriver::new(root, StdStorage::default()))
+        };
         Driven {
             driver,
+            storage,
             root: root.to_owned(),
             core,
             effects: Vec::new(),
@@ -662,12 +667,18 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         #[cfg(test)]
         let flipped_from = self.core.generation();
         loop {
-            self.driver.submit(&mut self.effects);
-            if self.driver.in_flight() == 0 {
+            if let Some(storage) = &mut self.storage {
+                storage.submit(&mut self.effects);
+            } else {
+                self.driver.submit(&mut self.effects);
+            }
+            let in_flight = self.storage.as_ref().map_or_else(|| self.driver.in_flight(), Driver::in_flight);
+            if in_flight == 0 {
                 break;
             }
             let stall = Deadline::after(since, STALL);
-            let got = self.driver.poll(&mut self.done, stall);
+            let got = if let Some(storage) = &mut self.storage { storage.poll(&mut self.done, stall) }
+                else { self.driver.poll(&mut self.done, stall) };
             if got == 0 && stall.passed(self.driver.now()) {
                 // Effects in flight and no completion for [`STALL`].
                 return Err(StoreError::Stalled { waited_for: what });
@@ -1377,13 +1388,21 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
     /// opens or mmaps, bounded allocation) alongside a path-based `Stat` and returns the
     /// reset-safe [`HeadIdentity`] on disk (`None` when fresh or missing).
     pub fn head_identity_on_disk(&mut self) -> Result<Option<HeadIdentity>, StoreError> {
-        let first = self.driver_tags();
-        let stat_tag = EffectTag(first);
-        let read_tag = EffectTag(first + 1);
+        let head = self.core.head_file().clone();
         if self.driver.in_flight() != 0 || !self.own.is_empty() || !self.effects.is_empty() {
             return Err(StoreError::Busy { phase: "reading the head generation" });
         }
-        let head = self.core.head_file().clone();
+        if let Some(storage) = &self.storage {
+            if let Some(result) = storage.storage_head(&head, format::HEAD_LEN + 1) {
+                return head_identity_result(result);
+            }
+        }
+        if let Some(result) = self.driver.storage_head(&head, format::HEAD_LEN + 1) {
+            return head_identity_result(result);
+        }
+        let first = self.driver_tags();
+        let stat_tag = EffectTag(first);
+        let read_tag = EffectTag(first + 1);
         // `Effect::Stat` always resolves `head` by path (`OP_STATX` on Linux `io_uring`), whereas
         // `Effect::Read` may read from a kept descriptor in `Uring::names` if `head` was
         // unlinked externally (e.g. `blaze clean --store`). Carrying `(dev, ino)` from `Stat`
@@ -1438,20 +1457,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         let Some(bytes) = read_bytes else {
             return Err(StoreError::Unfinished { what: "reading the head generation" });
         };
-        match format::read_head(&bytes) {
-            format::HeadRead::Committed(newest, _, _) => Ok(Some(HeadIdentity {
-                generation: newest.generation,
-                log: newest.log,
-                manifest_at: newest.manifest_at,
-                manifest_len: newest.manifest_len,
-                manifest_crc: newest.manifest_crc,
-                dev,
-                ino,
-            })),
-            format::HeadRead::Fresh { .. } => Ok(None),
-            format::HeadRead::Version { found, .. } => Err(StoreError::Format { what: format::HEAD_SLOT, found, wanted: format::FORMAT }),
-            format::HeadRead::Refused(why) => Err(why),
-        }
+        head_identity((dev, ino), &bytes)
     }
 
     /// Reads only the fixed [`format::HEAD_LEN`] bytes of `head` through the driver (zero segment
@@ -1718,6 +1724,25 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
     pub fn publish(&mut self, ids: Vec<u64, A>) -> Result<(), StoreError> {
         self.core.publish(ids, &mut self.effects)?;
         self.run("marking segments published")
+    }
+}
+
+fn head_identity_result(result: std::io::Result<Option<(blaze_core::Meta, Vec<u8>)>>) -> Result<Option<HeadIdentity>, StoreError> {
+    let read = result.map_err(|e| StoreError::Io { doing: "reading the head generation", file: StoreFile::Head, error: e.to_string() })?;
+    let Some((meta, bytes)) = read else { return Ok(None); };
+    if meta.dir { return Err(StoreError::Other { what: "the store head is a directory" }); }
+    head_identity((meta.dev, meta.ino), &bytes)
+}
+
+fn head_identity((dev, ino): (u64, u64), bytes: &[u8]) -> Result<Option<HeadIdentity>, StoreError> {
+    match format::read_head(bytes) {
+        format::HeadRead::Committed(newest, _, _) => Ok(Some(HeadIdentity {
+            generation: newest.generation, log: newest.log, manifest_at: newest.manifest_at,
+            manifest_len: newest.manifest_len, manifest_crc: newest.manifest_crc, dev, ino,
+        })),
+        format::HeadRead::Fresh { .. } => Ok(None),
+        format::HeadRead::Version { found, .. } => Err(StoreError::Format { what: format::HEAD_SLOT, found, wanted: format::FORMAT }),
+        format::HeadRead::Refused(why) => Err(why),
     }
 }
 

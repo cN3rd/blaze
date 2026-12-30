@@ -5,9 +5,10 @@ use std::path::Path;
 
 use blaze_core::{
     Completion, Done, Driver, Effect, FileName, IoError,
-    sim::{Faults, Sim},
+    sim::Faults,
     wait::Deadline,
 };
+use crate::storage::FaultDriver as Sim;
 use blaze_ids::{
     ContentId,
     extent::{

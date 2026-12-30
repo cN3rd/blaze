@@ -26,9 +26,10 @@ use std::alloc::Global;
 
 use blaze_core::{
     Completion, Driver, Effect, FileName,
-    sim::{Faults, Sim},
+    sim::Faults,
     wait::Deadline,
 };
+use crate::storage::FaultDriver as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag, TagReach, reach_of},

@@ -20,9 +20,10 @@ use std::{alloc::System, collections::BTreeMap, fmt, path::Path, time::Duration}
 
 use blaze_core::{
     Boot, Completion, DirName, Done, Driver, Effect, FileName, IoError, NoBoot, Tag as EffectTag,
-    sim::{Faults, Sim},
+    sim::Faults,
     wait::Deadline,
 };
+use crate::storage::FaultDriver as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 

@@ -26,7 +26,6 @@ blaze-ids.workspace = true
 blake3.workspace = true
 # Integer conversions that say what they do, in place of `try_from(..).unwrap_or(..)`.
 blaze-keyed.workspace = true
-blaze-machine.workspace = true
 crossbeam-queue.workspace = true
 # `store.json`, decoded directly into its typed value.
 serde.workspace = true

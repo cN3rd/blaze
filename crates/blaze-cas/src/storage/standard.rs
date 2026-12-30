@@ -63,6 +63,7 @@ impl StdStorage {
                 Err(error) => return Err(error),
             }
         }
+
         let mut file = file.ok_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, "no temporary storage name"))?;
         let result = (|| {
             file.write_all(bytes)?;
@@ -77,7 +78,47 @@ impl StdStorage {
     }
 }
 
+fn facts(meta: &fs::Metadata) -> FileFacts {
+    let modified_ns = meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .and_then(|time| u64::try_from(time.as_nanos()).ok()).unwrap_or(0);
+    #[cfg(unix)]
+    let (changed_ns, ino, dev) = {
+        use std::os::unix::fs::MetadataExt;
+        ((meta.ctime() as u64).saturating_mul(1_000_000_000).saturating_add(meta.ctime_nsec() as u64), meta.ino(), meta.dev())
+    };
+    #[cfg(not(unix))]
+    let (changed_ns, ino, dev) = (0, 0, 0);
+    FileFacts { len: meta.len(), dir: meta.is_dir(), modified_ns, changed_ns, ino, dev }
+}
+
 impl Storage for StdStorage {
+    fn read_identity(&self, path: &Path, len: usize) -> io::Result<Option<(FileFacts, Vec<u8>)>> {
+        let file = match File::open(self.path(path)?) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let meta = file.metadata()?;
+        if meta.is_dir() { return Ok(Some((facts(&meta), Vec::new()))); }
+        let mut bytes = vec![0; len];
+        let mut got = 0;
+        while got < len {
+            #[cfg(unix)]
+            let n = { use std::os::unix::fs::FileExt; file.read_at(&mut bytes[got..], got as u64) };
+            #[cfg(windows)]
+            let n = { use std::os::windows::fs::FileExt; file.seek_read(&mut bytes[got..], got as u64) };
+            #[cfg(not(any(unix, windows)))]
+            let n = { use std::io::{Read, Seek}; let mut file = &file; file.seek(io::SeekFrom::Start(got as u64))?; file.read(&mut bytes[got..]) };
+            match n {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        bytes.truncate(got);
+        Ok(Some((facts(&meta), bytes)))
+    }
     fn read_at(&self, path: &Path, at: u64, out: &mut [u8]) -> io::Result<usize> {
         let file = File::open(self.path(path)?)?;
         if out.is_empty() { return Ok(0); }
@@ -237,16 +278,7 @@ impl Storage for StdStorage {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
-        let modified_ns = meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .and_then(|time| u64::try_from(time.as_nanos()).ok()).unwrap_or(0);
-        #[cfg(unix)]
-        let (changed_ns, ino, dev) = {
-            use std::os::unix::fs::MetadataExt;
-            ((meta.ctime() as u64).saturating_mul(1_000_000_000).saturating_add(meta.ctime_nsec() as u64), meta.ino(), meta.dev())
-        };
-        #[cfg(not(unix))]
-        let (changed_ns, ino, dev) = (0, 0, 0);
-        Ok(Some(FileFacts { len: meta.len(), dir: meta.is_dir(), modified_ns, changed_ns, ino, dev }))
+        Ok(Some(facts(&meta)))
     }
 
     fn lock(&self, path: &Path, mode: LockMode) -> io::Result<LockResult> {

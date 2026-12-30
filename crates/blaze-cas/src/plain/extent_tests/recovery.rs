@@ -5,8 +5,9 @@ use std::path::Path;
 
 use blaze_core::{
     FileName,
-    sim::{Faults, Sim},
+    sim::Faults,
 };
+use crate::storage::FaultDriver as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::store::StoreError;
 use std::alloc::Global;

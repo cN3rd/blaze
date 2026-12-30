@@ -7,7 +7,11 @@ use std::{io, path::{Path, PathBuf}};
 pub use blaze_core::{Boot, Extent, LockMode, NoBoot};
 
 mod driver;
+#[cfg(test)]
+pub(crate) use driver::FaultDriver;
 pub mod fault;
+#[cfg(test)]
+mod every_cut;
 pub mod standard;
 pub use driver::StorageDriver;
 pub use fault::{FaultStorage, SECTOR};
@@ -65,6 +69,10 @@ impl Map {
     }
 }
 
+impl AsRef<[u8]> for Map {
+    fn as_ref(&self) -> &[u8] { self.bytes() }
+}
+
 /// One writer of a new, zero-initialized file; dropping it publishes its writes to the
 /// page cache, not to stable storage. Call `sync` or `barrier` as appropriate.
 pub struct MapWrite(MapWriteInner);
@@ -81,6 +89,19 @@ impl MapWrite {
             MapWriteInner::Bytes(bytes, _) => bytes,
         }
     }
+}
+
+impl AsRef<[u8]> for MapWrite {
+    fn as_ref(&self) -> &[u8] {
+        match &self.0 {
+            MapWriteInner::File(map) => map,
+            MapWriteInner::Bytes(bytes, _) => bytes,
+        }
+    }
+}
+
+impl AsMut<[u8]> for MapWrite {
+    fn as_mut(&mut self) -> &mut [u8] { self.bytes_mut() }
 }
 
 impl Drop for MapWrite {
@@ -117,6 +138,14 @@ pub trait Storage: Send + Sync {
     fn remove(&self, path: &Path) -> io::Result<()>;
     fn list(&self, dir: &Path) -> io::Result<Vec<PathBuf>>;
     fn stat(&self, path: &Path) -> io::Result<Option<FileFacts>>;
+    /// Read bytes and inode from one open file; a concurrent replacement must not mix them.
+    fn read_identity(&self, path: &Path, len: usize) -> io::Result<Option<(FileFacts, Vec<u8>)>> {
+        let Some(facts) = self.stat(path)? else { return Ok(None); };
+        let mut bytes = vec![0; len];
+        let got = self.read_up_to_at(path, 0, &mut bytes)?;
+        bytes.truncate(got);
+        Ok(Some((facts, bytes)))
+    }
     fn lock(&self, path: &Path, mode: LockMode) -> io::Result<LockResult>;
     fn unlock(&self, lock: Lock) -> io::Result<()> { drop(lock); Ok(()) }
     fn map(&self, path: &Path, extent: Extent) -> io::Result<Map>;

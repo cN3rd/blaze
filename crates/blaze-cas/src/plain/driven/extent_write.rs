@@ -119,7 +119,11 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         for (tag, (at, bytes)) in [EffectTag(first), EffectTag(first + 1)].into_iter().zip(pieces) {
             self.effects.push(Effect::WriteAt { file: temp.clone(), at, bytes, tag });
         }
-        self.driver.submit(&mut self.effects);
+        if let Some(storage) = &mut self.storage {
+            storage.submit(&mut self.effects);
+        } else {
+            self.driver.submit(&mut self.effects);
+        }
         let result = while_writing();
         self.run(what)?;
         let mut pending = [true; 2];

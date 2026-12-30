@@ -202,7 +202,6 @@ dependencies = [
  "blaze-format",
  "blaze-ids",
  "blaze-keyed",
- "blaze-machine",
  "blaze-sim",
  "const-hex",
  "crossbeam-queue",
