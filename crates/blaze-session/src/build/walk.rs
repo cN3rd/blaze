@@ -394,7 +394,7 @@ mod window_tests {
         use blaze_build::compiled_world::ShardId;
         use blaze_cas::plain::{CommittedLend, Settings};
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
 
         let config_for = |boot| {
             config(
@@ -848,7 +848,7 @@ fn instance_flusher<'r>(
 }
 
 struct WalkShardSink<'a> {
-    lent: &'a blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &'a blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     keys: &'a mut std::vec::Vec<blaze_cas::Key>,
 }
 
@@ -892,7 +892,7 @@ impl ShardPersistSink for WalkShardSink<'_> {
 struct ExportWalkHost<'h, 'n, 'c, 'i, 'l> {
     early: Option<crate::engine_check::EmittedEntry>,
     ready: &'h [ReadyInstance],
-    lent: &'h blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &'h blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     made: std::vec::Vec<ReadyInstance>,
     made_keys: std::vec::Vec<blaze_cas::Key>,
     flushing: Option<GuardedShards<'h>>,
@@ -2205,7 +2205,7 @@ pub(super) fn walk_remaining_parallel<'a, 'n>(
     root_count: usize,
     walk: &mut Walk,
     next_row: &mut usize,
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     codes: &mut HomeCodeStore<'_>,
     row_lir_keys: &mut std::vec::Vec<Option<[u8; 32]>>,
     pending_typed_batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
@@ -2499,7 +2499,7 @@ pub(super) struct WalkInputs<'r, 'n, 's> {
 pub(super) struct WalkState<'m, 'n> {
     pub(super) walk: Walk,
     pub(super) next_row: usize,
-    pub(super) lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    pub(super) lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     pub(super) codes: HomeCodeStore<'m>,
     pub(super) row_lir_keys: std::vec::Vec<Option<[u8; 32]>>,
     pub(super) pending_typed_batches:

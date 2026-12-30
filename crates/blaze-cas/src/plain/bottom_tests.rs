@@ -18,12 +18,10 @@
 
 use std::{alloc::System, collections::BTreeMap, fmt, path::Path, time::Duration};
 
-use blaze_core::{
-    Boot, Completion, DirName, Done, Driver, Effect, FileName, IoError, NoBoot, Tag as EffectTag,
-    sim::Faults,
-    wait::Deadline,
-};
-use crate::storage::FaultDriver as Sim;
+use blaze_core::{Boot, DirName, FileName, IoError, NoBoot, wait::Deadline};
+use crate::storage::{Faults};
+use crate::instructions::{Completion, Done, Executor, Effect, Tag as EffectTag};
+use crate::storage::FaultIo as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 
@@ -397,7 +395,7 @@ impl Cutter {
     }
 }
 
-impl Driver for Cutter {
+impl Executor for Cutter {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
         if self.cut {
             // Past the cut: asked, never done.
@@ -673,7 +671,7 @@ impl FlipProbe {
     }
 }
 
-impl Driver for FlipProbe {
+impl Executor for FlipProbe {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
         let mut forward: Vec<Effect> = Vec::with_capacity(effects.len());
         for effect in effects.drain(..) {

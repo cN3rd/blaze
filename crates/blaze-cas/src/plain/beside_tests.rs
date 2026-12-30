@@ -13,8 +13,8 @@
 
 use std::time::Duration;
 
-use blaze_core::{sim::Faults};
-use crate::storage::FaultDriver as Sim;
+use crate::storage::{Faults};
+use crate::storage::FaultIo as Sim;
 use std::alloc::Global;
 
 use blaze_keyed::kind::ReservedTag;

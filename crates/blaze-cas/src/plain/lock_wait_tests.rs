@@ -9,11 +9,9 @@
 
 use std::{alloc::Global, time::Duration};
 
-use blaze_core::{
-    Driver, Effect, FileName, LockMode,
-    sim::{Faults, Sim},
-    wait::Deadline,
-};
+use blaze_core::{FileName, LockMode, wait::Deadline};
+use crate::storage::{Faults, FaultIo as Sim};
+use crate::instructions::{Executor, Effect};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, Tag},

@@ -13,7 +13,7 @@ use blaze_cas::plain::{
 };
 use crate::store_consts::{STORE_DIR, StoreAlloc};
 use blaze_core::FileName;
-use blaze_cas::storage::StoreDriver as Sim;
+use blaze_cas::storage::StoreIo as Sim;
 use blaze_emit::{Isa, Os};
 use blaze_ids::ContentId;
 use blaze_ids::producer::{CodeBuilder, Producers};
@@ -49,8 +49,8 @@ fn store_name() -> FileName {
 
 /// Simulate the CLI's reached-key store with immediate arena visibility.
 fn open(
-    driver: blaze_cas::storage::StoreDriver, boot: u64, nonce: u64, durable: bool,
-) -> Result<Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, LentError> {
+    driver: blaze_cas::storage::StoreIo, boot: u64, nonce: u64, durable: bool,
+) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, LentError> {
     let alloc = std::alloc::Global;
     let settings = StoreSettings { durable, trusted_writer: crate::TRUSTED_BUILDER, ..StoreSettings::default() };
     let cfg = PlainConfig {
@@ -73,7 +73,7 @@ fn open(
 }
 
 /// Foreground exit releases the process lease in the same commit as its roots.
-fn finish(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> Result<(), LentError> {
+fn finish(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>) -> Result<(), LentError> {
     lent.release_lease();
     lent.commit()?;
     Ok(())

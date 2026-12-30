@@ -252,7 +252,7 @@ pub(crate) struct ProgramKept {
 /// `today.name` ([`RootName::program`]) for blaze-cas `ROOT_LIFE_NS` (renewed by each run that
 /// names it again). Called once a run, after the list is written and before the commit after
 /// the answer: the index, the root and the run's records ride that one flip.
-pub(crate) fn keep_program(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, today: &start_list::Today, list: Option<&[u8]>, walked: &[CasKey]) -> Result<(Rooted<Program>, ProgramKept), RootError> {
+pub(crate) fn keep_program(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, today: &start_list::Today, list: Option<&[u8]>, walked: &[CasKey]) -> Result<(Rooted<Program>, ProgramKept), RootError> {
     let root = RootName::program(&today.name);
     let mut keys: std::vec::Vec<CasKey, StoreAlloc> = std::vec::Vec::with_capacity(walked.len() + 64);
     keys.extend_from_slice(walked);
@@ -284,7 +284,7 @@ pub(crate) fn keep_program(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAll
 /// `beside_key(table)` shard index (when present) under `rida.<ptr>` for [`ROOT_LIFE_NS`], so
 /// reused `BZRC` radix shards survive `Liveness::Reached` GC sweeps across checkouts and edits.
 pub(crate) fn keep_run_ids_anchor(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     ptr: CasKey,
     anchor: CasKey,
     table: CasKey,
@@ -309,7 +309,7 @@ pub(crate) fn keep_run_ids_anchor(
 /// the JIT code/start-list root alive without replacing it).
 ///
 /// Renews the canonical start-list root if one exists.
-pub(crate) fn renew_program(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, name: &crate::start_list::ListName) {
+pub(crate) fn renew_program(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, name: &crate::start_list::ListName) {
     let root = RootName::program(name);
     // Harmless: `Renewed` is no failure; `Missing` (no `blaze run` rooted it yet, or it expired)
     // has nothing to renew, and the next run roots it anew.
@@ -318,7 +318,7 @@ pub(crate) fn renew_program(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAl
 
 /// Pins a test suite's kept incremental state (pointer, state record, head, postings, result
 /// records) under `test.<id>` for [`ROOT_LIFE_NS`].
-pub(crate) fn keep_test_suite(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, suite: &blaze_ids::ContentId, keys: &[CasKey]) -> Result<Rooted<TestSuite>, RootError> {
+pub(crate) fn keep_test_suite(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, suite: &blaze_ids::ContentId, keys: &[CasKey]) -> Result<Rooted<TestSuite>, RootError> {
     let root = RootName::test_suite(suite);
     let store = |why| RootError::Store { class: TestSuite::WHAT, root, why };
     let index = lent.index(keys).map_err(store)?;
@@ -331,7 +331,7 @@ pub(crate) fn keep_test_suite(lent: &Lent<blaze_cas::storage::StoreDriver, Store
 /// Reach does not follow pointers (`blaze-keyed::ReservedTag::Pointer`), so both keys must be
 /// named in any root index that depends on placed code rows.
 pub(crate) fn collect_code_keys_with_targets(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     placed_keys: &[CasKey],
     out: &mut std::vec::Vec<CasKey>,
 ) -> Result<(), LentError> {
@@ -356,7 +356,7 @@ pub(crate) fn collect_code_keys_with_targets(
 /// index record (used by unchanged warm `blaze run` / `jit-exec` exits where zero new code was
 /// compiled and the existing `BZEX01` slab was reused verbatim).
 pub(crate) fn renew_warm_boot_image(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     image: &blaze_ids::ContentId,
 ) {
     let root = RootName::warm_boot_image(image);
@@ -366,7 +366,7 @@ pub(crate) fn renew_warm_boot_image(
 /// Pins a program's `BZEX01` warm-boot image CAS pointer, manifest and extent keys under `boot.<id>` for
 /// [`ROOT_LIFE_NS`].
 pub(crate) fn keep_warm_boot_image(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     image: &blaze_ids::ContentId,
     keys: &[CasKey],
 ) -> Result<Rooted<WarmBootImage>, RootError> {
@@ -383,7 +383,7 @@ pub(crate) fn keep_warm_boot_image(
 /// placed row's content key out from under a still-live boot image when `code.<list>` is evicted
 /// independently.
 pub(crate) fn keep_warm_boot_image_with_placed(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     image: &blaze_ids::ContentId,
     image_keys: &[CasKey],
     placed_keys: &[CasKey],
@@ -409,7 +409,7 @@ pub(crate) const TOOLCHAIN_INDEXES_FOLD: usize = 64;
 /// One decoder for the root and its indexes. Missing records are distinct
 /// from malformed records so only the former can trigger a rebuild.
 pub(crate) fn toolchain_keys(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     root: RootName,
     key: CasKey,
     reach: TagReach,
@@ -428,7 +428,7 @@ pub(crate) fn toolchain_keys(
 /// Only pointers require a newest-first probe. Ordinary leaves use the
 /// indexed lookup, including for records outside the local namespace.
 fn toolchain_target(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     root: RootName,
     key: CasKey,
 ) -> Result<Option<CasKey>, RootError> {
@@ -452,7 +452,7 @@ fn toolchain_target(
 /// Already-missing leaves or dangling pointers from pre-fix roots are skipped
 /// here so GC still preserves every remaining live target; `warm-toolchain` and
 /// `sysroot` detect and repair broken roots loudly.
-pub(crate) fn register_toolchain_targets(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> Result<(), RootError> {
+pub(crate) fn register_toolchain_targets(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>) -> Result<(), RootError> {
     for (name, base, expires) in lent.roots_expiring() {
         let Some(id) = name.strip_prefix("tool.") else { continue };
         let Some(id) = blaze_toolchain::parse_hex(id.as_bytes()) else { continue };
@@ -528,7 +528,7 @@ pub(crate) fn register_toolchain_targets(lent: &Lent<blaze_cas::storage::StoreDr
 /// to name: no earlier root and nothing made. `beside`: index records made with records of
 /// `made` (blaze-cas `Plain::index_beside`: a names record's expansion records), named by the
 /// root as they are, so reach keeps what they hold too (one level).
-pub(crate) fn keep_toolchain(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, toolchain: ToolchainId, made: &[CasKey], beside: &[CasKey]) -> Result<Option<Rooted<Toolchain>>, RootError> {
+pub(crate) fn keep_toolchain(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, toolchain: ToolchainId, made: &[CasKey], beside: &[CasKey]) -> Result<Option<Rooted<Toolchain>>, RootError> {
     let root = RootName::toolchain(toolchain);
     // O(1) fast path on incremental edits where no new toolchain records were written: renew the
     // existing `tool.<id>` root lease in the manifest without reading, copying, sorting, or
@@ -653,7 +653,7 @@ impl CleanupLine {
     /// the keys they name (blaze-cas `Plain::named`), its folded slice (`slice`, the commit's
     /// `take_sliced`: an aborted one swept nothing), what its commits carried forward, and the
     /// leases the head names (each flip drops the expired ones).
-    pub(crate) fn of(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, slice: Option<Sliced>) -> CleanupLine {
+    pub(crate) fn of(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, slice: Option<Sliced>) -> CleanupLine {
         let named = lent.named();
         let (swept_bytes, slices) = match slice {
             Some(slice) if slice.segments > 0 && !slice.aborted => (slice.bytes_in.saturating_sub(slice.bytes_out), 1),
@@ -693,8 +693,8 @@ mod tests {
 
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{Liveness, Settings as StoreSettings};
-    use blaze_cas::storage::StoreDriver as Sim;
-    use blaze_core::{Completion, Driver, Effect, FileName, wait::Deadline};
+    use blaze_cas::storage::StoreIo as Sim;
+    use blaze_core::FileName;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag, Tag, TagReach, reach_of};
     use blaze_toolchain::ToolchainId;

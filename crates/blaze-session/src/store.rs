@@ -893,15 +893,15 @@ impl Home {
         }
     }
 
-    fn configure_store(&self, lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, settings: &Settings) {
+    fn configure_store(&self, lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, settings: &Settings) {
         lent.set_commit_durability(default_local_durability(settings));
         lent.set_staged_owner_check(&blaze_cas::plain::OsPidCheck);
     }
 
     /// The command's store, opened lazily on the world's driver lent to [`plain_place::STORE_DIR`]
     /// (one driver a process, drive.md): nothing is mapped until a get probes.
-    pub(crate) fn open_store(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, CliError> {
-        let driver = blaze_cas::storage::StoreDriver::native(&self.dir);
+    pub(crate) fn open_store(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, CliError> {
+        let driver = blaze_cas::storage::StoreIo::native(&self.dir);
         let dir = blaze_core::FileName::new(plain_place::STORE_DIR).ok_or(CliError::Text { what: "invalid store directory" })?;
         let lent = plain_place::open_par_at(
             driver,
@@ -915,8 +915,8 @@ impl Home {
     }
 
     /// Parallel twin of [`Home::open_store`]: verifies large earlier-boot segments through [`CxPar`].
-    pub(crate) fn open_store_par(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, CliError> {
-        let driver = blaze_cas::storage::StoreDriver::native(&self.dir);
+    pub(crate) fn open_store_par(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, CliError> {
+        let driver = blaze_cas::storage::StoreIo::native(&self.dir);
         let dir = blaze_core::FileName::new(plain_place::STORE_DIR).ok_or(CliError::Text { what: "invalid store directory" })?;
         let par = CxPar::new();
         let lent = plain_place::open_par_at(
@@ -932,8 +932,8 @@ impl Home {
 
     /// Opens the store with an explicit [`Liveness`] policy (used by `blaze gc` to sweep
     /// unreachable records with [`Liveness::Reached`]).
-    pub(crate) fn open_store_with_liveness(&self, settings: &Settings, facts: Facts, liveness: Liveness, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, CliError> {
-        let driver = blaze_cas::storage::StoreDriver::native(&self.dir);
+    pub(crate) fn open_store_with_liveness(&self, settings: &Settings, facts: Facts, liveness: Liveness, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, CliError> {
+        let driver = blaze_cas::storage::StoreIo::native(&self.dir);
         let dir = blaze_core::FileName::new(plain_place::STORE_DIR).ok_or(CliError::Text { what: "invalid store directory" })?;
         let mut cfg = plain_place::config(dir, settings, facts, alloc);
         cfg.liveness = liveness;
@@ -963,7 +963,7 @@ const fn default_local_durability(settings: &Settings) -> blaze_cas::plain::Comm
 /// The old forms' folders, each reported by name once (one line a folder), never read, migrated
 /// or deleted. Looked for once in the home's life and once in each checkout's: the look is
 /// recorded as a root, committed with this command's records after the answer.
-pub(crate) fn old_home(home: &Home, root: &std::path::Path, checkout: &str, lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, err: &mut dyn std::io::Write) -> Result<u32, CliError> {
+pub(crate) fn old_home(home: &Home, root: &std::path::Path, checkout: &str, lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, err: &mut dyn std::io::Write) -> Result<u32, CliError> {
     let mut checkout_root = std::string::String::with_capacity(OLD_CHECKOUT_LOOKED.len() + 16);
     checkout_root.push_str(OLD_CHECKOUT_LOOKED);
     let look = ContentId::of("blaze-cli old packs look", checkout.as_bytes());
@@ -1089,7 +1089,7 @@ impl<'m, 'r> CommandStore<'m, 'r, ToolchainCrates> {
     /// namespace) segments named, one line says compaction is behind (a crashed command's
     /// commits, or a trusted writer's namespaces waiting for their slices).
     #[expect(clippy::too_many_arguments, reason = "the store's edge: each argument one handle or fact of it")]
-    pub(crate) fn new(lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, public_writer: bool, open_ns: u64) -> Result<CommandStore<'m, 'r>, CliError> {
+    pub(crate) fn new(lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>, public_writer: bool, open_ns: u64) -> Result<CommandStore<'m, 'r>, CliError> {
         let (_, named) = lent.mapped_of_named();
         let most = lent.named_most();
         if named > most {
@@ -1111,7 +1111,7 @@ impl<'m, 'r> CommandStore<'m, 'r, ToolchainCrates> {
 }
 
 /// The command's store: the plain store on the world's lent driver.
-pub(crate) type CommandLent = Lent<blaze_cas::storage::StoreDriver, StoreAlloc>;
+pub(crate) type CommandLent = Lent<blaze_cas::storage::StoreIo, StoreAlloc>;
 
 /// The one store as the command's function holds it, from before the request to after the
 /// answer is printed.

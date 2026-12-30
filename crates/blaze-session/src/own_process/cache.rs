@@ -50,7 +50,7 @@ pub(super) fn blzlir_base_ptr_key(
 /// Looks up a persisted `BLZLIR03` payload in CAS via [`blzlir_base_ptr_key`] without touching
 /// the front end or `BodyIds` (works on 100% warm `BZEX01` runs in O(1)).
 pub(super) fn load_blzlir_by_base_key<'m>(
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     symbol: [u8; 32],
     base_key: [u8; 32],
     producer: LtoProducerId,
@@ -63,7 +63,7 @@ pub(super) fn load_blzlir_by_base_key<'m>(
 }
 
 pub(super) fn cached_lir_bytes(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     record: CasKey,
 ) -> Result<Option<&[u8]>, LentError> {
     let Some(held) = lent.get(&record)? else { return Ok(None) };
@@ -91,7 +91,7 @@ pub(super) struct CachedLir<'m> {
 impl<'m> CachedLir<'m> {
     pub(super) fn probe<'r, 'a, F: Front>(
         lazy: &Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
-        lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+        lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
         needs: &Needs<'a>,
         symbol: [u8; 32],
         source: LirProbe,
@@ -193,7 +193,7 @@ pub(super) fn opt_machine(isa: Isa) -> ExportLtoMachine {
 }
 
 /// A collected local target is a miss. A tag mismatch or storage failure is an error.
-fn opt_target(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, ptr: CasKey) -> Result<Option<CasKey>, LentError> {
+fn opt_target(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, ptr: CasKey) -> Result<Option<CasKey>, LentError> {
     match lent.pointed(ReservedTag::Code.tag(), &ptr) {
         Err(LentError::TargetGone { .. }) => Ok(None),
         result => result,
@@ -340,7 +340,7 @@ pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8]) -> Option<std::vec::V
 /// Roots all pairs and reports whether the code or its dependency manifest changed.
 #[expect(clippy::too_many_arguments, reason = "Rule 21 opt CAS save over lent, key inputs, inlined callees, base-key lookup, and root accumulator")]
 pub(crate) fn save_opt_cas_with_inlined(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     symbol: [u8; 32],
     base_key: [u8; 32],
     isa: Isa,
@@ -389,7 +389,7 @@ pub(super) enum OptLookup<'m> {
 /// an older inline manifest has gone stale.
 #[expect(clippy::too_many_arguments, reason = "opt lookup takes the store, target identity, callee lookup, roots and scratch allocator")]
 pub(super) fn load_opt_cas_for_machine_with_deps<'m>(
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     symbol: [u8; 32],
     base_code_key: [u8; 32],
     isa: Isa,
@@ -462,7 +462,7 @@ fn code_schema() -> ContentId {
 /// Only a committed local mapping can substitute its admission proof for
 /// the inner digest. Public and fleet records use the raw wire reader.
 fn local_code_extent(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, ptr: CasKey, target: CasKey,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, ptr: CasKey, target: CasKey,
 ) -> Result<Option<blaze_cas::plain::extent::CodeExtent<'_>>, LentError> {
     let blaze_cas::plain::CommittedLend::Found(record) = lent.get_committed(&target)? else {
         return Ok(None);
@@ -511,7 +511,7 @@ fn extent_failure(error: ExtentError) -> LentError {
 /// Public code is stored directly at the semantic key. A local pointer also
 /// authenticates the payload digest. A collected target is an ordinary miss.
 pub(super) fn load_opt_cas<'m>(
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     ptr: CasKey,
     isa: Isa,
 ) -> Result<OptLookup<'m>, LentError> {
@@ -556,7 +556,7 @@ pub(super) fn load_opt_cas<'m>(
 /// Persists verified opt `CodeRecord` bytes directly at `ptr` in `Namespace::PUBLIC` under
 /// `ReservedTag::Code` so `blaze store publish` bundles them for R2 fetch.
 pub(crate) fn save_opt_cas_public(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     ptr: CasKey,
     code_bytes: &[u8],
 ) -> Result<(CasKey, bool), LentError> {
@@ -578,7 +578,7 @@ pub(crate) fn save_opt_cas_public(
 /// into `Namespace::PUBLIC` when `TRUSTED_BUILDER` is set, and into `Namespace::LOCAL` otherwise.
 /// Returns the record key for GC and whether this save changed the cache.
 pub(crate) fn save_opt_cas(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     ptr: CasKey,
     code_bytes: &[u8],
 ) -> Result<(CasKey, bool), LentError> {
@@ -589,7 +589,7 @@ pub(crate) fn save_opt_cas(
 }
 
 fn save_local_opt_record(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     ptr: CasKey,
     kind: OptPointer,
     bytes: &[u8],

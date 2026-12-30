@@ -6,7 +6,7 @@
 
 use blaze_cas::plain::{Lent, Settings as StoreSettings};
 use blaze_core::FileName;
-use blaze_cas::storage::StoreDriver as Sim;
+use blaze_cas::storage::StoreIo as Sim;
 use blaze_ids::ContentId;
 use blaze_ladder::code_records::CodeKey;
 use blaze_launch::wire::RecordId;

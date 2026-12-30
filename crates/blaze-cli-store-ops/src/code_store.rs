@@ -131,7 +131,7 @@ struct PinnedEntry<'m> {
 /// The code index over the command's store (the module doc). `'m` is the borrow of the
 /// command's [`Lent`]; every byte a get returns lives as long.
 pub struct HomeCodeStore<'m> {
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     flight_root: Option<std::path::PathBuf>,
     /// Every key this run's code came from or went to: each entry found or put, each pointer
     /// found or pointed and its target. The program's root names exactly these and the start
@@ -230,7 +230,7 @@ impl<'m> HomeCodeStore<'m> {
         if core::ptr::eq(pin.bytes, bytes) { pin.record } else { None }
     }
 
-    pub fn new(lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> HomeCodeStore<'m> {
+    pub fn new(lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>) -> HomeCodeStore<'m> {
         let alloc = *lent.alloc();
         let opened_gen = lent.generation();
         let lent_entries = RefCell::new(Map::with_hasher_in(BuildKeyHasher::default(), alloc));

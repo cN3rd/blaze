@@ -18,12 +18,10 @@
 use core::{fmt, time::Duration};
 use std::alloc::Global;
 
-use blaze_core::{
-    Completion, Driver, Effect, FileName,
-    sim::Faults,
-    wait::Deadline,
-};
-use crate::storage::FaultDriver as Sim;
+use blaze_core::{FileName, wait::Deadline};
+use crate::storage::{Faults};
+use crate::instructions::{Completion, Executor, Effect};
+use crate::storage::FaultIo as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::{
     exec::RecordRef,
@@ -606,7 +604,7 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
                     let wall = poll_minute(&mut d4_sim, &mut done);
                     let mut saw_trunc = false;
                     for c in done.drain(..) {
-                        if matches!(c.done, blaze_core::Done::Truncated) {
+                        if matches!(c.done, crate::instructions::Done::Truncated) {
                             saw_trunc = true;
                         }
                         if gc_a.owns(c.tag) {
@@ -953,7 +951,7 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
         let wall = poll_minute(&mut sim, &mut done);
         for c in done.drain(..) {
             step = step.saturating_add(1);
-            if matches!(c.done, blaze_core::Done::Renamed) && rename_submitted {
+            if matches!(c.done, crate::instructions::Done::Renamed) && rename_submitted {
                 rename_completed = true;
             }
             if writer.owns(c.tag) {
@@ -1437,7 +1435,7 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
                         if remat_started {
                             remat_steps = remat_steps.saturating_add(1);
                         }
-                        if matches!(c.done, blaze_core::Done::Renamed) && rename_submitted {
+                        if matches!(c.done, crate::instructions::Done::Renamed) && rename_submitted {
                             rename_completed = true;
                         }
                         if proc_a.owns(c.tag) {
@@ -1619,7 +1617,7 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
             let wall = poll_minute(&mut sim, &mut done);
             for c in done.drain(..) {
                 step = step.saturating_add(1);
-                if matches!(c.done, blaze_core::Done::Renamed) && rename_submitted {
+                if matches!(c.done, crate::instructions::Done::Renamed) && rename_submitted {
                     rename_completed = true;
                 }
                 if gc_a.owns(c.tag) {

@@ -15,11 +15,9 @@
 
 use std::{alloc::Global, path::Path, time::Duration};
 
-use blaze_core::{
-    Completion, Driver, Effect,
-    sim::{Faults, Sim},
-    wait::Deadline,
-};
+use blaze_core::{wait::Deadline};
+use crate::storage::{Faults, FaultIo as Sim};
+use crate::instructions::{Completion, Executor, Effect};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
 

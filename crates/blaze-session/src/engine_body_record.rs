@@ -272,7 +272,7 @@ pub(crate) fn namespace_for_class(class: blaze_ladder::code_records::CodeClass) 
 /// if absent, returning `Ok(true)` when a new write occurred and `Ok(false)` when already stored.
 /// Refuses loudly on any store error (including `TwoValues`, rules 3 and 21).
 pub(crate) fn put_dep_typed_if_absent_ns(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     key: Key,
     namespace: blaze_keyed::kind::Namespace,
     bytes: &[u8],
@@ -295,7 +295,7 @@ pub(crate) fn put_dep_typed_if_absent_ns(
 /// `Namespace::PUBLIC` when `TRUSTED_BUILDER` is set and `Namespace::LOCAL` otherwise.
 /// Refuses loudly on any store error (including `TwoValues`, rules 3 and 21).
 pub(crate) fn put_dep_typed_if_absent(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     key: Key,
     class: blaze_ladder::code_records::CodeClass,
     bytes: &[u8],
@@ -1023,7 +1023,7 @@ pub(crate) mod tests {
     fn put_dep_typed_if_absent_ns_places_toolchain_in_public_and_program_in_local() {
         use blaze_cas::plain::{Namespace, Settings as StoreSettings};
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use crate::store::plain_place::{Facts, config, open};
 
         let alloc = std::alloc::Global;

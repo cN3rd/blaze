@@ -2152,7 +2152,7 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     let storage = RunIdsStorage::default();
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{Liveness, Settings};
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use crate::start_list::{Certificate, ListName, Today as ListToday};
     use crate::store::plain_place::{Facts, config, open};
     use crate::store::roots::{keep_program, keep_run_ids_anchor};

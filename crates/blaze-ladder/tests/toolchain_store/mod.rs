@@ -224,7 +224,7 @@ impl OverRecords {
 /// The open test store: the command's own owner of every lent byte, leaked so each lend lives
 /// for the test. `Lent` is not `Sync`: each construction opens its own.
 struct TestStore {
-    lent: &'static Lent<blaze_cas::storage::StoreDriver, std::alloc::Global>,
+    lent: &'static Lent<blaze_cas::storage::StoreIo, std::alloc::Global>,
     root: PathBuf,
 }
 
@@ -234,7 +234,7 @@ impl TestStore {
 
         let driven = Driven::open_native(&root, &Settings::default(), alloc)
             .map_err(|why| TestStoreError::Store { root: root.clone(), why: LentError::Store { doing: "opening the test store", why } })?;
-        let lent: &'static Lent<blaze_cas::storage::StoreDriver, std::alloc::Global> = Box::leak(Box::new(Lent::new(driven, alloc)));
+        let lent: &'static Lent<blaze_cas::storage::StoreIo, std::alloc::Global> = Box::leak(Box::new(Lent::new(driven, alloc)));
         Ok(TestStore { lent, root })
     }
 

@@ -4717,7 +4717,7 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
     config: LoopConfig<'a>,
     check_errors: u32,
     args: &[&str],
-    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     opts: crate::test_cache::OpenOpts<'a, '_>,
     now: &dyn Fn() -> Nanos,
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,

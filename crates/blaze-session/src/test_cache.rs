@@ -664,7 +664,7 @@ impl VerifiedCache {
     /// corrupt payloads or store I/O failures return `Err(CacheError)`.
     pub(crate) fn load_split(
         &mut self,
-        lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+        lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
         id: ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
@@ -677,7 +677,7 @@ impl VerifiedCache {
     /// `self.dirty` is set and at least one pair is present.
     pub(crate) fn save_split(
         &self,
-        lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+        lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
         id: ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
@@ -902,7 +902,7 @@ pub(crate) fn bin_cache_id(package: &str, bin_name: &str, key: blaze_ids::id::Cr
 /// I/O errors, dangling pointers, wrong tags, and corrupt `BZTV` payloads are returned as typed
 /// errors.
 pub(crate) fn load_verified_by_id(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     id: ContentId,
     certificate: &crate::start_list::Certificate,
     into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState>,
@@ -928,7 +928,7 @@ struct VerifiedRead {
 /// a store refusal, a pointer naming a missing record, a record of another tag and a payload
 /// that does not decode are typed errors (rule 3), never read as a miss.
 fn read_verified(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     id: ContentId,
     cert: [u8; 32],
     closed_crates_digest: [u8; 32],
@@ -957,7 +957,7 @@ fn read_verified(
 /// record), without copying or lending its bytes. Prevents pinning absent/pre-swept keys in a root
 /// index (`Driven::root_names_held`).
 /// Any other refusal of the probe is returned, never read as "not held" (rule 3).
-fn cas_key_held(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, key: &CasKey) -> Result<bool, LentError> {
+fn cas_key_held(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, key: &CasKey) -> Result<bool, LentError> {
     match lent.tag_of(key) {
         Ok(Some(_)) => Ok(true),
         Ok(None) => Ok(false),
@@ -968,7 +968,7 @@ fn cas_key_held(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, key: &
 
 /// Keeps in `pairs` (in order) the pairs whose both keys [`cas_key_held`] says are held; the
 /// first refused probe is returned with `pairs` partly kept.
-fn keep_held_pairs(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, pairs: &mut Vec<([u8; 32], [u8; 32])>) -> Result<(), LentError> {
+fn keep_held_pairs(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, pairs: &mut Vec<([u8; 32], [u8; 32])>) -> Result<(), LentError> {
     let mut kept = 0;
     for at in 0..pairs.len() {
         let (ik, ck) = pairs[at];
@@ -985,7 +985,7 @@ fn keep_held_pairs(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, pai
 /// `id` under today's exact `certificate`, pinning both the `BZTV` metadata and every held code
 /// pointer/content record under `test.<id>` so background GC never sweeps warm compiled code.
 pub(crate) fn save_verified_by_id(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     id: ContentId,
     certificate: &crate::start_list::Certificate,
     closed_pairs: impl Iterator<Item = ([u8; 32], [u8; 32])>,
@@ -1186,7 +1186,7 @@ pub(crate) fn result_slot_key(address: Address, slot: Slot) -> CasKey {
 
 /// Both the pre-run lookup and the post-run filing decision require a reusable pass.
 /// Only an absent slot is a miss. A pass rejected by `result::file` cannot attest a hit.
-fn read_pass(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, test: TestId, address: Address) -> Result<Option<result::Passed>, RunError> {
+fn read_pass(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, test: TestId, address: Address) -> Result<Option<result::Passed>, RunError> {
     let slot = Slot::Pass;
     let Some(record) = lent.get(&result_slot_key(address, slot))
         .map_err(|why| RunError::ResultStore { test, slot, why })? else {
@@ -2245,7 +2245,7 @@ impl SuiteSlot<'_> {
 
 /// CAS-backed incremental cache for all suites in one `blaze test` invocation.
 pub(crate) struct TestCache<'a, 'm> {
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     checkout: CheckoutHash,
     cert: [u8; 32],
     tools_digest: [u8; 32],
@@ -2269,7 +2269,7 @@ impl<'a, 'm> TestCache<'a, 'm> {
     /// each suite under `opts.checkout`, evaluates `Head::moved_reads` against `opts.reads`, and
     /// computes moved functions in `O(edited_items)` whenever `opts.changed_items` is supplied.
     pub(crate) fn open_with(
-        lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+        lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
         suite_specs: &[crate::test_drive::SuiteSpec<'_>],
         ids: &RunIds<'_>,
         certificate: &crate::start_list::Certificate,
@@ -3703,7 +3703,7 @@ pub(crate) fn decode_verified_status(
 /// another tag, or a payload that does not decode. Any other refusal of the store is returned
 /// (rule 3), never read as a miss.
 fn suite_state_bytes<'m>(
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     ptr_key: &CasKey,
 ) -> Result<Option<(CasKey, &'m [u8])>, LentError> {
     let key = match lent.pointed(TestIndex::TAG, ptr_key) {
@@ -3716,7 +3716,7 @@ fn suite_state_bytes<'m>(
 
 /// Read only the identity header. The full suite state is opened once during preparation.
 pub(crate) fn prior_suite_certificate(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     checkout: CheckoutHash,
     spec: &crate::test_drive::SuiteSpec<'_>,
     current: [u8; 32],
@@ -3737,7 +3737,7 @@ pub(crate) fn prior_suite_certificate(
 }
 
 fn load_suite_state<'a, 'm>(
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     checkout: CheckoutHash,
     suite: ContentId,
 ) -> Result<Option<LoadedState<'m>>, LentError> {
@@ -4422,7 +4422,7 @@ mod tests {
     fn only_an_absent_pass_slot_is_a_miss() {
         use blaze_cas::plain::Settings;
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use blaze_run::result::Passed;
         use crate::store::plain_place::{Facts, config, open};
 
@@ -4470,7 +4470,7 @@ mod tests {
     fn a_verified_record_that_does_not_decode_is_refused_not_a_miss() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use crate::store::plain_place::{Facts, config, open};
 
         let alloc = std::alloc::Global;
@@ -4677,7 +4677,7 @@ mod tests {
         use core::time::Duration;
         use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use blaze_ladder::code_records::{CodeClass, CodeStore, entry_of};
         use blaze_cli_store_ops::code_store::HomeCodeStore;
         use crate::store::plain_place::{Facts, after_answer, config, open};
@@ -4908,7 +4908,7 @@ mod tests {
     fn two_worktrees_share_empty_capture_pass_without_two_values_or_head_clobber() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use blaze_run::CheckoutKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
@@ -5042,7 +5042,7 @@ mod tests {
     fn read_catalog_invalidates_only_reading_test_catches_planted_bug_and_clock_is_not_kept() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::{FileError, Passed};
@@ -5276,7 +5276,7 @@ mod tests {
     fn suite_certificate_delta_rehashes_only_touched_fns() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use blaze_drive::{Cell as DriveCell, Kind, Name, Tool};
         use blaze_ids::id::CrateItemKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
@@ -5550,7 +5550,7 @@ mod tests {
     fn reboot_proof_changed_items_edit_and_revert_hits_bztr() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use blaze_drive::{Cell as DriveCell, Kind, Name, Tool};
         use blaze_ids::id::CrateItemKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
@@ -5807,7 +5807,7 @@ mod tests {
     fn workspace_bin_read_invalidation_and_revert_hit() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
@@ -5959,7 +5959,7 @@ mod tests {
     fn grants_digest_invalidates_suite_and_test_with_planted_control() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_cas::storage::StoreDriver as Sim;
+        use blaze_cas::storage::StoreIo as Sim;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;

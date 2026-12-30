@@ -5877,7 +5877,7 @@ impl<'a, 'm> Producers<'m> {
 #[expect(clippy::too_many_arguments, reason = "fallback base lookup helper")]
 fn open_fallback_base<'m: 'b, 'b, S: crate::store::Sharing>(
     store: &mut crate::store::CommandStore<'m, '_, S>,
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::StoreAlloc>,
     root: &std::path::Path,
     opts: &Opts<'_>,
     request_roots: impl FnOnce() -> Result<Vec<Name>, CliError>,

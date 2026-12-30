@@ -9,7 +9,7 @@
 
 use blaze_cas::plain::{Lent, NotInPlace, Settings as StoreSettings};
 use blaze_core::FileName;
-use blaze_cas::storage::StoreDriver as Sim;
+use blaze_cas::storage::StoreIo as Sim;
 use blaze_drive::{Input, Key, Name};
 use blaze_fetch::Mode;
 use blaze_fetch::pack::{Builder, Kind as PackKind, Limits as PackLimits, PackView};

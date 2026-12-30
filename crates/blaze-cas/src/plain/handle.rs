@@ -22,7 +22,8 @@ use core::{
 };
 use std::{sync::Arc, thread::ThreadId};
 
-use blaze_core::{Driver, Mapping, Native};
+use blaze_core::Mapping;
+use crate::instructions::{Executor};
 use papaya::HashMap as SharedMap;
 use parking_lot::Mutex;
 
@@ -115,7 +116,7 @@ impl Lane {
 
 /// The plain store, as one process holds it: lock-free reads, a lane per worker for puts, one
 /// writer for the commit and compaction.
-pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
+pub struct PlainStore<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> {
     writer: Mutex<Driven<D, A>>,
     /// Index `i` is the `i`th segment mapped; written under the writer's lock, read without it.
     table: SharedMap<usize, Mapped, foldhash::fast::FixedState>,
@@ -146,16 +147,16 @@ pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorCl
     released: AtomicU64,
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<Native, A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<crate::storage::StoreIo, A> {
     /// The plain store in `root/plain`, with the namespaces `settings` name, the writer's
     /// store in `alloc`.
-    pub fn open(root: &std::path::Path, settings: &Settings, alloc: A) -> Result<PlainStore<Native, A>, StoreError> {
+    pub fn open(root: &std::path::Path, settings: &Settings, alloc: A) -> Result<PlainStore<crate::storage::StoreIo, A>, StoreError> {
         Driven::open(root, settings, alloc).and_then(PlainStore::new)
     }
 }
 
 // `S`, the store's allocator: `A` names a read's frame in the methods below.
-impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D, S> {
+impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D, S> {
     /// The handle over an opened store, made whole first ([`Driven::map_all_for_maintenance`]): a reader of the
     /// handle cannot map, so every row is mapped (and every parked row checked) here.
     pub fn new(mut driven: Driven<D, S>) -> Result<PlainStore<D, S>, StoreError> {
@@ -548,7 +549,7 @@ fn copied<A: Allocator>(mapped: &Mapped, entry: &Entry, frame: A) -> Option<(Tag
 }
 
 // `S`, the store's allocator: `A` is the trait's, a read's frame.
-impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> Store for PlainStore<D, S> {
+impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> Store for PlainStore<D, S> {
     type Held<A: Allocator> = Vec<u8, A>;
     type Verified = Proof;
 
@@ -649,7 +650,8 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> Store for Pl
 mod tests {
     use std::{alloc::Global, path::Path, sync::mpsc, thread};
 
-    use blaze_core::{FileName, sim::{Faults, Sim}};
+    use blaze_core::{FileName};
+use crate::storage::{Faults, FaultIo as Sim};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::Certificate;
 

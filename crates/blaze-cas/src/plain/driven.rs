@@ -12,9 +12,8 @@ use std::{
     sync::Arc,
 };
 
-use blaze_core::{
-    Completion, Done, Driver, Effect, FileName, LockMode, Native, Tag as EffectTag, wait::Deadline,
-};
+use blaze_core::{FileName, LockMode, wait::Deadline};
+use crate::instructions::{Completion, Done, Executor, Effect, Tag as EffectTag};
 use blaze_ids::ContentId;
 
 use blaze_keyed::{
@@ -34,7 +33,7 @@ use super::{
     settings::Settings,
 };
 use crate::{Corrupt, Key};
-use crate::storage::{StdStorage, Storage, StorageDriver};
+use crate::storage::{StdStorage, Storage, StorageExecutor};
 
 mod extent_write;
 
@@ -296,9 +295,8 @@ pub struct HeadIdentity {
 
 /// The plain store driven on the calling thread, what it keeps in the caller's `A`. The
 /// effect queues stay blaze-core's process-heap vectors (`Driver::submit`, `Driver::poll`).
-pub struct Driven<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
+pub struct Driven<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> {
     driver: D,
-    storage: Option<StorageDriver<StdStorage>>,
     root: PathBuf,
     core: Plain<A>,
     effects: Vec<Effect>,
@@ -351,17 +349,17 @@ fn open_for_pread(
     Ok(())
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<Native, A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::StoreIo, A> {
     /// The plain store in `root/plain`, made if missing, on the native driver over `root`. It
     /// reads and writes the namespaces `settings` name ([`Settings::reads`],
     /// [`Settings::writes`]): everything [`Namespace::LOCAL`] by default. What it keeps is in
     /// `alloc`, the caller's.
-    pub fn open(root: &Path, settings: &Settings, alloc: A) -> Result<Driven<Native, A>, StoreError> {
+    pub fn open(root: &Path, settings: &Settings, alloc: A) -> Result<Driven<crate::storage::StoreIo, A>, StoreError> {
         Driven::open_with_par(root, settings, alloc, &Serial)
     }
 
     /// Parallel twin of [`Driven::open`]: verifies large earlier-boot segments through `par`.
-    pub fn open_with_par<P: Par>(root: &Path, settings: &Settings, alloc: A, par: &P) -> Result<Driven<Native, A>, StoreError> {
+    pub fn open_with_par<P: Par>(root: &Path, settings: &Settings, alloc: A, par: &P) -> Result<Driven<crate::storage::StoreIo, A>, StoreError> {
         let dir = FileName::new("plain").ok_or(StoreError::Other { what: "invalid plain store directory name" })?;
         let at = root.join(dir.as_str());
         StdStorage::default().create_dir_all(&at).map_err(|e| StoreError::Io {
@@ -370,7 +368,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<Native, A> {
             error: format!("{}: {e}", at.display()),
         })?;
         exclude_from_backup(&at)?;
-        let driver = blaze_core::native(root, 2).map_err(|e| os("making the native driver", "the store's root", &e))?;
+        let driver = crate::storage::StoreIo::native(root);
         let cfg = native_config(root, settings, alloc.clone())?;
         let mut it = Driven::with_par(driver, root, cfg, alloc, par)?;
         it.set_pid(process::id());
@@ -440,7 +438,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<Native, A> {
     }
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<StorageDriver<StdStorage>, A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<StorageExecutor<StdStorage>, A> {
     /// Open the store through the standard-library implementation of its storage boundary.
     pub fn open_on_storage<P: Par>(root: &Path, settings: &Settings, alloc: A, par: &P) -> Result<Self, StoreError> {
         let at = root.join("plain");
@@ -451,14 +449,14 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<StorageDriver<St
         })?;
         exclude_from_backup(&at)?;
         let cfg = native_config(root, settings, alloc.clone())?;
-        let mut it = Self::with_par(StorageDriver::new(root, StdStorage::default()), root, cfg, alloc, par)?;
+        let mut it = Self::with_par(StorageExecutor::new(root, StdStorage::default()), root, cfg, alloc, par)?;
         it.set_pid(process::id());
         it.set_staged_owner_check(&OsPidCheck);
         Ok(it)
     }
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::StoreDriver, A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::StoreIo, A> {
     pub fn open_native(root: &Path, settings: &Settings, alloc: A) -> Result<Self, StoreError> {
         let at = root.join("plain");
         StdStorage::default().create_dir_all(&at).map_err(|e| StoreError::Io {
@@ -468,7 +466,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::
         })?;
         exclude_from_backup(&at)?;
         let cfg = native_config(root, settings, alloc.clone())?;
-        let mut it = Self::with_par(crate::storage::StoreDriver::native(root), root, cfg, alloc, &Serial)?;
+        let mut it = Self::with_par(crate::storage::StoreIo::native(root), root, cfg, alloc, &Serial)?;
         it.set_pid(process::id());
         it.set_staged_owner_check(&OsPidCheck);
         Ok(it)
@@ -517,7 +515,7 @@ fn fetch_segments(found: &[Option<Located>]) -> Result<BTreeMap<SegmentId, Segme
     Ok(segments)
 }
 
-impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A> {
+impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A> {
     // All seven requests must route to `own`, even when a caller relocates
     // Plain's TAGS-wide range over part of the default driver range.
     fn driver_tags(&self) -> u64 {
@@ -569,12 +567,8 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
 
     fn bare(driver: D, root: &Path, mut core: Plain<A>) -> Driven<D, A> {
         core.set_stream_commits(true);
-        let storage = if driver.storage_backed() { None } else {
-            driver.direct_mmap_root().map(|root| StorageDriver::new(root, StdStorage::default()))
-        };
         Driven {
             driver,
-            storage,
             root: root.to_owned(),
             core,
             effects: Vec::new(),
@@ -684,17 +678,20 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         #[cfg(test)]
         let flipped_from = self.core.generation();
         loop {
-            if let Some(storage) = &mut self.storage {
-                storage.submit(&mut self.effects);
+            if self.driver.storage_backed() {
+                for effect in std::mem::take(&mut self.effects) {
+                    let completion = self.driver.execute(effect);
+                    self.done.push(completion);
+                }
             } else {
                 self.driver.submit(&mut self.effects);
             }
-            let in_flight = self.storage.as_ref().map_or_else(|| self.driver.in_flight(), Driver::in_flight);
+            let in_flight = if self.driver.storage_backed() { self.done.len() } else { self.driver.in_flight() };
             if in_flight == 0 {
                 break;
             }
             let stall = Deadline::after(since, STALL);
-            let got = if let Some(storage) = &mut self.storage { storage.poll(&mut self.done, stall) }
+            let got = if self.driver.storage_backed() { self.done.len() }
                 else { self.driver.poll(&mut self.done, stall) };
             if got == 0 && stall.passed(self.driver.now()) {
                 // Effects in flight and no completion for [`STALL`].
@@ -1409,11 +1406,6 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         if self.driver.in_flight() != 0 || !self.own.is_empty() || !self.effects.is_empty() {
             return Err(StoreError::Busy { phase: "reading the head generation" });
         }
-        if let Some(storage) = &self.storage {
-            if let Some(result) = storage.storage_head(&head, format::HEAD_LEN + 1) {
-                return head_identity_result(result);
-            }
-        }
         if let Some(result) = self.driver.storage_head(&head, format::HEAD_LEN + 1) {
             return head_identity_result(result);
         }
@@ -1766,14 +1758,14 @@ fn head_identity((dev, ino): (u64, u64), bytes: &[u8]) -> Result<Option<HeadIden
 /// Non-blocking exclusive advisory file lock (`Effect::Lock` / `Effect::Unlock`) over any
 /// [`Driver`] (native or simulated), automatically released on drop. Used by `blaze gc` so
 /// at most one background GC process runs against a store root at a time without blocking.
-pub struct ExclusiveLock<D: Driver> {
+pub struct ExclusiveLock<D: Executor> {
     driver: D,
     lock_tag: EffectTag,
     unlock_tag: EffectTag,
     held: bool,
 }
 
-impl<D: Driver> ExclusiveLock<D> {
+impl<D: Executor> ExclusiveLock<D> {
     /// Attempts to acquire an exclusive lock on `file` without waiting. Returns `Ok(Some(lock))`
     /// when acquired, `Ok(None)` when another process already holds it (`Done::Contended`), or
     /// `Err(StoreError)` on I/O failure or stall.
@@ -1829,7 +1821,7 @@ impl<D: Driver> ExclusiveLock<D> {
     }
 }
 
-impl<D: Driver> Drop for ExclusiveLock<D> {
+impl<D: Executor> Drop for ExclusiveLock<D> {
     fn drop(&mut self) {
         if !self.held {
             return;
@@ -2038,14 +2030,14 @@ mod sota10_commit_floor_tests {
         test_root,
     };
     use super::{
-        CommitDurability, ContentId, Deadline, Driven, Driver, Duration, ENTRY, Effect, FOOTER,
+        CommitDurability, ContentId, Deadline, Driven, Executor, Duration, ENTRY, Effect, FOOTER,
         FileName, HEADER, Key, Liveness, Located, Namespace, OWN_TAGS, Path, Plain,
         PlainConfig, Range, RecordRef, Refused, SegmentId, SegmentLen, SegmentRef, Source,
         Statement, StoreError, TAGS, Tag, Verifier, fetch_segments, format,
     };
     use crate::{must_ok, must_some};
-    use blaze_core::{sim::Faults};
-    use crate::storage::FaultDriver as Sim;
+    use crate::storage::{Faults};
+    use crate::storage::FaultIo as Sim;
 
     const TAG: Tag = Tag(1);
 
@@ -2669,8 +2661,8 @@ mod par_commit_and_open_dst_tests {
         PlainConfig, Serial, StoreError, TAGS, Tag,
     };
     use crate::{must_ok, must_some};
-    use blaze_core::{sim::Faults};
-    use crate::storage::FaultDriver as Sim;
+    use crate::storage::{Faults};
+    use crate::storage::FaultIo as Sim;
     use std::alloc::Global;
 
     const TAG: Tag = Tag(1);

@@ -6,15 +6,15 @@ use std::{io, path::{Path, PathBuf}};
 
 pub use blaze_core::{Boot, Extent, LockMode, NoBoot};
 
-mod driver;
-#[cfg(test)]
-pub(crate) use driver::FaultDriver;
+mod executor;
 pub mod fault;
 #[cfg(test)]
 mod every_cut;
 pub mod standard;
-pub use driver::StorageDriver;
-pub use driver::StoreDriver;
+pub use executor::StorageExecutor;
+pub use executor::StoreIo;
+#[cfg(test)]
+pub use executor::{Faults, FaultIo};
 pub use fault::{FaultStorage, SECTOR};
 pub use standard::StdStorage;
 

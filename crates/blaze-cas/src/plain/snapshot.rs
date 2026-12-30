@@ -64,7 +64,8 @@ use core::alloc::Allocator;
 use core::fmt;
 use std::alloc::Global;
 
-use blaze_core::{Driver, FileName, Mapping};
+use blaze_core::{FileName, Mapping};
+use crate::instructions::{Executor};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 
@@ -857,7 +858,7 @@ fn find_by_prefix(run: &[u8], key: &ContentId) -> Option<usize> {
     None
 }
 
-impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
+impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
     /// A [`Snapshot`] of what is committed now, its list in `alloc`: the store made whole first
     /// ([`Lent::map_all_for_maintenance`]; nothing when it is whole already), then every mapped
     /// segment of the generation listed. Prefer [`Lent::open_lazy_snapshot_in`] on CLI/JIT boot

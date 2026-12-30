@@ -30,11 +30,9 @@ use std::{
     time::Duration,
 };
 
-use blaze_core::{
-    Completion, Done, Driver, Effect, FileName, Tag as EffectTag,
-    sim::{Faults, Sim},
-    wait::Deadline,
-};
+use blaze_core::{FileName, wait::Deadline};
+use crate::storage::{Faults, FaultIo as Sim};
+use crate::instructions::{Completion, Done, Executor, Effect, Tag as EffectTag};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, Tag},

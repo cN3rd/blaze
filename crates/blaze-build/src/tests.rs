@@ -4601,7 +4601,7 @@ fn a_match_by_value_drops_every_field_once() {
 /// The by-value match's E0509 refusal (`Drop`-impl enum) and wide-enum (>64 fields) partial moves:
 /// a move out of an enum that implements `Drop` is refused by name; an enum variant with >64
 /// fields (e.g. 65) or a multi-variant enum with >64 total fields across variants (like
-/// `blaze_core::Effect`) now builds and drops every remaining field in order via the multi-word
+/// `Effect`) now builds and drops every remaining field in order via the multi-word
 /// field-flags bitset, including a field past bit 255.
 #[test]
 fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
@@ -4706,7 +4706,7 @@ fn a_match_by_value_refuses_drop_impl_enums_and_handles_wide_enums() {
     }
 
     // Multi-variant wide enum (20 variants × 4 fields = 80 total fields across variants, like
-    // `blaze_core::Effect`): moving out of the last variant builds and runs cleanly.
+    // `Effect`): moving out of the last variant builds and runs cleanly.
     let mut w = TestWorld::new();
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);

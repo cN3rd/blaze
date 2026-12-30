@@ -110,7 +110,7 @@ pub(super) struct ExportRootsKept {
 /// Roots the program's reached non-toolchain code + `RunIds` table (`keep_program`) and any newly
 /// emitted toolchain code (`keep_toolchain`) before the command's closing store commit.
 pub(super) fn keep_export_roots(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     today: &crate::start_list::Today,
     toolchain: blaze_toolchain::ToolchainId,
     walked: &[blaze_cas::Key],
@@ -137,7 +137,7 @@ pub(super) fn export_lto_machine(isa: blaze_emit::Isa) -> ExportLtoMachine {
 /// deduplicating repeated dependency/toolchain `Typed` keys across workers so the walk coordinator
 /// performs zero synchronous CAS writes during parallel codegen (Rule 16).
 pub(super) fn flush_worker_typed_batches(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
@@ -199,7 +199,7 @@ pub(super) fn flush_worker_typed_batches(
 /// in deterministic ascending key order (Rule 25), deduplicating keys and registering exact program /
 /// toolchain GC roots without blocking the walk coordinator during parallel codegen (Rule 16).
 pub(super) fn flush_dep_body_ir_puts(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     puts: &mut Vec<DepBodyIrRecord>,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
@@ -272,7 +272,7 @@ pub(super) fn flush_dep_body_ir_puts(
     reason = "export root checkpoint joins code store, dep/toolchain typed keys, and local LTO cache keys"
 )]
 pub(super) fn checkpoint_export_roots(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     today: &crate::start_list::Today,
     toolchain: blaze_toolchain::ToolchainId,
     codes: &mut HomeCodeStore<'_>,
@@ -832,7 +832,7 @@ pub(super) fn is_zero_read_row_closed(
 /// Returns `Ok(None)` ONLY on a genuine cache miss or GC-expired target; corrupt payloads or
 /// store I/O errors are refused with a typed [`CliError`] (Rule 3).
 fn load_one_walk_edge_cache<'a>(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
 ) -> Result<Option<WalkEdgeCache>, CliError> {
@@ -893,7 +893,7 @@ fn load_one_walk_edge_cache<'a>(
 /// Persists a non-empty canonical `BLZCEG01` [`WalkEdgeCache`] into `Namespace::LOCAL` under
 /// `ptr_key` and registers both pointer and record keys for closing GC rooting (Rules 3, 21, 51).
 fn save_one_walk_edge_cache(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
     cache: &WalkEdgeCache,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
@@ -974,7 +974,7 @@ impl<'a> WalkEdgeRecorder {
         reason = "loads prior BLZCEG01 edge cache scoped by exact cert or closed crates digest"
     )]
     pub(super) fn load_in(
-        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
         build_shape: blaze_ids::ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
@@ -1096,7 +1096,7 @@ impl<'a> WalkEdgeRecorder {
     )]
     pub(super) fn save_into(
         &self,
-        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
         build_shape: blaze_ids::ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],

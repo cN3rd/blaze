@@ -62,6 +62,7 @@ pub mod re_pgm;
 pub mod rans;
 pub mod ribbon;
 pub mod storage;
+pub mod instructions;
 
 pub use re_pgm::{RePgm, RePgmView};
 

@@ -20,12 +20,10 @@
 
 use std::{alloc::Global, time::Duration};
 
-use blaze_core::{
-    Completion, Done, Driver, Effect, FileName, Tag as EffectTag,
-    sim::Faults,
-    wait::Deadline,
-};
-use crate::storage::FaultDriver as Sim;
+use blaze_core::{FileName, wait::Deadline};
+use crate::storage::{Faults};
+use crate::instructions::{Completion, Done, Executor, Effect, Tag as EffectTag};
+use crate::storage::FaultIo as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag},

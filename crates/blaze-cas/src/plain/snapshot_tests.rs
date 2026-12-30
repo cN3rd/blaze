@@ -28,11 +28,9 @@ use core::fmt;
 use std::{collections::BTreeSet, path::Path, time::Instant};
 use tempfile::TempDir;
 
-use blaze_core::{
-    FileName,
-    sim::{Faults, Sim},
-    threads::Threads,
-};
+use blaze_core::FileName;
+use crate::storage::StoreIo;
+use crate::storage::{Faults, FaultIo as Sim};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, Tag},
@@ -505,9 +503,9 @@ fn host_store<'f>(
     process: u64,
     boot: u64,
     root: &'f Global,
-) -> Driven<Threads, &'f Global> {
+) -> Driven<StoreIo, &'f Global> {
     must_ok(std::fs::create_dir_all(dir.path().join("plain")), "plain dir");
-    let driver = Threads::new(dir.path(), 1);
+    let driver = StoreIo::native(dir.path());
     must_ok(Driven::with(driver, dir.path(), cfg(process, boot, root), root), "host store opens")
 }
 

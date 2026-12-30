@@ -92,34 +92,32 @@ use core::alloc::Allocator;
 use core::fmt;
 use core::time::Duration;
 
-use blaze_core::{
-    Boot, Completion, DirName, Done, Driver, Effect, Extent, FileName, IoError, LockMode, Meta,
-    NoBoot, Tag, Waker, threads::inline::Inline, wait::Deadline,
-};
+use blaze_core::{Boot, DirName, Extent, FileName, IoError, LockMode, Meta, NoBoot, wait::Deadline};
+use crate::instructions::{Completion, Done, Executor, Effect, Tag};
 use blaze_ids::ContentId;
 use hashbrown::HashMap as Map;
 
 use std::collections::BTreeSet;
 
 /// The store's driver: [`OverDir`] or [`OverBlock`], over the driver beneath.
-pub trait Bottom: Driver + Sized {
-    type Inner: Driver;
+pub trait Bottom: Executor + Sized {
+    type Inner: Executor;
     /// The driver beneath, the bottom let go of (a simulation's power cut, then a reopen).
     fn into_inner(self) -> Self::Inner;
 }
 
 /// Today's bottom: every effect to the driver as it is.
-pub struct OverDir<D: Driver> {
+pub struct OverDir<D: Executor> {
     inner: D,
 }
 
-impl<D: Driver> OverDir<D> {
+impl<D: Executor> OverDir<D> {
     pub fn new(inner: D) -> OverDir<D> {
         OverDir { inner }
     }
 }
 
-impl<D: Driver> Driver for OverDir<D> {
+impl<D: Executor> Executor for OverDir<D> {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
         self.inner.submit(effects);
     }
@@ -144,16 +142,9 @@ impl<D: Driver> Driver for OverDir<D> {
         self.inner.boot()
     }
 
-    fn waker(&self) -> Option<Waker> {
-        self.inner.waker()
-    }
-
-    fn inline_files(&self) -> Option<Inline> {
-        self.inner.inline_files()
-    }
 }
 
-impl<D: Driver> Bottom for OverDir<D> {
+impl<D: Executor> Bottom for OverDir<D> {
     type Inner = D;
 
     fn into_inner(self) -> D {
@@ -481,7 +472,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> BlockRows<A> {
 }
 
 /// The store's files as extents of one device file (the module's docs).
-pub struct OverBlock<D: Driver, A: Allocator + Copy + core::alloc::AllocatorClone> {
+pub struct OverBlock<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> {
     inner: D,
     rows: BlockRows<A>,
     plant: BottomPlant,
@@ -508,7 +499,7 @@ pub struct OverBlock<D: Driver, A: Allocator + Copy + core::alloc::AllocatorClon
     high: HighWater,
 }
 
-impl<D: Driver, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D, A> {
+impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D, A> {
     /// The bottom over `device` (a file of `inner`'s, made at `limits.device_bytes` if it is
     /// not there), its lock taken, its head read; what it keeps in `alloc`.
     pub fn open(
@@ -1598,7 +1589,7 @@ impl<D: Driver, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D, 
     }
 }
 
-impl<D: Driver, A: Allocator + Copy + core::alloc::AllocatorClone> Driver for OverBlock<D, A> {
+impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> Executor for OverBlock<D, A> {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
         for effect in effects.drain(..) {
             self.pending += 1;
@@ -1647,18 +1638,9 @@ impl<D: Driver, A: Allocator + Copy + core::alloc::AllocatorClone> Driver for Ov
         self.inner.boot()
     }
 
-    fn waker(&self) -> Option<Waker> {
-        self.inner.waker()
-    }
-
-    /// None: an inline file call would name the store's files to the folder beneath, around
-    /// the table.
-    fn inline_files(&self) -> Option<Inline> {
-        None
-    }
 }
 
-impl<D: Driver, A: Allocator + Copy + core::alloc::AllocatorClone> Bottom for OverBlock<D, A> {
+impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> Bottom for OverBlock<D, A> {
     type Inner = D;
 
     fn into_inner(self) -> D {

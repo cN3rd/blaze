@@ -1413,7 +1413,7 @@ pub(super) fn assemble_export_rows<'p, 'n>(
         SharedTyping<crate::engine_body_record::StoreTyped<'n>>,
     >,
     records: &'n blaze_ladder::front2::source::Records<'n>,
-    lent: &'p blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &'p blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     codes: &'p HomeCodeStore<'_>,
     builder: &blaze_ladder::code_records::Builder,
     outcomes: &'p [RowOutcome],

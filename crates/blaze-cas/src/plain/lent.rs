@@ -20,7 +20,7 @@ use core::alloc::Allocator;
 use core::cell::RefCell;
 use core::fmt;
 
-use blaze_core::Driver;
+use crate::instructions::{Executor};
 use blaze_ids::{ContentId, crc32c};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
@@ -514,7 +514,7 @@ struct PutAt {
     order: usize,
 }
 
-struct Inner<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
+struct Inner<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> {
     store: Driven<D, A>,
     puts: Map<[u8; 32], PutAt, BuildKeyHasher, A>,
     committed: usize,
@@ -572,7 +572,7 @@ impl PutAt {
 }
 
 /// The command's one owner of every byte a get lends: see the module's docs.
-pub struct Lent<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
+pub struct Lent<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> {
     inner: RefCell<Inner<D, A>>,
     alloc: A,
     plant: LentPlant,
@@ -602,7 +602,7 @@ pub struct Lent<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
 /// `'l`, preventing both drop and [`Lent::reclaim_between_requests`] (which needs
 /// `&mut self`) throughout the lend. Mappings are read-only and each block is written
 /// once, before its first lend.
-unsafe fn lend<'l, D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone>(_: &'l Lent<D, A>, bytes: &[u8]) -> &'l [u8] {
+unsafe fn lend<'l, D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone>(_: &'l Lent<D, A>, bytes: &[u8]) -> &'l [u8] {
     // SAFETY: preserve the slice's provenance and length. The caller guarantees
     // its backing allocation remains readable and unchanged for the owner borrow.
     unsafe { &*core::ptr::from_ref(bytes) }
@@ -617,7 +617,7 @@ fn block_bytes(blocks: &[Block], len: usize) -> Option<&[u8]> {
     Some(unsafe { core::slice::from_raw_parts(blocks.as_ptr().cast::<u8>(), len) })
 }
 
-impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
+impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
     /// The owner over an opened store (lazy: [`Driven::with`]); the arena in `alloc`.
     pub fn new(store: Driven<D, A>, alloc: A) -> Lent<D, A> {
         Lent::planted(store, alloc, LentPlant::None)
@@ -2096,8 +2096,8 @@ mod tests;
 mod held_tests {
     use std::path::Path;
 
-    use blaze_core::{sim::Faults};
-    use crate::storage::FaultDriver as Sim;
+    use crate::storage::{Faults};
+    use crate::storage::FaultIo as Sim;
     use std::alloc::Global;
 
     use super::{CommittedLend, ContentId, Driven, Key, Lent, Namespace, ReservedTag, Tag};

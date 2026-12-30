@@ -3,12 +3,10 @@
 use core::{cell::Cell, time::Duration};
 use std::path::Path;
 
-use blaze_core::{
-    Completion, Done, Driver, Effect, FileName, IoError,
-    sim::Faults,
-    wait::Deadline,
-};
-use crate::storage::FaultDriver as Sim;
+use blaze_core::{FileName, IoError, wait::Deadline};
+use crate::storage::{Faults};
+use crate::instructions::{Completion, Done, Executor, Effect};
+use crate::storage::FaultIo as Sim;
 use blaze_ids::{
     ContentId,
     extent::{
@@ -337,12 +335,12 @@ struct Staging {
     allocated: u64,
     payload_end: u64,
     pairs: usize,
-    syncing: Option<blaze_core::Tag>,
+    syncing: Option<crate::instructions::Tag>,
     synced: bool,
     flip: bool,
 }
 
-impl Driver for Watched<'_> {
+impl Executor for Watched<'_> {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
         let mut pair = false;
         if let Some(stage) = &mut self.staging {

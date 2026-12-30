@@ -2,7 +2,8 @@
 //! writes, concurrent with sealing for large payloads. Both sync before the flip.
 use core::alloc::Allocator;
 
-use blaze_core::{Done, Driver, Effect, FileName, Tag as EffectTag};
+use blaze_core::FileName;
+use crate::instructions::{Done, Executor, Effect, Tag as EffectTag};
 use blaze_ids::extent::STORE_EXTENT_ALIGNMENT;
 
 use blaze_keyed::{
@@ -17,7 +18,7 @@ use crate::plain::extent::{
     seal_segment_in_place, seal_segment_parts, segment_len,
 };
 
-impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A> {
+impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A> {
     /// The private inode is never a reader-visible segment name. Each writer
     /// drives its own effects, taking the store flip lock only after sync.
     pub fn admit_extent(
@@ -119,8 +120,11 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         for (tag, (at, bytes)) in [EffectTag(first), EffectTag(first + 1)].into_iter().zip(pieces) {
             self.effects.push(Effect::WriteAt { file: temp.clone(), at, bytes, tag });
         }
-        if let Some(storage) = &mut self.storage {
-            storage.submit(&mut self.effects);
+        if self.driver.storage_backed() {
+            for effect in std::mem::take(&mut self.effects) {
+                let completion = self.driver.execute(effect);
+                self.done.push(completion);
+            }
         } else {
             self.driver.submit(&mut self.effects);
         }

@@ -15,11 +15,9 @@
 
 use std::path::Path;
 
-use blaze_core::{
-    FileName,
-    sim::Faults,
-};
-use crate::storage::FaultDriver as Sim;
+use blaze_core::{FileName};
+use crate::storage::{Faults};
+use crate::storage::FaultIo as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use std::alloc::Global;
@@ -49,7 +47,8 @@ fn settle(
     store: &mut super::core::Plain<&Global>,
     effects: &mut super::core::EffectList,
 ) {
-    use blaze_core::{Driver, wait::Deadline};
+    use blaze_core::wait::Deadline;
+use crate::instructions::{Executor};
     use core::time::Duration;
 
     let mut done = core::iter::empty().collect();
@@ -992,7 +991,8 @@ fn live_lease_protects_retired_segments_and_expired_lease_unlinks_immediately() 
 #[test]
 fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
     use core::time::Duration;
-    use blaze_core::{Driver, wait::Deadline};
+    use blaze_core::wait::Deadline;
+use crate::instructions::{Executor};
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
@@ -1050,7 +1050,7 @@ fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
         let mut done = core::iter::empty().collect();
         let mut parked_lock = false;
         for _ in 0..10_000u32 {
-            if g1_effects.iter().any(|e| matches!(e, blaze_core::Effect::Lock { .. })) {
+            if g1_effects.iter().any(|e| matches!(e, crate::instructions::Effect::Lock { .. })) {
                 parked_lock = true;
                 break;
             }
@@ -1105,7 +1105,7 @@ fn park_flip(
     effects: &mut super::core::EffectList,
     op: u8,
     index: u32,
-) -> blaze_core::Tag {
+) -> crate::instructions::Tag {
     park_effect(sim, store, effects, |store, effect| effect.tag() == store.tag(op, index))
 }
 
@@ -1113,9 +1113,10 @@ fn park_effect(
     sim: &mut Sim,
     store: &mut super::core::Plain<&Global>,
     effects: &mut super::core::EffectList,
-    target: impl Fn(&super::core::Plain<&Global>, &blaze_core::Effect) -> bool,
-) -> blaze_core::Tag {
-    use blaze_core::{Driver, wait::Deadline};
+    target: impl Fn(&super::core::Plain<&Global>, &crate::instructions::Effect) -> bool,
+) -> crate::instructions::Tag {
+    use blaze_core::wait::Deadline;
+use crate::instructions::{Executor};
 
     let mut done = Vec::new();
     loop {
@@ -1133,7 +1134,7 @@ fn park_effect(
 
 #[test]
 fn opening_cannot_acknowledge_directory_sync_before_writing_cache_tag() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::core::{EffectList, HEAD_MAKE, Plain};
 
@@ -1161,7 +1162,7 @@ fn opening_cannot_acknowledge_directory_sync_before_writing_cache_tag() {
 
 #[test]
 fn replayed_initial_head_read_cannot_complete_the_post_creation_read() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use super::core::{EffectList, HEAD_READ, Plain};
 
     let root = test_root();
@@ -1225,7 +1226,7 @@ fn reopen_two_segments(
 
 #[test]
 fn last_map_serial_cannot_wrap_to_a_retired_request() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
 
     use super::core::{EffectList, Plain, Probe};
@@ -1291,7 +1292,7 @@ fn exhausted_map_queue_rejects_a_probe_even_after_ready() {
 
 #[test]
 fn replayed_map_cannot_settle_the_other_segment() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
 
     let root = test_root();
@@ -1311,7 +1312,8 @@ fn replayed_map_cannot_settle_the_other_segment() {
 
 #[test]
 fn segment_map_requires_the_issued_serial_and_kind() {
-    use blaze_core::{Completion, Done, Effect, IoError};
+    use blaze_core::IoError;
+use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
 
     let root = test_root();
@@ -1323,7 +1325,7 @@ fn segment_map_requires_the_issued_serial_and_kind() {
         let second = must_some(effects.last(), "second map").tag();
         assert_ne!(first, second);
         let bad = if wrong_serial {
-            Completion { tag: blaze_core::Tag(second.0.wrapping_add(1)), done: Done::Failed(IoError("unissued map".into())) }
+            Completion { tag: crate::instructions::Tag(second.0.wrapping_add(1)), done: Done::Failed(IoError("unissued map".into())) }
         } else {
             Completion { tag: first, done: Done::Synced }
         };
@@ -1336,7 +1338,8 @@ fn segment_map_requires_the_issued_serial_and_kind() {
 
 #[test]
 fn sidecar_map_requires_the_issued_index_and_kind() {
-    use blaze_core::{Completion, Done, Effect, IoError};
+    use blaze_core::IoError;
+use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::core::{EffectList, Plain};
 
@@ -1347,7 +1350,7 @@ fn sidecar_map_requires_the_issued_index_and_kind() {
         store.open_whole(&mut effects);
         let Some(Effect::Map { tag, .. }) = effects.last() else { panic!("missing sidecar map") };
         let bad = if wrong_index {
-            Completion { tag: blaze_core::Tag(tag.0.wrapping_add(1)), done: Done::Failed(IoError("wrong index".into())) }
+            Completion { tag: crate::instructions::Tag(tag.0.wrapping_add(1)), done: Done::Failed(IoError("wrong index".into())) }
         } else {
             Completion { tag: *tag, done: Done::Synced }
         };
@@ -1359,8 +1362,9 @@ fn sidecar_map_requires_the_issued_index_and_kind() {
 
 fn park_orphan_listing(
     root: &Global,
-) -> (Sim, super::core::Plain<&Global>, super::core::EffectList, blaze_core::Tag) {
-    use blaze_core::{Completion, Done, Effect, IoError};
+) -> (Sim, super::core::Plain<&Global>, super::core::EffectList, crate::instructions::Tag) {
+    use blaze_core::IoError;
+use crate::instructions::{Completion, Done, Effect};
 
     // Lose the only generation's log. Its absence starts a separate scan
     // for orphaned segments, even though both requests list the same dir.
@@ -1377,7 +1381,7 @@ fn park_orphan_listing(
 
 #[test]
 fn orphan_footers_require_an_outstanding_read() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::core::FOOTER_READ;
 
@@ -1404,7 +1408,7 @@ fn orphan_footers_require_an_outstanding_read() {
 
 #[test]
 fn replayed_log_check_cannot_complete_orphan_enumeration() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::core::EffectList;
 
@@ -1419,7 +1423,7 @@ fn replayed_log_check_cannot_complete_orphan_enumeration() {
 
 #[test]
 fn replayed_listing_cannot_complete_a_second_no_op_compaction() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::core::{EffectList, Plain};
 
@@ -1446,7 +1450,7 @@ fn replayed_listing_cannot_complete_a_second_no_op_compaction() {
 
 #[test]
 fn replayed_sealing_barrier_cannot_settle_another_segment() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::core::{EffectList, Plain};
 
@@ -1486,7 +1490,7 @@ fn replayed_sealing_barrier_cannot_settle_another_segment() {
 
 #[test]
 fn replayed_sealing_barrier_cannot_seal_a_compacted_replacement() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::core::{EffectList, Plain};
 
@@ -1542,7 +1546,7 @@ fn replayed_sealing_barrier_cannot_seal_a_compacted_replacement() {
 
 #[test]
 fn exhausted_segment_tags_release_the_completed_private_write() {
-    use blaze_core::{Done, Effect};
+    use crate::instructions::{Done, Effect};
 
     use super::{
         core::{CommitScope, EffectList, Plain, SIDECAR_CLEANUP},
@@ -1582,7 +1586,7 @@ fn exhausted_segment_tags_release_the_completed_private_write() {
 
 #[test]
 fn exhausted_second_segment_tags_remove_the_first_staged_file() {
-    use blaze_core::{Done, Effect};
+    use crate::instructions::{Done, Effect};
     use blaze_keyed::store::StoreError;
 
     use super::core::{EffectList, Plain, SIDECAR_CLEANUP};
@@ -1632,7 +1636,8 @@ fn failed_issued_rename_removes_both_private_commit_files() {
 }
 
 fn check_rename_cleanup(exhaust_tags: bool) {
-    use blaze_core::{Completion, Done, Effect, IoError};
+    use blaze_core::IoError;
+use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
 
     use super::core::{EffectList, Plain, SIDECAR_CLEANUP};
@@ -1689,7 +1694,7 @@ fn check_rename_cleanup(exhaust_tags: bool) {
 
 #[test]
 fn staged_barrier_zero_cannot_acknowledge_barrier_one() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::{core::{CommitScope, EffectList, Plain, SIDECAR_CLEANUP}, par::Serial};
 
@@ -1739,7 +1744,7 @@ fn staged_barrier_zero_cannot_acknowledge_barrier_one() {
 
 #[test]
 fn streamed_segment_header_cannot_acknowledge_a_payload_piece() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::core::{EffectList, Plain};
 
@@ -1784,7 +1789,7 @@ fn streamed_segment_header_cannot_acknowledge_a_payload_piece() {
 
 #[test]
 fn segment_completion_requires_current_tag_and_kind() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::core::{EffectList, Plain};
 
@@ -1836,7 +1841,7 @@ fn segment_completion_requires_current_tag_and_kind() {
 
 #[test]
 fn sidecar_append_and_seal_barrier_drain_before_unlock() {
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use super::core::{EffectList, Plain};
 
     for (seal, done) in [(false, Done::Written), (true, Done::Written), (true, Done::Synced)] {
@@ -1874,9 +1879,10 @@ fn sidecar_append_and_seal_barrier_drain_before_unlock() {
 fn run_parked(
     sim: &mut Sim,
     effects: &mut super::core::EffectList,
-    tag: blaze_core::Tag,
-) -> blaze_core::Completion {
-    use blaze_core::{Driver, wait::Deadline};
+    tag: crate::instructions::Tag,
+) -> crate::instructions::Completion {
+    use blaze_core::wait::Deadline;
+use crate::instructions::{Executor};
 
     assert_eq!(sim.in_flight(), 0);
     let effect = must_some(effects.pop(), "parked request");
@@ -1899,7 +1905,7 @@ fn finish_drain<'f>(
     expected: u64,
 ) -> super::core::Plain<&'f Global> {
     use super::core::Plain;
-    use blaze_core::{Done, Effect};
+    use crate::instructions::{Done, Effect};
 
     effects.reverse();
     let mut extra = Vec::new();
@@ -1939,13 +1945,13 @@ fn assert_flip_drain<'f>(
     sim: &mut Sim,
     store: &mut super::core::Plain<&'f Global>,
     effects: &mut super::core::EffectList,
-    terminal: fn() -> blaze_core::Done,
-    pending: blaze_core::Tag,
-    injected: blaze_core::Completion,
+    terminal: fn() -> crate::instructions::Done,
+    pending: crate::instructions::Tag,
+    injected: crate::instructions::Completion,
     expected: u64,
 ) -> super::core::Plain<&'f Global> {
     use super::core::{EffectList, SIDECAR_CLEANUP, UNLOCK};
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
 
     let generation = store.generation();
@@ -1980,7 +1986,7 @@ fn assert_flip_drain<'f>(
 
 #[test]
 fn full_commit_keeps_head_sync_across_policy_changes() {
-    use blaze_core::Effect;
+    use crate::instructions::{Effect};
     use super::core::{CommitDurability, EffectList, HEAD_SYNC, Plain, SLOT_WRITE};
 
     for at_slot in [false, true] {
@@ -2007,7 +2013,7 @@ fn full_commit_keeps_head_sync_across_policy_changes() {
 
 #[test]
 fn flip_rejects_wrong_kind_step_and_order() {
-    use blaze_core::{Completion, Done};
+    use crate::instructions::{Completion, Done};
     use super::core::{CommitDurability, EffectList, HEAD_SYNC, Plain, RETIRE_FILE, SLOT_WRITE, UNLOCK};
 
     for (mode, stage, injected, index, done) in [
@@ -2054,7 +2060,7 @@ fn flip_rejects_wrong_kind_step_and_order() {
 
 #[test]
 fn fresh_head_cannot_skip_or_repeat_preparation_writes() {
-    use blaze_core::{Completion, Done};
+    use crate::instructions::{Completion, Done};
     use super::core::{EffectList, Plain, SLOT_WRITE};
 
     for (step, injected) in [(1, 2), (1, 0), (2, 1), (2, 0)] {
@@ -2076,7 +2082,7 @@ fn fresh_head_cannot_skip_or_repeat_preparation_writes() {
 
 #[test]
 fn previous_flip_cannot_acknowledge_the_next_slot() {
-    use blaze_core::{Completion, Done};
+    use crate::instructions::{Completion, Done};
     use super::core::{EffectList, Plain, SLOT_WRITE};
 
     let root = test_root();
@@ -2103,7 +2109,7 @@ fn previous_flip_cannot_acknowledge_the_next_slot() {
 #[test]
 fn retirement_consumes_each_index_once_before_unlock() {
     use core::time::Duration;
-    use blaze_core::{Completion, Done, Effect};
+    use crate::instructions::{Completion, Done, Effect};
     use super::core::{EffectList, GRACE_NS, HEAD_SYNC, LEASE_NS, Plain, RETIRE_FILE, UNLOCK};
 
     for (op, index, done) in [
@@ -2492,8 +2498,8 @@ fn dead_pid_same_boot_lease_reclamation_dst() {
 }
 
 /// Submit each batch once in its original order, parking only the first lock.
-fn submit_before_lock(sim: &mut Sim, effects: &mut super::core::EffectList) -> Option<blaze_core::Effect> {
-    use blaze_core::{Driver, Effect};
+fn submit_before_lock(sim: &mut Sim, effects: &mut super::core::EffectList) -> Option<crate::instructions::Effect> {
+    use crate::instructions::{Executor, Effect};
     let position = effects.iter().position(|e| matches!(e, Effect::Lock { .. }));
     let parked = position.map(|index| effects.remove(index));
     if !effects.is_empty() {
@@ -2528,7 +2534,8 @@ fn submit_before_lock(sim: &mut Sim, effects: &mut super::core::EffectList) -> O
 fn slow_commit_unlink_safety_invariant_and_planted_controls() {
     use core::time::Duration;
 
-    use blaze_core::{Driver, Effect, wait::Deadline};
+    use blaze_core::wait::Deadline;
+use crate::instructions::{Executor, Effect};
     use blaze_keyed::store::StoreError;
     use blaze_sim::Config;
 
@@ -3418,7 +3425,8 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
     use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashSet as Set;
     use core::time::Duration;
-    use blaze_core::{Driver, Effect, wait::Deadline};
+    use blaze_core::wait::Deadline;
+use crate::instructions::{Executor, Effect};
     use blaze_sim::Config as SimConfig;
     use super::core::{EffectList, INDEX_CHUNK, MERGE_BUFFER, Plain, ROOT_LIFE_NS, TIER_SEGMENTS_MOST, TierPlant, Tiers, WINDOW};
 

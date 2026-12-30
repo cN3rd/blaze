@@ -429,7 +429,7 @@ pub(crate) fn sota_epoch_ptr_key(program_shape: blaze_ids::ContentId) -> CasKey 
 }
 
 pub(crate) fn load_sota_scan_epoch(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     program_shape: Option<blaze_ids::ContentId>,
 ) -> Result<SotaScanEpoch, OwnError> {
     let Some(shape) = program_shape else {
@@ -456,7 +456,7 @@ pub(crate) fn load_sota_scan_epoch(
 }
 
 pub(crate) fn save_sota_scan_epoch(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     program_shape: blaze_ids::ContentId,
     epoch: SotaScanEpoch,
 ) -> Result<(CasKey, CasKey), OwnError> {
@@ -471,7 +471,7 @@ pub(crate) fn save_sota_scan_epoch(
 
 /// Rebuilding a program root must keep its epoch alive even when all optimized code was cached.
 fn finish_sota_scan_epoch(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     shape: Option<ContentId>,
     epoch: SotaScanEpoch,
     wrote_new_opt: bool,
@@ -504,7 +504,7 @@ fn sota_scan_root(shape: ContentId) -> crate::store::roots::RootName {
 }
 
 fn publish_sota_writes(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     shape: ContentId,
     base: Option<CasKey>,
     epoch: SotaScanEpoch,
@@ -530,7 +530,7 @@ fn publish_sota_writes(
 /// follow CAS pointers. Keep both endpoints of each live binding, including a
 /// vtable whose containing function was never called. Unkeyed data has no binding.
 fn retain_datum_entries(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     record: &[u8; 32],
     keys: &mut std::vec::Vec<CasKey, StoreAlloc>,
 ) -> Result<(), LentError> {
@@ -547,7 +547,7 @@ fn retain_datum_entries(
 }
 
 fn root_worker_put(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     key: CasKey,
     class: blaze_ladder::code_records::CodeClass,
     bytes: &[u8],
@@ -575,7 +575,7 @@ fn root_worker_put(
 }
 
 fn load_warm_launch_meta(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     img_key: crate::boot_image::ImageKey,
 ) -> Result<Option<(WarmLaunchMeta, (CasKey, CasKey))>, OwnError> {
     let ptr = warm_meta_ptr_key(img_key);
@@ -596,7 +596,7 @@ fn load_warm_launch_meta(
 }
 
 fn save_warm_launch_meta(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     img_key: crate::boot_image::ImageKey,
     meta: WarmLaunchMeta,
 ) -> Result<(CasKey, CasKey), OwnError> {
@@ -648,7 +648,7 @@ impl LaunchHint {
         CasKey(hash.finish())
     }
 
-    fn load(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, ptr: CasKey) -> Result<Option<Self>, OwnError> {
+    fn load(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, ptr: CasKey) -> Result<Option<Self>, OwnError> {
         let store = |why| OwnError::StartList(start_list::ListError::Store(why));
         let rec = match lent.pointed(ReservedTag::Drive.tag(), &ptr) {
             Ok(Some(rec)) => rec,
@@ -665,7 +665,7 @@ impl LaunchHint {
         Ok(Some(Self { name: start_list::ListName::from_id(ContentId(*name)), verified: ContentId(*verified) }))
     }
 
-    fn save(self, lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, ptr: CasKey) -> Result<(), LentError> {
+    fn save(self, lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, ptr: CasKey) -> Result<(), LentError> {
         let ids = [self.name.id().0, self.verified.0];
         let bytes = ids.as_flattened();
         let rec = CasKey(ContentId::of(Self::RECORD, bytes));
@@ -701,7 +701,7 @@ impl DemandHint {
         Self(CasKey(hash.finish()))
     }
 
-    fn load<'s>(self, lent: &'s Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> Option<&'s [[u8; 32]]> {
+    fn load<'s>(self, lent: &'s Lent<blaze_cas::storage::StoreIo, StoreAlloc>) -> Option<&'s [[u8; 32]]> {
         let rec = match lent.pointed(ReservedTag::Drive.tag(), &self.0) {
             Ok(rec) => rec?,
             Err(why) => {
@@ -725,7 +725,7 @@ impl DemandHint {
         Some(symbols)
     }
 
-    fn save(self, lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, symbols: &[[u8; 32]]) -> Option<[CasKey; 2]> {
+    fn save(self, lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, symbols: &[[u8; 32]]) -> Option<[CasKey; 2]> {
         if symbols.is_empty() || symbols.len() > run_parent::DEMAND_LIMIT {
             return None;
         }
@@ -753,7 +753,7 @@ fn slot_index_ptr(name: start_list::ListName) -> CasKey {
 const SLOT_INDEX_RECORD_DOMAIN: &str = "blaze-cli warm symbol index record 1";
 
 fn slot_index_keys(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     name: start_list::ListName,
 ) -> Result<Option<(CasKey, CasKey)>, LentError> {
     let ptr = slot_index_ptr(name);
@@ -765,7 +765,7 @@ fn slot_index_keys(
 }
 
 fn slot_index(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     name: start_list::ListName,
 ) -> Result<Option<WarmSlotIndex<'_>>, OwnError> {
     let Some((_, rec)) = slot_index_keys(lent, name).map_err(OwnError::OptStore)? else { return Ok(None) };
@@ -782,7 +782,7 @@ fn slot_index(
 }
 
 fn persist_slot_index(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     name: start_list::ListName,
     rows: &mut [[u8; 68]],
 ) -> Result<(CasKey, CasKey), LentError> {
@@ -879,7 +879,7 @@ impl PostExitPersistPlan {
 /// and add only uncovered keys, without resolving every placed code pointer.
 /// Missing leases, different images and accumulated deltas require a full root.
 fn retain_warm_delta(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     name: &str,
     image: CasKey,
     pins: &mut [CasKey],
@@ -958,7 +958,7 @@ fn renew_run_roots(
 ///
 /// Returns `Some(closed_crates_digest)` when `body_ids(...)` can be skipped eagerly.
 pub(crate) fn probe_direct_mmap_for_start(
-    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     today: &start_list::Today,
     builder: &Builder,
     native_library: Option<[u8; 32]>,
@@ -2597,7 +2597,7 @@ pub(crate) struct TierUpFront<'l, F> {
     inner: F,
     /// Only a fixed source snapshot may publish optimized records from startup keys.
     live: bool,
-    lent: &'l Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'l Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     isa: Isa,
     machine: ExportLtoMachine,
     producer: LtoProducerId,
@@ -2616,7 +2616,7 @@ pub(crate) struct TierUpFront<'l, F> {
 impl<'a, 'l, F> TierUpFront<'l, F> {
     pub(crate) fn new(
         inner: F,
-        lent: &'l Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+        lent: &'l Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
         isa: Isa,
         machine: ExportLtoMachine,
         producer: LtoProducerId,
@@ -4094,7 +4094,7 @@ fn compile_osr_ready_payload<'r, 'a, 'm, F: Front>(
     header: u32,
     needs: &Needs<'a>,
     lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     blzlir_cache: Option<&BlzlirBodyCache>,
     isa: Isa,
     machine: ExportLtoMachine,
@@ -4523,7 +4523,7 @@ fn prepare_tier_up_dispatch<'r, 'a, 'm, 't, F: Front>(
     policy: TierUpLoweringPolicy,
     needs: &Needs<'a>,
     lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     blzlir_cache: Option<&BlzlirBodyCache>,
     isa: Isa,
     machine: ExportLtoMachine,
@@ -4862,7 +4862,7 @@ fn drain_tiered_effects<'r, 'a, 'm, 't, F, P, D>(
     needs: &mut Needs<'a>,
     lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     out: &mut WireOut,
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     isa: Isa,
     machine: ExportLtoMachine,
     jit_config: JitConfig,
@@ -5263,7 +5263,7 @@ fn drive_tiered_with_live<'r, 'a, 'm, 't, S, F, P, D>(
     signals: &mut S,
     inbox: &mut Vec<u8>,
     out: &mut WireOut,
-    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     isa: Isa,
     machine: ExportLtoMachine,
     jit_config: JitConfig,
@@ -5984,7 +5984,7 @@ mod tests {
 
     use blaze_cas::plain::{Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use blaze_ids::producer::{CodeBuilder, Producers};
     use blaze_ladder::body_ids::DeclaredList;
     use blaze_ladder::code_records::MemoryStore;

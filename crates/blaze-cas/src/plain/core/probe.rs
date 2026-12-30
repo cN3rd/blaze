@@ -39,7 +39,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_core::Effect;
+use crate::instructions::{Effect};
 use blaze_ids::ContentId;
 
 use blaze_keyed::{

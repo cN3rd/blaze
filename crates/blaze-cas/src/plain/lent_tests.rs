@@ -5,11 +5,9 @@
 
 use std::path::Path;
 
-use blaze_core::{
-    FileName,
-    sim::Faults,
-};
-use crate::storage::FaultDriver as Sim;
+use blaze_core::{FileName};
+use crate::storage::{Faults};
+use crate::storage::FaultIo as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 
@@ -508,8 +506,8 @@ fn needs_housekeeping_clean_and_each_trigger_condition() {
 
 mod batch_crc_and_presorted_tests {
     use blaze_core::FileName;
-    use blaze_core::{sim::Faults};
-    use crate::storage::FaultDriver as Sim;
+    use crate::storage::{Faults};
+    use crate::storage::FaultIo as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
     use std::alloc::Global;

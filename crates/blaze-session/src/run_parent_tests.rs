@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use blaze_cas::plain::{Liveness, Settings as StoreSettings};
 use blaze_code::record::{Space, Target};
 use blaze_core::FileName;
-use blaze_cas::storage::StoreDriver as Sim;
+use blaze_cas::storage::StoreIo as Sim;
 use blaze_ladder::body_ids::{BodyId, DeclaredList, EntryBuffer, Make, Read, RowKind};
 use blaze_ladder::code_records::MemoryStore;
 use blaze_ladder::run::special::EntryForm as LineForm;

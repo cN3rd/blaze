@@ -24,12 +24,10 @@
 use core::{fmt, time::Duration};
 use std::alloc::Global;
 
-use blaze_core::{
-    Completion, Driver, Effect, FileName,
-    sim::Faults,
-    wait::Deadline,
-};
-use crate::storage::FaultDriver as Sim;
+use blaze_core::{FileName, wait::Deadline};
+use crate::storage::{Faults};
+use crate::instructions::{Completion, Executor, Effect};
+use crate::storage::FaultIo as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag, TagReach, reach_of},
@@ -2247,7 +2245,7 @@ impl BrokenPullDriver {
     }
 }
 
-impl Driver for BrokenPullDriver {
+impl Executor for BrokenPullDriver {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
         let mut forward = Vec::with_capacity(effects.len());
         for effect in effects.drain(..) {
@@ -2262,7 +2260,7 @@ impl Driver for BrokenPullDriver {
                     self.inner.change(&file, &bytes);
                     self.ready.push(Completion {
                         tag,
-                        done: blaze_core::Done::Broken {
+                        done: crate::instructions::Done::Broken {
                             buffer: Vec::new(),
                             error: blaze_core::IoError(format!("{file}: simulated broken write")),
                         },
@@ -2301,13 +2299,6 @@ impl Driver for BrokenPullDriver {
         self.inner.boot()
     }
 
-    fn waker(&self) -> Option<blaze_core::Waker> {
-        self.inner.waker()
-    }
-
-    fn inline_files(&self) -> Option<blaze_core::threads::inline::Inline> {
-        self.inner.inline_files()
-    }
 }
 
 fn hostile_err(doing: &'static str, why: StoreError) -> Broken<HostileFaultBroken> {

@@ -23,12 +23,10 @@
 
 use core::time::Duration;
 
-use blaze_core::{
-    Driver, FileName,
-    sim::Faults,
-    wait::Deadline,
-};
-use crate::storage::FaultDriver as Sim;
+use blaze_core::{FileName, wait::Deadline};
+use crate::storage::{Faults};
+use crate::instructions::{Executor};
+use crate::storage::FaultIo as Sim;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use foldhash::fast::FixedState as BuildKeyHasher;
@@ -766,7 +764,8 @@ fn carry_skipped_control_catches_concurrent_eviction_hole() {
 #[test]
 fn cpu_work_inside_on_done_does_not_trip_false_stall_while_real_io_stall_does() {
     use core::cell::Cell;
-    use blaze_core::{Boot, Completion, Done, Effect, NoBoot};
+    use blaze_core::{Boot, NoBoot};
+use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
     use super::driven::Driven;
 
@@ -780,7 +779,7 @@ fn cpu_work_inside_on_done_does_not_trip_false_stall_while_real_io_stall_does() 
         triggered: Cell<u32>,
     }
 
-    impl Driver for SlowCpuDriver {
+    impl Executor for SlowCpuDriver {
         fn submit(&mut self, effects: &mut Vec<Effect>) {
             self.inner.submit(effects);
         }
@@ -831,7 +830,7 @@ fn cpu_work_inside_on_done_does_not_trip_false_stall_while_real_io_stall_does() 
         hang: bool,
     }
 
-    impl Driver for HungDriver {
+    impl Executor for HungDriver {
         fn submit(&mut self, effects: &mut Vec<Effect>) {
             self.inner.submit(effects);
         }

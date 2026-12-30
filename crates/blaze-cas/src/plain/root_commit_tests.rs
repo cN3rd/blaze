@@ -10,10 +10,8 @@
 
 use std::path::Path;
 
-use blaze_core::{
-    FileName,
-    sim::{Faults, Sim},
-};
+use blaze_core::{FileName};
+use crate::storage::{Faults, FaultIo as Sim};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use std::alloc::Global;

@@ -1,4 +1,4 @@
-//! The plain store under the deterministic simulation (`blaze_core::sim::Sim`): two writers
+//! The plain store under deterministic fault storage: two writers
 //! interleaved on one disk, power cuts at any completion (each file keeping a random prefix of
 //! what was not synced, torn at a sector), failed effects, and a reader of a new boot after.
 //! The writers put under three namespaces (this machine's, the public one, an organisation's),
@@ -32,11 +32,9 @@ use std::{
     time::Duration,
 };
 
-use blaze_core::{
-    Completion, Done, Driver, Effect, FileName, IoError, Tag as EffectTag,
-    sim::{Faults, Sim},
-    wait::Deadline,
-};
+use blaze_core::{FileName, IoError, wait::Deadline};
+use crate::storage::{Faults, FaultIo as Sim};
+use crate::instructions::{Completion, Done, Executor, Effect, Tag as EffectTag};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     exec::RecordRef,
@@ -3902,13 +3900,13 @@ fn a_faulted_local_source_preserves_the_verified_fetch_boundary() {
 
 #[test]
 fn storage_driver_reopens_a_durable_commit_after_a_cut() {
-    use crate::storage::{FaultStorage, StorageDriver};
+    use crate::storage::{FaultStorage, StorageExecutor};
 
     let root = test_root();
     let disk = FaultStorage::seeded(101);
     let open = |n| {
         Driven::with(
-            StorageDriver::new("/sim", disk.clone()),
+            StorageExecutor::new("/sim", disk.clone()),
             Path::new("/sim"),
             cfg(n, n + 1, true, &root),
             &root,
@@ -3926,14 +3924,14 @@ fn storage_driver_reopens_a_durable_commit_after_a_cut() {
 
 #[test]
 fn storage_driver_crash_cuts_never_expose_uncommitted_records() {
-    use crate::storage::{FaultStorage, StorageDriver};
+    use crate::storage::{FaultStorage, StorageExecutor};
 
     for seed in 0..64 {
         let root = test_root();
         let disk = FaultStorage::seeded(seed);
         let open = |n, durable| {
             Driven::with(
-                StorageDriver::new("/sim", disk.clone()),
+                StorageExecutor::new("/sim", disk.clone()),
                 Path::new("/sim"),
                 cfg(n, n + 1, durable, &root),
                 &root,
@@ -3959,12 +3957,12 @@ fn storage_driver_crash_cuts_never_expose_uncommitted_records() {
 
 #[test]
 fn storage_head_identity_reconciles_a_concurrent_publish_at_every_write_boundary() {
-    use crate::storage::{FaultStorage, Storage, StorageDriver};
+    use crate::storage::{FaultStorage, Storage, StorageExecutor};
     let head = Path::new("/sim/plain/head");
     for boundary in 0..48 {
         let root = test_root();
         let disk = FaultStorage::seeded(400 + boundary);
-        let open = |n| Driven::with(StorageDriver::new("/sim", disk.clone()), Path::new("/sim"), cfg(n, n + 1, true, &root), &root);
+        let open = |n| Driven::with(StorageExecutor::new("/sim", disk.clone()), Path::new("/sim"), cfg(n, n + 1, true, &root), &root);
         let mut first = must_ok(open(1), "first writer");
         must_ok(first.put(key(1), Namespace::LOCAL, TAG, &value(1)), "old put");
         must_ok(first.commit_with(&[]), "old commit");
@@ -3990,12 +3988,12 @@ fn storage_head_identity_reconciles_a_concurrent_publish_at_every_write_boundary
 
 #[test]
 fn standard_storage_reopens_a_committed_record() {
-    use crate::storage::{StdStorage, StorageDriver};
+    use crate::storage::{StdStorage, StorageExecutor};
     let path = std::path::PathBuf::from(format!(".work/cas-standard-storage-{}", std::process::id()));
     std::fs::create_dir_all(&path).unwrap();
     let result = std::panic::catch_unwind(|| {
         let open = || {
-            Driven::<StorageDriver<StdStorage>, Global>::open_on_storage(
+            Driven::<StorageExecutor<StdStorage>, Global>::open_on_storage(
                 &path, &super::Settings::default(), Global, &super::Serial,
             )
         };

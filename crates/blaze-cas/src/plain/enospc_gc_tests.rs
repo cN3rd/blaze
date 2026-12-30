@@ -1,7 +1,7 @@
 //! Issue #3074 DST: ENOSPC mid-commit atomicity + concurrent & cross-version GC safety (Rule 43).
 //!
 //! Proves the two durability invariants behind Issue #3074 (`store: a cached answer can name a
-//! record the store does not hold`) under `blaze_sim::check` + `blaze_core::sim::Sim`:
+//! record the store does not hold`) under `blaze_sim::check` + fault storage:
 //!
 //! 1. **ENOSPC mid-commit & power-cut crash atomicity:** injecting `Sim::fill` (ENOSPC) and
 //!    `Sim::crash` across every step of commit (small coalesced segments, large multi-piece staged
@@ -29,10 +29,11 @@ use core::time::Duration;
 use std::alloc::Global;
 use std::collections::{BTreeMap, BTreeSet};
 
-use blaze_core::sim::Faults;
-use crate::storage::FaultDriver as Sim;
+use crate::storage::{Faults};
+use crate::storage::FaultIo as Sim;
 use blaze_core::wait::Deadline;
-use blaze_core::{Driver, Effect, FileName};
+use blaze_core::FileName;
+use crate::instructions::{Executor, Effect};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag, TagReach, reach_of};
 use blaze_keyed::store::StoreError;

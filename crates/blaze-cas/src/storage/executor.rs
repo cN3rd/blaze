@@ -1,4 +1,4 @@
-//! Temporary bridge from the store's existing effect machine to its file seam.
+//! Synchronous execution of pure CAS instructions on the storage seam.
 
 use std::{
     collections::BTreeMap,
@@ -7,15 +7,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blaze_core::{
-    Completion, DirName, Done, Driver, Effect, FileName, IoError, Mapping, Meta, Tag,
-    boot::{Boot, NoBoot},
-    wait::Deadline,
-};
+use blaze_core::{DirName, FileName, IoError, Mapping, Meta, boot::{Boot, NoBoot}, wait::Deadline};
+use crate::instructions::{Completion, Done, Executor, Effect, Tag};
 
 use super::Storage;
 
-pub struct StorageDriver<S: Storage> {
+pub struct StorageExecutor<S: Storage> {
     storage: S,
     root: PathBuf,
     started: Instant,
@@ -26,9 +23,9 @@ pub struct StorageDriver<S: Storage> {
 }
 
 /// The concrete store boundary used by command callers. Its backend can be shared across opens.
-pub type StoreDriver = StorageDriver<std::sync::Arc<dyn Storage>>;
+pub type StoreIo = StorageExecutor<std::sync::Arc<dyn Storage>>;
 
-impl StoreDriver {
+impl StoreIo {
     pub fn native(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
         Self::new(&root, std::sync::Arc::new(super::StdStorage::new(&root)))
@@ -74,7 +71,7 @@ impl StoreDriver {
     pub fn now(&self) -> Duration { self.started.elapsed() }
 }
 
-impl<S: Storage> StorageDriver<S> {
+impl<S: Storage> StorageExecutor<S> {
     pub fn new(root: impl Into<PathBuf>, storage: S) -> Self {
         Self {
             storage,
@@ -279,7 +276,13 @@ impl<S: Storage> StorageDriver<S> {
     }
 }
 
-impl<S: Storage> Driver for StorageDriver<S> {
+impl<S: Storage> Executor for StorageExecutor<S> {
+    fn execute(&mut self, effect: Effect) -> Completion {
+        let tag = effect.tag();
+        self.submitted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let done = self.run(effect).unwrap_or_else(|error| Done::Failed(IoError(error.to_string())));
+        Completion { tag, done }
+    }
     fn submit(&mut self, effects: &mut Vec<Effect>) {
         self.submitted.fetch_add(effects.len(), std::sync::atomic::Ordering::Relaxed);
         for effect in effects.drain(..) {
@@ -327,21 +330,29 @@ impl<S: Storage> Driver for StorageDriver<S> {
 }
 
 #[cfg(test)]
-pub(crate) struct FaultDriver {
-    inner: StorageDriver<super::FaultStorage>,
+pub struct FaultIo {
+    inner: StorageExecutor<super::FaultStorage>,
     disk: super::FaultStorage,
     root: PathBuf,
+    initial_ns: u64,
     written: u64,
     fail: u32,
     rng: rand_xoshiro::SplitMix64,
 }
 
 #[cfg(test)]
-impl FaultDriver {
-    pub fn new(seed: u64, faults: blaze_core::sim::Faults) -> Self {
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Faults {
+    pub fail_one_in: u32,
+}
+
+#[cfg(test)]
+impl FaultIo {
+    pub fn new(seed: u64, faults: Faults) -> Self {
         use rand_xoshiro::rand_core::SeedableRng;
         let disk = super::FaultStorage::seeded(seed);
-        Self { inner: StorageDriver::new("/sim", disk.clone()), disk, root: "/sim".into(), written: 0, fail: faults.fail_one_in, rng: rand_xoshiro::SplitMix64::seed_from_u64(seed) }
+        let initial_ns = disk.wall_ns();
+        Self { inner: StorageExecutor::new("/sim", disk.clone()), disk, root: "/sim".into(), initial_ns, written: 0, fail: faults.fail_one_in, rng: rand_xoshiro::SplitMix64::seed_from_u64(seed) }
     }
     fn path(&self, file: &FileName) -> PathBuf { self.root.join(file.as_str()) }
     pub fn crash(&mut self) { self.inner.completions.clear(); self.inner.locks.clear(); self.disk.crash(); }
@@ -357,19 +368,28 @@ impl FaultDriver {
     pub fn fail_syncs(&mut self, dir: FileName) { self.disk.fail_syncs(&self.path(&dir)); }
     pub fn repair_syncs(&mut self) { self.disk.repair_syncs(); }
     pub fn fill(&mut self, dir: FileName, room: u64) { self.disk.fill(&self.path(&dir), room); }
+    pub fn hold_lock(&mut self, file: &FileName, mode: blaze_core::LockMode) { self.disk.hold_lock(&self.path(file), mode); }
+    pub fn release_lock(&mut self, file: &FileName) { self.disk.release_lock(&self.path(file)); }
     pub fn heal(&mut self) { self.fail = 0; self.disk.repair_syncs(); }
     pub fn bytes_written(&self) -> u64 { self.written }
     pub fn mkdir(&mut self, dir: &FileName) { self.disk.mkdir(&self.path(dir)); }
 }
 
 #[cfg(test)]
-impl Driver for FaultDriver {
+impl Executor for FaultIo {
     fn submit(&mut self, effects: &mut Vec<Effect>) {
         use rand_xoshiro::rand_core::Rng;
         let mut remaining = Vec::new();
         for effect in effects.drain(..) {
-            if self.fail != 0 && self.rng.next_u64() % u64::from(self.fail) == 0 {
+            self.disk.advance(Duration::from_micros(1));
+            if !matches!(effect, Effect::Timer { .. } | Effect::Unlock { .. })
+                && self.fail != 0 && self.rng.next_u64() % u64::from(self.fail) == 0 {
                 self.inner.completions.push(Completion { tag: effect.tag(), done: Done::Failed(IoError("injected fault".into())) });
+                continue;
+            }
+            if let Effect::Timer { after, tag } = effect {
+                self.disk.advance(after);
+                self.inner.completions.push(Completion { tag, done: Done::Fired });
                 continue;
             }
             match &effect {
@@ -382,7 +402,7 @@ impl Driver for FaultDriver {
     }
     fn poll(&mut self, out: &mut Vec<Completion>, until: Deadline) -> usize { self.inner.poll(out, until) }
     fn in_flight(&self) -> usize { self.inner.in_flight() }
-    fn now(&self) -> Duration { self.inner.now() }
+    fn now(&self) -> Duration { Duration::from_nanos(self.disk.wall_ns().saturating_sub(self.initial_ns)) }
     fn wall_ns(&self) -> u64 { self.inner.wall_ns() }
     fn boot(&self) -> Result<Boot, NoBoot> { self.inner.boot() }
     fn storage_backed(&self) -> bool { true }

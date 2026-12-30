@@ -136,7 +136,7 @@ fn scope_owned_keys_into(name: Name, record: Key, bytes: &[u8], out: &mut Vec<bl
 /// ever reference a `CrateScope` record unless both the record itself and 100% of its owned child
 /// records are already present in `lent`.
 fn verify_scope_record_owned(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::StoreAlloc>,
     name: Name,
     record: Key,
     out: &mut Vec<blaze_cas::Key>,
@@ -164,7 +164,7 @@ fn verify_scope_record_owned(
 /// Return the scope side-index prefix length and whether this is a shared signature.
 /// The page publisher flattens this list because GC follows only one index.
 pub(crate) fn verify_page_record(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::StoreAlloc>,
     name: Name,
     record: Key,
     out: &mut Vec<blaze_cas::Key>,

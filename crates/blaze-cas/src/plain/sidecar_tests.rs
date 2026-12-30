@@ -12,10 +12,8 @@
 //!    truncating `sidecar` at any byte offset never causes a false negative under `Plant::None`;
 //!    the planted control `Plant::TrustsCorruptSidecar` is caught by the oracle.
 
-use blaze_core::{
-    FileName,
-    sim::{Faults, Sim},
-};
+use blaze_core::{FileName};
+use crate::storage::{Faults, FaultIo as Sim};
 use blaze_ids::{ContentId, crc32c};
 use blaze_keyed::kind::{Namespace, Tag};
 use std::alloc::Global;
@@ -187,7 +185,8 @@ fn one_kib_commit_leaves_a_thousand_unrelated_roots_untouched() {
 #[test]
 fn ribbon_maps_alongside_the_head_and_uses_less_space_than_a_twelve_bit_filter() {
     use super::core::Plain;
-    use blaze_core::{Effect, Extent};
+    use blaze_core::Extent;
+use crate::instructions::{Effect};
 
     let root = test_root();
     let ribbon = must_some(FileName::new("plain/ribbon"), "ribbon path");
@@ -723,7 +722,8 @@ fn short_ribbon_append_leaves_the_committed_keys_readable() {
 #[test]
 fn out_of_lock_sidecar_compaction_crash_safety_and_unsealed_housekeeping() {
     use super::{core::Plain, sidecar::SidecarBuilder};
-    use blaze_core::{Driver, Effect, wait::Deadline};
+    use blaze_core::wait::Deadline;
+use crate::instructions::{Executor, Effect};
     use core::time::Duration;
 
     let root = test_root();

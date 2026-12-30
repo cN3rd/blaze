@@ -782,7 +782,7 @@ impl Globals {
     }
 }
 
-fn directory_root<'a>(lent: &'a Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, name: &str) -> Result<Option<&'a [u8]>, &'static str> {
+fn directory_root<'a>(lent: &'a Lent<blaze_cas::storage::StoreIo, StoreAlloc>, name: &str) -> Result<Option<&'a [u8]>, &'static str> {
     match lent.get_root(name).map_err(|error| shard_refusal(error, "cannot read global shard root"))? {
         Some(root) if root.tag == ReservedTag::Root.tag() => Ok(Some(root.bytes)),
         Some(_) => Err("wrong global shard root record tag"),
@@ -792,7 +792,7 @@ fn directory_root<'a>(lent: &'a Lent<blaze_cas::storage::StoreDriver, StoreAlloc
 }
 
 #[cfg(test)]
-fn read_directory(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> Result<Directory, &'static str> {
+fn read_directory(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>) -> Result<Directory, &'static str> {
     let Some(root) = directory_root(lent, GLOBAL_SHARDS_DIR_ROOT)? else {
         return Ok(Directory::new());
     };
@@ -801,7 +801,7 @@ fn read_directory(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> R
 }
 
 #[cfg(test)]
-fn publish(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, entries: &[Entry]) -> Result<(), &'static str> {
+fn publish(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, entries: &[Entry]) -> Result<(), &'static str> {
     let bytes = encode(entries)?;
     let key = blaze_cas::Key(directory_key(&bytes).0);
     lent.put(&key, blaze_cas::plain::Namespace::LOCAL, ReservedTag::Drive.tag(), &bytes).map_err(|error| shard_refusal(error, "cannot store global directory"))?;
@@ -814,7 +814,7 @@ fn publish(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, entries: &[
 // Validate the portable frame before publishing any root. The request-specific
 // signature producer and expected Names key are checked again by Mounted::open.
 #[cfg(test)]
-fn record(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, key: Key) -> Result<&[u8], &'static str> {
+fn record(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, key: Key) -> Result<&[u8], &'static str> {
     let found = lent.get(&blaze_cas::Key(key.0)).map_err(|error| shard_refusal(error, "cannot read toolchain shard"))?
         .ok_or("missing toolchain shard")?;
     if found.tag != ReservedTag::Drive.tag() {

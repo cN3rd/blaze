@@ -28,7 +28,8 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
 };
 
-use blaze_core::{Completion, Done, DoneKind, Effect, Extent, FileName, LockMode, Tag as EffectTag};
+use blaze_core::{Extent, FileName, LockMode};
+use crate::instructions::{Completion, Done, DoneKind, Effect, Tag as EffectTag};
 /// Effect queue passed into `Plain` state transitions.
 pub(super) type EffectList = Vec<Effect>;
 type EffectBuf<E> = Vec<Effect, E>;
@@ -1972,11 +1973,9 @@ mod retire_publish_tests {
     use core::time::Duration;
     use std::alloc::Global;
 
-    use blaze_core::{
-        Completion, Driver, Effect,
-        sim::{Faults, Sim},
-        wait::Deadline,
-    };
+    use blaze_core::{wait::Deadline};
+use crate::storage::{Faults, FaultIo as Sim};
+use crate::instructions::{Completion, Executor, Effect};
     use blaze_keyed::exec::RecordRef;
 
     use super::{
@@ -2339,7 +2338,7 @@ fn resolve_record<'b>(src: RecordFrom, sealed: &'b [Held], batches: &[&'b Batch]
     }
 }
 
-/// Allocates a buffer for a `blaze_core::Effect::WriteAt` payload (`Global`).
+/// Allocates a buffer for an `Effect::WriteAt` payload (`Global`).
 fn effect_bytes(capacity: usize) -> Vec<u8> {
     Vec::with_capacity(capacity)
 }
@@ -3977,7 +3976,9 @@ fn store_file_in(dir: &FileName, file: &FileName) -> Option<StoreFile> {
 
 #[cfg(test)]
 mod directory_io_tests {
-    use blaze_core::{Driver, IoError, sim::{Faults, Sim}, wait::Deadline};
+    use blaze_core::{IoError, wait::Deadline};
+use crate::storage::{Faults, FaultIo as Sim};
+use crate::instructions::{Executor};
 
     use super::{
         CACHEDIR_TAG, Completion, ContentId, DIR_SYNC, Done, EffectList, FLIP, FileName, HEAD, Key,
@@ -17427,10 +17428,11 @@ fn hash_leases(leases: &[Lease]) -> ContentId {
 mod d3_gc_tests {
     use core::time::Duration;
 
-    use blaze_core::{sim::Faults};
-    use crate::storage::FaultDriver as Sim;
+    use crate::storage::{Faults};
+    use crate::storage::FaultIo as Sim;
     use blaze_core::wait::Deadline;
-    use blaze_core::{Driver, FileName};
+    use blaze_core::FileName;
+use crate::instructions::{Executor};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, Tag};
     use std::alloc::Global;

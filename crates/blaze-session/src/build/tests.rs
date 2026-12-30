@@ -12,7 +12,7 @@ use blaze_code::record::{
     PositionField, PositionPart, PositionRow, Space, Symbol as CodeSymbol, Target,
 };
 use blaze_core::FileName;
-use blaze_cas::storage::StoreDriver as Sim;
+use blaze_cas::storage::StoreIo as Sim;
 use blaze_export::{
     DataPlace, DataWord, Entry, ExportLinkTimes, Panic, Platform, RecordDeclare,
     RecordDeclaredKind, RecordDeclares, RecordFunction, RecordsProgramIn, Tier, TierEmitted,
@@ -495,7 +495,7 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag};
     use blaze_ladder::code_records::{CodeClass, CodeStore};
@@ -662,7 +662,7 @@ fn lir_only_code_store_intercepts_stubs_and_forwards_real_entries() {
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::Settings as StoreSettings;
     use blaze_core::FileName;
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use blaze_emit::{Isa, Os};
     use blaze_ids::ContentId;
     use blaze_ladder::body_ids::Read;
@@ -1845,7 +1845,7 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag};
     use blaze_ladder::code_records::{CodeClass, CodeStore};
@@ -2261,7 +2261,7 @@ fn run_lir_stub_write_before_publish_dst() {
         GRACE_NS, LEASE_NS, Lent, Liveness, Namespace, Settings as StoreSettings,
     };
     use blaze_core::FileName;
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use blaze_emit::{Isa, Os};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
@@ -2909,7 +2909,7 @@ fn export_put_flusher_commits_at_batch_threshold_and_flushes_remainder() {
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{Liveness, Namespace, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
 
@@ -3102,7 +3102,7 @@ fn run_export_walk_concurrent_gc_dst() {
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Lent, Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use blaze_emit::{Isa, Os};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
@@ -3743,7 +3743,7 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
 fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() {
     use blaze_cas::plain::Settings as StoreSettings;
     use blaze_core::FileName;
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use blaze_export::seal_x86_64_record;
     use blaze_ladder::body_ids::Walk;
     use blaze_ladder::code_records::Builder;

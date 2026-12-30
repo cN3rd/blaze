@@ -536,9 +536,9 @@ pub(crate) fn gc_lock_is_free(blaze_dir: &std::path::Path) -> Result<bool, CliEr
 /// Returns `Ok(None)` when another GC process already holds the lock.
 pub(crate) fn try_acquire_gc_lock(
     blaze_dir: &std::path::Path,
-) -> Result<Option<ExclusiveLock<blaze_cas::storage::StoreDriver>>, CliError> {
+) -> Result<Option<ExclusiveLock<blaze_cas::storage::StoreIo>>, CliError> {
     std::fs::create_dir_all(blaze_dir.join(STORE_ROOT))?;
-    let driver = blaze_cas::storage::StoreDriver::open(blaze_dir)?;
+    let driver = blaze_cas::storage::StoreIo::open(blaze_dir)?;
     let file = FileName::new("store/gc.lock")
         .ok_or_else(|| CliError::Text { what: "gc lock path is not a valid relative file name" })?;
     ExclusiveLock::try_acquire(driver, file).map_err(|error| CliError::Gc(GcError::Lock(error)))
@@ -1316,7 +1316,7 @@ pub(crate) fn viewer_lock_is_held(blaze_dir: &std::path::Path) -> bool {
         Err(_) => return true,
         Ok(_) => {}
     }
-    let Ok(driver) = blaze_cas::storage::StoreDriver::open(blaze_dir) else { return true };
+    let Ok(driver) = blaze_cas::storage::StoreIo::open(blaze_dir) else { return true };
     let Some(file) = FileName::new("runs/viewer.lock") else { return true };
     match ExclusiveLock::try_acquire(driver, file) {
         Ok(Some(lock)) => {

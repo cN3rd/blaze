@@ -220,7 +220,7 @@ impl core::fmt::Display for Note<'_> {
 /// said, committed after the answer with the command's records. The store root's cache
 /// directory tag is written then too when it is missing (a home whose first store is of this
 /// form: the tag stays at `v2/store`, clean.rs checks it there). The stores found, said.
-pub(crate) fn note_once(home: &Path, lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, err: &mut dyn Write) -> Result<u32, CliError> {
+pub(crate) fn note_once(home: &Path, lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, err: &mut dyn Write) -> Result<u32, CliError> {
     if lent.has_root(OTHER_FORMS_LOOKED) {
         return Ok(0);
     }

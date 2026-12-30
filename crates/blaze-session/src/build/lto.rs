@@ -1101,7 +1101,7 @@ impl ExportLtoSyncReader for HomeLtoSyncReader {
 /// `checkpoint_export_roots` roots them against GC (Rule 16, Rule 21, Rule 51).
 pub(super) struct HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> {
     workers: core::num::NonZeroU32,
-    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     sync_reader: Option<HomeLtoSyncReader>,
     walk: &'w Walk,
     outcomes: &'o [RowOutcome],
@@ -1126,7 +1126,7 @@ impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g>
     )]
     pub(super) fn new(
         workers: core::num::NonZeroU32,
-        lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+        lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
         walk: &'w Walk,
         outcomes: &'o [RowOutcome],
         ids: &'i crate::run_ids::RunIds<'id>,
@@ -1479,7 +1479,7 @@ pub(super) fn is_positionless_opt_record(bytes: &[u8]) -> bool {
 /// GC rooting. Returns `Ok(true)` when the key was persisted or confirmed already present under
 /// `ReservedTag::Code`, and `Ok(false)` for unresolved position slots. Invalid code is an error.
 pub(super) fn persist_public_toolchain_opt_record(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     opt_key: blaze_cas::Key,
     record: &[u8],
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
@@ -1616,7 +1616,7 @@ pub(super) fn run_export_lto_phase<'a, 'n>(
     lto_began: std::time::Instant,
     walk: &mut Walk,
     next_row: &mut usize,
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     codes: &mut HomeCodeStore<'_>,
     row_lir_keys: std::vec::Vec<Option<[u8; 32]>>,
     mut pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch>,
@@ -2041,7 +2041,7 @@ pub(super) fn run_export_lto_phase<'a, 'n>(
 mod tests {
     use blaze_cas::plain::{Liveness, Namespace, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_cas::storage::StoreDriver as Sim;
+    use blaze_cas::storage::StoreIo as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
 
