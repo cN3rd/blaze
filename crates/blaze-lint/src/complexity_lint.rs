@@ -3837,38 +3837,6 @@ mod tests {
         assert!(run(clean).is_empty());
     }
 
-    #[test]
-    fn linear_advice_triggers_for_each_new_method_in_isolation() {
-        let rules = RuleSet::only(&[Rule::LinearInLoop]);
-        for (text, expected) in [
-            ("fn f() { loop { ys.try_insert_shift(0, x); } }", 1),
-            ("fn f() { loop { ys.iter().rev().rfind(pred); } }", 1),
-            ("fn f() { loop { text.rfind('x'); ys.iter().rev(x).rfind(pred); } }", 0),
-            ("fn f() { loop { ids.insert(0,); } }", 0),
-            ("fn f() { let ids = blaze_own::cap::BTreeMap::new(); loop { ids.insert(0, x); } }", 0),
-            ("fn f() { loop { ys.iter().rev(x).rev().rev().rev().rev().rev().any(pred); } }", 0),
-            ("fn f() { loop { ys.iter().rev().rev().rev().rev().rev().any(pred); } }", 1),
-            ("fn f() { loop { ys.iter().copied().find_map(pred); } }", 1),
-            ("fn f() { loop { ys.into_iter().enumerate().all(pred); } }", 1),
-            ("fn f() { loop { ys.iter().position(); ys.iter().rposition(); } }", 0),
-            ("fn f() { loop { ys.iter().rev(x).find(pred); ys.iter(x).any(pred); } }", 0),
-            ("fn f() { loop { [0; 64].iter().all(pred); [0; N].iter().all(pred); } }", 1),
-            ("fn f(lookup: &Map<K, V, foldhash::fast::FixedState>) { loop { lookup.insert(0, v); } }", 0),
-            ("fn f(xs: &SmallVec<T>) { loop { xs.contains(x); } }", 1),
-            ("fn f(xs: &[u8]) { fn g(xs: &Map<K, V, foldhash::fast::FixedState>) {} loop { xs.contains(x); } }", 1),
-            ("fn f(xs: &[u8]) {} fn g(xs: &Map<K, V, foldhash::fast::FixedState>, a: &[u8], b: &[u8], c: &[u8], d: &[u8]) {
-                loop { xs.insert(0, x); }
-            }", 0),
-        ] {
-            let mut out = Findings::new();
-            let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
-            if let Err(error) = lint(&rules, &unit, &mut out) {
-                panic!("lint failed for {text}: {error:?}");
-            }
-            assert_eq!(out.list.len(), expected, "{text}");
-        }
-    }
-
     // ---- 3. max-complexity-attr ----
 
     #[test]

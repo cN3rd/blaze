@@ -51,7 +51,6 @@ pub mod dup;
 mod engine;
 mod fix;
 mod large_result;
-mod linear_in_loop;
 mod loop_tokens;
 mod marks;
 mod message;
@@ -299,328 +298,239 @@ pub enum Rule {
     /// macOS Seatbelt + Linux Landlock/seccomp from one sans-IO `Plan`.
     /// The lint `blaze::raw_sandbox_exec`.
     RawSandboxExec = 35,
-    /// Deprecated `&mut` / `ref mut` unique reference spelling (`docs/plan/design/edition.md`,
-        /// change 10): Blaze spells unique references `&uniq` and `ref uniq`, with mechanical auto-fix.
-    /// Does not flag `let mut`, `*mut`, `&raw mut`, or `mut x` bindings.
-    /// The lint `blaze::mut_ref`.
-    MutRef = 36,
     /// Hardcoded magic slice range length (`bytes.get(0..3) == Some(..)`, `bytes.get(at..at + 2)`,
     /// `&s[..7] == b".."`, or `starts_with` followed by a hardcoded advance) where the length should
     /// be derived via `strip_prefix`, `starts_with`, `.len()`, `size_of::<T>()`, or a named `const`.
     /// The lint `blaze::magic_slice_len`.
-    MagicSliceLen = 37,
+    MagicSliceLen = 36,
     /// Boolean-to-integer `as` cast (`(a == b) as u32`, `x.is_some() as usize`) that should use
     /// infallible `T::from(..)` (with mechanical auto-fix). The lint `blaze::bool_as_int`.
-    BoolAsInt = 38,
+    BoolAsInt = 37,
     /// Manual slice length/index idioms (`x.len() == 0` / `x.len() > 0` -> `is_empty()`,
     /// `for i in 0..xs.len()` indexing `xs[i]`, `.find(..)` followed by manual slicing instead of
     /// `split_once`). The lint `blaze::manual_slice_idioms`.
-    ManualSliceIdioms = 39,
+    ManualSliceIdioms = 38,
     /// Test-code ambient leaks (`Alloc::global()` in tests and `#[cfg(test)] extern crate std;`)
     /// that trip Blaze's `alloc_global_tests` and `std-alloc-tests` ratchets.
     /// The lint `blaze::test_ambient_leak`.
-    TestAmbientLeak = 40,
-    /// `let mut x = ..;` where `x` is never rebound (`x = ..`) and only borrowed uniquely
-    /// (`&uniq x` / `&mut x`); under Blaze's edition `let x` permits `&uniq x` directly and
-    /// `mut` is reserved for local rebinding. The lint `blaze::mut_for_uniq_borrow`.
-    MutForUniqBorrow = 41,
-    /// Borrowed `&Io` / `&mut Io` / `&bstd::io::Io` capability bundle outside `blaze-std` and
-    /// tests: functions and structs should take only the narrow capabilities they actually use
-    /// (`&Out`, `&Fs`, `&Clock`, `&Host`, `&Args`, `CxSpawn`, ...).
-    /// The lint `blaze::io_ref`.
-    IoRef = 42,
+    TestAmbientLeak = 39,
     /// Unused private `use` bindings or redundant braces (`use a::{X, Y};` -> `use a::Y;`,
     /// `use a::{X};` -> `use a::X;`), with a mechanical fix minimizing imports.
     /// The lint `blaze::unused_import`.
-    UnusedImport = 43,
+    UnusedImport = 40,
     /// Unnecessary `mut` on a `let mut x = ...;` binding or `fn` parameter that is never mutated,
     /// with a mechanical fix removing `mut `.
     /// The lint `blaze::unused_mut`.
-    UnusedMut = 44,
+    UnusedMut = 41,
     /// Calling `.leak()` / `Box::leak` / `Vec::leak` outside process-root initialization: bump
     /// arenas should use `DropWith<Alloc<'_>>` or `frame.alloc_str()`, and long-lived arena allocations can use
     /// `blaze_own::ArenaBase`/`Ref32` or `const`.
     /// The lint `blaze::heap_leak`.
-    HeapLeak = 45,
+    HeapLeak = 42,
     /// Three or more adjacent `Vec`/`StdVec` local declarations or struct fields where a
     /// single-allocation `blaze_own::cap::Soa<Cols>`
     /// shares one length, capacity, and backing block. The lint `blaze::parallel_vecs`.
-    ParallelVecs = 46,
-    /// Violation of an opt-in `#[blaze::cost(...)]` complexity contract (time, space, or sync):
-    /// a TYPED rule, decided by the body check (blaze-typeck rules/cost.rs), never by this
-    /// crate's token pass ([`Rule::typed`]). Error at every step ([`Step::levels`]) because the
-    /// user explicitly opted in with `#[blaze::cost(..)]`. The lint `blaze::cost_contract`.
-    CostContract = 47,
-    /// A `#[blaze::capability]` type stored (directly or transitively) as a field inside a type
-    /// defined in a `#![blaze::sans_io]` crate or module: a TYPED rule, decided by
-    /// `blaze-typeck` (`rules/capability.rs`), never by this crate's token pass
-    /// ([`Rule::typed`]). Error at every step ([`Step::levels`]). The lint
-    /// `blaze::capability_in_sans_io`.
-    CapabilityInSansIo = 48,
+    ParallelVecs = 43,
     // ---- module rules (rules.rs): each one line here, one in `Template`, its row and file
     // there. The ids go on without a gap.
     /// An error dropped where nothing says so (`.ok()`, `let _ =`, `Err(_) =>`, ...):
     /// `blaze::discarded_error`, rules/discarded_error.rs.
-    DiscardedError = 49,
+    DiscardedError = 44,
     /// A name's spelling compared to a literal to decide what it is: `blaze::path_by_spelling`,
     /// rules/path_by_spelling.rs.
-    PathBySpelling = 50,
+    PathBySpelling = 45,
     /// `cfg!(target_*)` / `#[cfg(target_*)]` deciding a fact of the program by the host:
     /// `blaze::host_target_fact`, rules/host_target_fact.rs.
-    HostTargetFact = 51,
-    /// A binding that hides a capability parameter of its function:
-    /// `blaze::capability_shadowed`, rules/capability_shadowed.rs.
-    CapabilityShadowed = 52,
+    HostTargetFact = 46,
     /// core's `assert_eq!`/`assert_ne!` where bstd's print by reflection:
     /// `blaze::core_assert_eq`, rules/core_assert_eq.rs.
-    CoreAssertEq = 53,
+    CoreAssertEq = 47,
     /// A fact of a `#[blaze::query]` trait answered as `Option` or `bool`:
     /// `blaze::query_option`, rules/query_option.rs.
-    QueryOption = 54,
+    QueryOption = 48,
     /// A cache or slot behind a thread-bound cell in a struct field:
     /// `blaze::thread_bound_cache`, rules/thread_bound_cache.rs.
-    ThreadBoundCache = 55,
+    ThreadBoundCache = 49,
     /// A memory or time bound that is no share of a parent's: `blaze::freestanding_bound`,
     /// rules/freestanding_bound.rs.
-    FreestandingBound = 56,
+    FreestandingBound = 50,
     /// A key digest fed raw bytes or an integer's `MAX` by hand: `blaze::raw_key_bytes`,
     /// rules/raw_key_bytes.rs.
-    RawKeyBytes = 57,
+    RawKeyBytes = 51,
     // ---- typed rules added after the module rules took 49..57: built-in rules ([`Rule::BUILT_IN`])
     // decided by blaze-typeck, numbered on from the last module rule.
-    /// A reference to a function's own local variable held live across a `.do` suspension point:
-    /// a TYPED rule, decided by `blaze-typeck` (`rules/do_expr.rs`), never by this crate's token
-    /// pass ([`Rule::typed`]). Error at every step ([`Step::levels`]). The lint
-    /// `blaze::local_borrow_across_do`.
-    LocalBorrowAcrossDo = 58,
-    /// A `.do` suspension point inside a `#![blaze::sans_io]` body: a TYPED rule, decided by
-    /// `blaze-typeck` (`rules/capability.rs`), never by this crate's token pass ([`Rule::typed`]).
-    /// Error at every step ([`Step::levels`]). The lint `blaze::suspend_in_sans_io`.
-    SuspendInSansIo = 59,
-    /// An `O(N)` collection shift or linear scan (`insert_shift`, `remove_shift`, `insert(0, ..)`,
-    /// `remove(0)`, `.iter().{any,find,position,rposition}(..)`, `.iter().rev().find(..)`,
-    /// `.scan_for(..)`, or `.contains(..)` on a `Vec`/slice) inside a `for`/`while`/`loop` body,
-    /// creating hidden `O(N²)` complexity. Default-on from [`Step::Suggest`] up.
-    /// The lint `blaze::linear_in_loop`.
-    LinearInLoop = 60,
-    /// A `#[blaze::coarse_key]` ADT passed (directly or transitively) as a parameter to a
-    /// `#[blaze::item_query]` function: a TYPED rule, decided by `blaze-typeck`
-    /// (`rules/capability.rs`), never by this crate's token pass ([`Rule::typed`]). Error at
-    /// every step ([`Step::levels`]). The lint `blaze::coarse_key_in_item_query`.
-    CoarseKeyInItemQuery = 61,
     /// `unsafe` code (`unsafe {`, `unsafe fn`, `unsafe impl`, `unsafe trait`, `unsafe extern`,
     /// `#[unsafe(..)]`) disallowed when `--allow-unsafe` is not enabled. Error when enabled
     /// ([`Step::levels`]). The lint `blaze::unsafe_disallowed`.
-    UnsafeDisallowed = 62,
+    UnsafeDisallowed = 52,
     /// Hand-rolled hex lookup table, JSON control-character escape, or byte-size/duration unit
     /// formatter where `const-hex` / `blaze-text` already provides it: `blaze::fmt_idiom`,
     /// rules/fmt_idiom.rs.
-    FmtIdiom = 63,
+    FmtIdiom = 53,
     /// `match <expr> { ... }` with `>= 5` string-literal arms (`string_arms * 4 >= total_arms * 3`)
     /// where `bstd::reflect::{EnumMeta, FromKebabStr, FromSnakeStr}` or `bstd::vocab!` belongs:
     /// `blaze::string_dispatch`, rules/string_dispatch.rs.
-    StringDispatch = 64,
+    StringDispatch = 54,
     /// Non-test struct or `fn` parameter list holding/taking `>= 3` map/set fields/params
     /// (`Map`, `Set`, `BTreeMap`, `HashMap`, `HashSet`) sharing the exact same normalized key type:
     /// `blaze::parallel_same_key_maps`,
     /// rules/parallel_maps.rs.
-    ParallelSameKeyMaps = 65,
+    ParallelSameKeyMaps = 55,
     /// Non-test struct holding `>= 3` vector fields (`Vec`, `SVec`) with the exact same
     /// normalized element type: `blaze::parallel_buckets`,
     /// rules/parallel_buckets.rs.
-    ParallelBuckets = 66,
+    ParallelBuckets = 56,
     /// `#[expect(clippy::too_many_arguments)]` / `#[allow(clippy::too_many_arguments)]` /
     /// `#[expect(too_many_arguments)]` / `#[allow(too_many_arguments)]` in non-test code:
     /// `blaze::no_expect_too_many_args`, rules/no_expect_many_args.rs.
-    NoExpectTooManyArgs = 67,
-    /// Compiler-verified `#[blaze::pod]` invariant violation (`#[repr(C)]`/`#[repr(transparent)]`,
-    /// zero padding holes, all bit patterns valid, no pointers/refs/Drop/UnsafeCell): a TYPED rule,
-    /// decided by `blaze-typeck` (`rules/pod_check.rs`). Error at every step ([`Step::levels`]).
-    /// The lint `blaze::pod_invariant`.
-    PodInvariant = 68,
-    /// Compiler-verified `#[blaze::zeroable]` invariant violation (all-zero bit pattern invalid for
-    /// a field, e.g. `&T`, `NonZero*`, `NonNull`, enum without 0 discriminant): a TYPED rule,
-    /// decided by `blaze-typeck` (`rules/pod_check.rs`). Error at every step ([`Step::levels`]).
-    /// The lint `blaze::zeroable_invariant`.
-    ZeroableInvariant = 69,
+    NoExpectTooManyArgs = 57,
     /// Shared mutable lock (`Mutex`, `RwLock`) in non-test code where share-nothing actors
     /// (`bstd::actors`), per-core state, or lock-free atomics/SPSC rings belong:
     /// `blaze::shared_lock`, rules/shared_lock.rs.
-    SharedLock = 70,
+    SharedLock = 58,
     /// Fresh heap allocation (`Vec::new`, `String::new`, `HashMap::new`, `BTreeMap::new`,
     /// `format!`, `.to_string()`, `.to_owned()`) inside `for`/`while`/`loop` bodies:
     /// `blaze::alloc_in_loop`, rules/alloc_in_loop.rs.
-    AllocInLoop = 71,
+    AllocInLoop = 59,
     /// Cache-hostile pointer-chasing collection (`LinkedList`, `Vec<Box<dyn ...>>`):
     /// `blaze::pointer_chasing_collection`, rules/pointer_chasing_collection.rs.
-    PointerChasingCollection = 72,
+    PointerChasingCollection = 60,
     /// `.clone()` / `Clone::clone(..)` inside `for`/`while`/`loop` bodies:
     /// `blaze::clone_in_loop`, rules/clone_in_loop.rs.
-    CloneInLoop = 73,
+    CloneInLoop = 61,
     /// In a constant-time scope (`#![blaze::constant_time]` or `#[blaze::constant_time]`, carried
     /// by [`Scope::constant_time`]): variable-latency division/remainder operators (`/`, `/=`,
     /// `%`, `%=`) that cause KyberSlash-class timing leaks unless explicitly annotated with
     /// `#[expect(blaze::constant_time, reason = "..")]`. The lint `blaze::constant_time`.
-    ConstantTime = 74,
+    ConstantTime = 62,
     /// Manual indexed slice scans (`for i in 0..xs.len()` / `while i < xs.len()`) indexing slices
     /// by `i`: `blaze::indexed_slice_loop`, rules/indexed_slice_loop.rs.
-    IndexedSliceLoop = 75,
+    IndexedSliceLoop = 63,
     /// Truncating `.zip(...)` chained on `.iter()` / `.iter_mut()` / slices where
     /// `bstd::iter::zip_exact` / `try_zip_exact` eliminates silent truncation and per-element min
     /// checks: `blaze::zip_truncating`, rules/zip_truncating.rs.
-    ZipTruncating = 76,
+    ZipTruncating = 64,
     /// Pattern/automaton compilation (`Pattern::new`, `Pattern::new_in`, `Regex::new`,
     /// `RegexSet::new`, `Glob::new`, `Finder::new`, `AhoCorasick::new`) inside `for`/`while`/`loop`
     /// bodies: `blaze::compile_in_loop`, rules/compile_in_loop.rs.
-    CompileInLoop = 77,
+    CompileInLoop = 65,
     /// Temporary `.collect()` immediately followed by `.into_iter()` / `.iter()` / `.iter_mut()`:
     /// `blaze::collect_then_iter`, rules/collect_then_iter.rs.
-    CollectThenIter = 78,
+    CollectThenIter = 66,
     /// Third-party crates.io imports and qualified paths covered by audited first-party `bstd`
     /// batteries (`blaze_lint_defs::batteries`): `blaze::prefer_bstd_battery`,
     /// rules/prefer_bstd_battery.rs.
-    PreferBstdBattery = 79,
+    PreferBstdBattery = 67,
     /// Sequential float accumulation (`let mut acc = 0.0; for/while { acc += ...; }`) that
     /// serializes IEEE-754 addition and blocks SIMD/GPU tree reductions:
     /// `blaze::sequential_float_accum`, rules/sequential_float_accum.rs.
-    SequentialFloatAccum = 80,
-    /// Leading function-entry guard `assert!(param > 0)` / `!= 0` / `< bound` / `<= bound` where a
-    /// refinement/pattern type or `where const { ... }` moves the check to compile time:
-    /// `blaze::assert_instead_of_refinement`, rules/assert_instead_of_refinement.rs.
-    AssertInsteadOfRefinement = 81,
+    SequentialFloatAccum = 68,
     /// Raw GPU thread-index stride arithmetic (`global().x * ... + ...`, `thread_id * ...`) or raw
     /// `workgroup_barrier()` inside `#[gpu::kernel]` / `Thread`-taking functions:
     /// `blaze::raw_thread_math`, rules/raw_thread_math.rs.
-    RawThreadMath = 82,
+    RawThreadMath = 69,
     /// Unbounded/data-dependent `while` or `loop` inside `#[gpu::kernel]` / `#[gpu::fragment]`
     /// causing warp/wavefront divergence: `blaze::branch_divergent_inner_loop`,
     /// rules/branch_divergent_inner_loop.rs.
-    BranchDivergentInnerLoop = 83,
+    BranchDivergentInnerLoop = 70,
     /// Dynamic dispatch (`&dyn`, `&mut dyn`, `&uniq dyn`, `Box<dyn>`) used/called inside a runtime
     /// loop or GPU shader (`#[gpu::kernel]`/`#[gpu::fragment]`/`#[gpu::vertex]`):
     /// `blaze::dyn_dispatch_in_hot_loop`, rules/dyn_dispatch_in_hot_loop.rs.
-    DynDispatchInHotLoop = 84,
+    DynDispatchInHotLoop = 71,
     /// Single-field Array-of-Structs traversal (`for item in slice.iter()` / `&slice` touching only
     /// 1 distinct `.field`) where `bstd::soa` / `bstd::rows` columnar storage improves cache density
     /// and GPU coalescing: `blaze::aos_hot_traversal`, rules/aos_hot_traversal.rs.
-    AosHotTraversal = 85,
-    /// An `unsafe { ... }` block relying only on an unverified prose `// SAFETY:` comment rather
-    /// than a machine-checkable `#[blaze::proof(..)]` obligation, an enclosing refinement contract
-    /// (`requires`/`ensures`/`where`), or a local `#[blaze::trust(unsafe, reason = "..")]`
-    /// hardware/FFI boundary. The lint `blaze::unproven_unsafe`.
-    UnprovenUnsafe = 86,
-    /// Rule-74 `#[blaze::verified_by(verifier_fn)]` proof-token enforcement (deny-by-default):
-    /// refuses malformed attributes, `pub` fields on proof structs, and direct `Verified*`
-    /// construction outside verifier functions: `blaze::verified_by_construction`,
-    /// rules/verified_by_construction.rs.
-    VerifiedByConstruction = 87,
-    /// Hand-rolled `u16/u32/u64/u128::from_le_bytes` / `from_be_bytes` wire-header parsers
-    /// outside `blaze-format`'s `format_core` module (deny-by-default), pointing to `#[repr(wire(v1))]` +
-    /// `Verified<T>`: `blaze::manual_wire_codec`, rules/manual_wire_codec.rs.
-    ManualWireCodec = 88,
-    /// Hand-rolled `enum *State` + `match (self.state, ...)` protocol loops in `#![blaze::sans_io]`
-    /// crates (deny-by-default), pointing to `machine` + `terminal state`:
-    /// `blaze::manual_state_machine`, rules/manual_state_machine.rs.
-    ManualStateMachine = 89,
-    /// Threading `alloc: &A` / `clock: &C` parameters through `#![blaze::sans_io]` functions when
-    /// Blaze `using (...)` lexical capabilities apply (deny-by-default):
-    /// `blaze::manual_cap_threading`, rules/manual_cap_threading.rs.
-    ManualCapThreading = 90,
-    /// Raw transfer/stream/connection handle structs declared without ``
-    /// (deny-by-default): `blaze::non_linear_transfer`, rules/non_linear_transfer.rs.
-    NonLinearTransfer = 91,
+    AosHotTraversal = 72,
     /// Imperative search/predicate flag loops (`let mut found = false; for ... { if ... { found = true; break; } }`
     /// or `let mut res = None; ...`) where `.iter().any(...)` / `.all(...)` / `.find(...)` belongs:
     /// `blaze::manual_any_all_find`, rules/manual_any_all_find.rs.
-    ManualAnyAllFind = 92,
+    ManualAnyAllFind = 73,
     /// Imperative map/filter-push loops (`let mut out = Vec::new(); for x in xs { ... out.push(...); }`)
     /// where `out.extend_from_iter(iter.filter_map(...))` under `using alloc: Alloc<'_>` belongs:
     /// `blaze::manual_map_filter_push`, rules/manual_map_filter_push.rs.
-    ManualMapFilterPush = 93,
+    ManualMapFilterPush = 74,
     /// Imperative scalar/monoid accumulator loops (excluding floats handled by `sequential_float_accum`)
     /// where `.sum()`, associative `reduce` or an ordered `fold` belongs. Saturating arithmetic
     /// uses `fold` because saturation on signed values can depend on grouping.
     /// `blaze::manual_fold_reduce`, rules/manual_fold_reduce.rs.
-    ManualFoldReduce = 94,
+    ManualFoldReduce = 75,
     /// Temporary `Vec` populated in one `for` loop and immediately consumed linearly
     /// in the next `for` loop without later use, where fusing into a lazy iterator pipeline avoids
     /// intermediate allocation: `blaze::temp_vec_between_loops`, rules/temp_vec_between_loops.rs.
-    TempVecBetweenLoops = 95,
+    TempVecBetweenLoops = 76,
     /// Closure inside a functional combinator (`.map`, `.filter`, `.filter_map`, `.any`, `.all`,
     /// `.find`) mutating an outer `let mut` local, breaking purity, fusion, and vectorization:
     /// `blaze::impure_combinator_capture`, rules/impure_combinator_capture.rs.
-    ImpureCombinatorCapture = 96,
+    ImpureCombinatorCapture = 77,
     /// Trivial 2-arm `match` on `Option` or `Result` re-wrapping `Some`/`None` or `Ok`/`Err`
     /// with single-expression bodies and no early exits, where `.map(...)` / `.and_then(...)` belongs:
     /// `blaze::manual_option_result_combinator`, rules/manual_option_result_combinator.rs.
-    ManualOptionResultCombinator = 97,
+    ManualOptionResultCombinator = 78,
     /// `#[allow(...)]` / `#![allow(...)]` and `#[expect(...)]` missing `reason = "..."` in
     /// first-party code (deny-by-default): `blaze::prefer_expect_over_allow`,
     /// rules/prefer_expect_over_allow.rs.
-    PreferExpectOverAllow = 98,
+    PreferExpectOverAllow = 79,
     /// Catch-all arms in matches on enums that can be exhaustively named, checked by typeck.
-    WildcardEnumMatch = 99,
+    WildcardEnumMatch = 80,
     /// Error conversions that discard the cause: `blaze::swallowed_error_cause`,
     /// rules/swallowed_error_cause.rs.
-    SwallowedErrorCause = 100,
+    SwallowedErrorCause = 81,
     /// Legacy duplicate containers and transitional aliases: `blaze::duplicate_container`.
-    DuplicateContainer = 101,
+    DuplicateContainer = 82,
     /// Chained `if`/`else if` string tests replaceable by `match s { re"..." => ... }`:
     /// `blaze::chained_str_match`, rules/chained_str_match.rs.
-    ChainedStrMatch = 102,
+    ChainedStrMatch = 83,
     /// Loop pushing into `>= 2` distinct collections backed by the same bump `Frame`/`Arena`
     /// without dominating `with_capacity` / `reserve` (deny-by-default on core compiler crates):
     /// `blaze::interleaved_bump_vec_push`, complexity_lint.rs.
-    InterleavedBumpVecPush = 103,
+    InterleavedBumpVecPush = 84,
     /// `O(N)` collection shift/scan (`insert_shift`, `remove(0)`, `.contains(..)`, `.position(..)`,
     /// `.iter().find(..)`) nested inside a non-constant loop (deny-by-default on core compiler
     /// crates): `blaze::quadratic_loop_op`, complexity_lint.rs.
-    QuadraticLoopOp = 104,
+    QuadraticLoopOp = 85,
     /// Compile-time enforcement of `#[blaze::max_complexity(O(1) | O(N) | O(N log N))]` loop
     /// nesting depth and callee complexity contracts (deny-by-default on core compiler crates):
     /// `blaze::max_complexity_attr`, complexity_lint.rs.
-    MaxComplexityAttr = 105,
+    MaxComplexityAttr = 86,
     /// A store failure discarded or silently treated as a cache miss.
-    SilentStoreErrorDrop = 106,
+    SilentStoreErrorDrop = 87,
     /// Rest pattern hides fields from a cache-key digest.
-    IncompleteKeyHashDestructure = 107,
+    IncompleteKeyHashDestructure = 88,
     /// The existing function-like procedural macro lint, distinct from derive.
-    ProcMacroFnLike = 108,
+    ProcMacroFnLike = 89,
     /// An eager error constructor passed to `Option::ok_or`.
-    EagerOkOrConstruct = 109,
+    EagerOkOrConstruct = 90,
     /// A large payload, multiple inline errors, or an inline cause of unknown size.
-    LargeResultErr = 110,
+    LargeResultErr = 91,
     /// A budget check breaks out of a search that then reports success.
-    FailOpenBudgetBreak = 111,
+    FailOpenBudgetBreak = 92,
     /// A fallible operation can bypass restoration of a boolean field.
-    BoolStateAcrossTry = 112,
+    BoolStateAcrossTry = 93,
     /// A digest computation can silently omit directory entries.
-    LossyIoInDigest = 113,
-    /// A loop performs a linear search via UFCS or a visible helper.
-    NestedLinearScan = 114,
+    LossyIoInDigest = 94,
     /// Alignment rounding can overflow before the low bits are cleared.
-    UncheckedAlignRound = 115,
+    UncheckedAlignRound = 95,
     /// A caller constructs a brand outside the generative scope.
-    BrandedAllocNew = 116,
+    BrandedAllocNew = 96,
     /// Reinterpreting bytes as a slice needs more than a Copy bound.
-    UncheckedSliceCopyCast = 117,
+    UncheckedSliceCopyCast = 97,
     /// Removing a symbol prefix without checking the object format.
-    UncheckedSymbolUnderscoreStrip = 118,
+    UncheckedSymbolUnderscoreStrip = 98,
     /// A transmute gives borrowed storage a static lifetime.
-    TransmuteLifetimeExtend = 119,
+    TransmuteLifetimeExtend = 99,
     /// A sort comparator assumes partial comparisons always succeed.
-    UncheckedNanPartialCmpSort = 120,
+    UncheckedNanPartialCmpSort = 100,
     /// Unbounded allocation from a decoded count.
-    UnboundedWithCapacity = 121,
+    UnboundedWithCapacity = 101,
     /// Calls unavailable in the Stage-0 standard library.
-    Stage0UnsupportedStd = 122,
+    Stage0UnsupportedStd = 102,
     /// Code generation depends on hash table iteration order.
-    UnorderedMapIterInCodegen = 123,
+    UnorderedMapIterInCodegen = 103,
     /// Discarded pattern or unused binding in a production error conversion,
     /// except for wildcard conversions to a unit `AllocFailure` path.
-    LossyMapErr = 124,
+    LossyMapErr = 104,
     /// A wildcard binding discards a fallible operation in production.
-    IgnoredFallibleResult = 125,
+    IgnoredFallibleResult = 105,
 }
 
 impl Rule {
@@ -676,7 +586,7 @@ impl Rule {
     };
 
     /// The rules defined in this file, by id.
-    const BUILT_IN: [Rule; 63] = [
+    const BUILT_IN: [Rule; 51] = [
         Rule::Casts,
         Rule::Clones,
         Rule::Allocs,
@@ -712,28 +622,16 @@ impl Rule {
         Rule::ProcMacroDef,
         Rule::DoubleIndirectionArc,
         Rule::RawSandboxExec,
-        Rule::MutRef,
         Rule::MagicSliceLen,
         Rule::BoolAsInt,
         Rule::ManualSliceIdioms,
         Rule::TestAmbientLeak,
-        Rule::MutForUniqBorrow,
-        Rule::IoRef,
         Rule::UnusedImport,
         Rule::UnusedMut,
         Rule::HeapLeak,
         Rule::ParallelVecs,
-        Rule::CostContract,
-        Rule::CapabilityInSansIo,
-        Rule::LocalBorrowAcrossDo,
-        Rule::SuspendInSansIo,
-        Rule::LinearInLoop,
-        Rule::CoarseKeyInItemQuery,
         Rule::UnsafeDisallowed,
-        Rule::PodInvariant,
-        Rule::ZeroableInvariant,
         Rule::ConstantTime,
-        Rule::UnprovenUnsafe,
         Rule::WildcardEnumMatch,
         Rule::InterleavedBumpVecPush,
         Rule::QuadraticLoopOp,
@@ -815,48 +713,35 @@ impl Rule {
             Rule::ProcMacroDef => ("proc-macro-def", Some("proc_macro_derive"), 10, TestBits::ANY),
             Rule::DoubleIndirectionArc => ("double-indirection-arc", Some("double_indirection_arc"), 1, TestBits::ANY),
             Rule::RawSandboxExec => ("raw-sandbox-exec", Some("raw_sandbox_exec"), 1, TestBits::ANY),
-            Rule::MutRef => ("mut-ref", Some("mut_ref"), 1, TestBits::NONE),
             Rule::MagicSliceLen => ("magic-slice-len", Some("magic_slice_len"), 1, TestBits::ANY),
             Rule::BoolAsInt => ("bool-as-int", Some("bool_as_int"), 2, TestBits::ANY),
             Rule::ManualSliceIdioms => ("manual-slice-idioms", Some("manual_slice_idioms"), 3, TestBits::ANY),
             Rule::TestAmbientLeak => ("test-ambient-leak", Some("test_ambient_leak"), 1, TestBits::NONE),
-            Rule::MutForUniqBorrow => ("mut-for-uniq-borrow", Some("mut_for_uniq_borrow"), 1, TestBits::NONE),
-            Rule::IoRef => ("io-ref", Some("io_ref"), 1, TestBits::ANY),
             Rule::UnusedImport => ("unused-import", Some("unused_import"), 4, TestBits::NONE),
             Rule::UnusedMut => ("unused-mut", Some("unused_mut"), 5, TestBits::NONE),
             Rule::HeapLeak => ("heap-leak", Some("heap_leak"), 3, TestBits::ANY),
             Rule::ParallelVecs => ("parallel-vecs", Some("parallel_vecs"), 3, TestBits::ANY),
-            Rule::CostContract => ("cost-contract", Some("cost_contract"), 1, TestBits::ANY),
-            Rule::CapabilityInSansIo => ("capability-in-sans-io", Some("capability_in_sans_io"), 1, TestBits::ANY),
-            Rule::LocalBorrowAcrossDo => ("local-borrow-across-do", Some("local_borrow_across_do"), 1, TestBits::ANY),
-            Rule::SuspendInSansIo => ("suspend-in-sans-io", Some("suspend_in_sans_io"), 1, TestBits::ANY),
-            Rule::LinearInLoop => ("linear-in-loop", Some("linear_in_loop"), 6, TestBits::ANY),
-            Rule::CoarseKeyInItemQuery => ("coarse-key-in-item-query", Some("coarse_key_in_item_query"), 1, TestBits::ANY),
             Rule::UnsafeDisallowed => ("unsafe-disallowed", Some("unsafe_disallowed"), 1, TestBits::NONE),
-            Rule::PodInvariant => ("pod-invariant", Some("pod_invariant"), 1, TestBits::ANY),
-            Rule::ZeroableInvariant => ("zeroable-invariant", Some("zeroable_invariant"), 1, TestBits::ANY),
             Rule::ConstantTime => ("constant-time", Some("constant_time"), 2, TestBits::ANY),
-            Rule::UnprovenUnsafe => ("unproven-unsafe", Some("unproven_unsafe"), 4, TestBits::ANY),
             Rule::WildcardEnumMatch => ("wildcard-enum-match", Some("wildcard_enum_match"), 3, TestBits::NONE),
             Rule::InterleavedBumpVecPush => ("interleaved-bump-vec-push", Some("interleaved_bump_vec_push"), 7, TestBits::ANY),
             Rule::QuadraticLoopOp => ("quadratic-loop-op", Some("quadratic_loop_op"), 7, TestBits::ANY),
             Rule::MaxComplexityAttr => ("max-complexity-attr", Some("max_complexity_attr"), 8, TestBits::ANY),
             Rule::EagerOkOrConstruct => ("eager-ok-or-construct", Some("eager_ok_or_construct"), 2, TestBits::ANY),
             Rule::LargeResultErr => ("large-result-err", Some("large_result_err"), 3, TestBits::ANY),
-            Rule::DiscardedError | Rule::PathBySpelling | Rule::HostTargetFact | Rule::CapabilityShadowed
+            Rule::DiscardedError | Rule::PathBySpelling | Rule::HostTargetFact
             | Rule::CoreAssertEq | Rule::QueryOption | Rule::ThreadBoundCache | Rule::FreestandingBound
             | Rule::RawKeyBytes | Rule::FmtIdiom | Rule::StringDispatch | Rule::ParallelSameKeyMaps
             | Rule::ParallelBuckets | Rule::NoExpectTooManyArgs | Rule::SharedLock | Rule::AllocInLoop
             | Rule::PointerChasingCollection | Rule::CloneInLoop | Rule::IndexedSliceLoop | Rule::ZipTruncating
             | Rule::CompileInLoop | Rule::CollectThenIter | Rule::PreferBstdBattery | Rule::SequentialFloatAccum
-            | Rule::AssertInsteadOfRefinement | Rule::RawThreadMath | Rule::BranchDivergentInnerLoop
-            | Rule::DynDispatchInHotLoop | Rule::AosHotTraversal | Rule::VerifiedByConstruction | Rule::ManualWireCodec
-            | Rule::ManualStateMachine | Rule::ManualCapThreading | Rule::NonLinearTransfer | Rule::ManualAnyAllFind
+            | Rule::RawThreadMath | Rule::BranchDivergentInnerLoop
+            | Rule::DynDispatchInHotLoop | Rule::AosHotTraversal | Rule::ManualAnyAllFind
             | Rule::ManualMapFilterPush | Rule::ManualFoldReduce | Rule::TempVecBetweenLoops
             | Rule::ImpureCombinatorCapture | Rule::ManualOptionResultCombinator | Rule::PreferExpectOverAllow
             | Rule::SwallowedErrorCause | Rule::DuplicateContainer | Rule::ChainedStrMatch
             | Rule::SilentStoreErrorDrop | Rule::IncompleteKeyHashDestructure | Rule::LossyMapErr
-            | Rule::FailOpenBudgetBreak | Rule::BoolStateAcrossTry | Rule::LossyIoInDigest | Rule::NestedLinearScan
+            | Rule::FailOpenBudgetBreak | Rule::BoolStateAcrossTry | Rule::LossyIoInDigest
             | Rule::UncheckedAlignRound | Rule::BrandedAllocNew | Rule::UncheckedSliceCopyCast
             | Rule::UncheckedSymbolUnderscoreStrip | Rule::TransmuteLifetimeExtend | Rule::UncheckedNanPartialCmpSort
             | Rule::UnboundedWithCapacity | Rule::Stage0UnsupportedStd | Rule::UnorderedMapIterInCodegen
@@ -903,13 +788,6 @@ impl Rule {
             self,
             Rule::ArgsInline
                 | Rule::UnsafeOpInUnsafeFn
-                | Rule::CostContract
-                | Rule::CapabilityInSansIo
-                | Rule::LocalBorrowAcrossDo
-                | Rule::SuspendInSansIo
-                | Rule::CoarseKeyInItemQuery
-                | Rule::PodInvariant
-                | Rule::ZeroableInvariant
                 | Rule::WildcardEnumMatch
         )
     }
@@ -1101,9 +979,7 @@ pub enum Template {
     /// Literal `"sandbox-exec"` or `"/usr/bin/sandbox-exec"` outside `bstd::procs::hermetic`.
     RawSandboxExec = 310,
     /// Deprecated `&mut` (or `&'a mut`) unique reference; fixed mechanically to `&uniq` (`&'a uniq`).
-    MutRef = 320,
     /// Deprecated `ref mut` binding mode; fixed mechanically to `ref uniq`.
-    RefMut = 321,
     /// Hardcoded slice range compared to a prefix (`bytes.get(0..3) == Some(rhs)`,
     /// `bytes.get(at..at + 2) == Some(rhs)`, `&s[..7] == rhs`); argument: `rhs` span.
     /// Fixed mechanically to `.starts_with(..)` when the range starts at 0 and uses `== Some(..)`.
@@ -1136,9 +1012,7 @@ pub enum Template {
     TestExternStd = 361,
     /// `let mut x = ..;` when `x` is never rebound and only uniquely borrowed (`&uniq x`/`&mut x`);
     /// fixed mechanically by removing `mut`.
-    MutForUniqBorrow = 370,
     /// Borrowed `&Io` / `&mut Io` / `&bstd::io::Io` capability bundle outside `blaze-std` and tests.
-    IoRef = 380,
     /// Unused private `use` binding or redundant single-item braced import; argument: name span.
     UnusedImport = 390,
     /// Unnecessary `mut` on a `let mut` binding or `fn` parameter; argument: binding name span.
@@ -1149,17 +1023,14 @@ pub enum Template {
     ParallelVecs = 420,
     /// An `O(N)` collection shift (`insert_shift`, `remove_shift`, `insert(0, ..)`, `remove(0)`)
     /// inside a loop body (`O(N²)` total).
-    LinearShiftInLoop = 430,
     /// An `O(N)` linear scan (`.iter().{any,find,position,rposition}(..)`, `.iter().rev().find(..)`,
     /// `.scan_for(..)`, or `.contains(..)` on a `Vec`/slice) inside a loop body (`O(N²)` total).
-    LinearScanInLoop = 431,
     /// `unsafe` code disallowed when `--allow-unsafe` is not enabled.
     UnsafeDisallowed = 440,
     /// Variable-latency `/` or `%` operator inside a `constant_time` scope (KyberSlash hazard).
     ConstantTimeDiv = 450,
     /// An `unsafe { ... }` block with no machine-checked proof obligation (`#[blaze::proof(..)]`,
     /// enclosing refinement contract, or local `#[blaze::trust(unsafe, reason = "..")]`).
-    UnprovenUnsafe = 460,
     /// Loop pushing into `>= 2` un-preallocated collections backed by the same bump arena.
     InterleavedBumpVecPush = 470,
     /// `O(N)` collection operation nested inside a non-constant loop (`O(N²)` total).
@@ -1174,70 +1045,62 @@ pub enum Template {
     LargeResultErr = 476,
     // ---- module rules (rules.rs): one template each, numbered `TEMPLATE_BASE` + the rule's
     // id; the kind is the finding's first argument.
-    DiscardedError = 1049,
-    PathBySpelling = 1050,
-    HostTargetFact = 1051,
-    CapabilityShadowed = 1052,
-    CoreAssertEq = 1053,
-    QueryOption = 1054,
-    ThreadBoundCache = 1055,
-    FreestandingBound = 1056,
-    RawKeyBytes = 1057,
-    FmtIdiom = 1063,
-    StringDispatch = 1064,
-    ParallelSameKeyMaps = 1065,
-    ParallelBuckets = 1066,
-    NoExpectTooManyArgs = 1067,
-    SharedLock = 1070,
-    AllocInLoop = 1071,
-    PointerChasingCollection = 1072,
-    CloneInLoop = 1073,
-    IndexedSliceLoop = 1075,
-    ZipTruncating = 1076,
-    CompileInLoop = 1077,
-    CollectThenIter = 1078,
-    PreferBstdBattery = 1079,
-    SequentialFloatAccum = 1080,
-    AssertInsteadOfRefinement = 1081,
-    RawThreadMath = 1082,
-    BranchDivergentInnerLoop = 1083,
-    DynDispatchInHotLoop = 1084,
-    AosHotTraversal = 1085,
-    VerifiedByConstruction = 1087,
-    ManualWireCodec = 1088,
-    ManualStateMachine = 1089,
-    ManualCapThreading = 1090,
-    NonLinearTransfer = 1091,
-    ManualAnyAllFind = 1092,
-    ManualMapFilterPush = 1093,
-    ManualFoldReduce = 1094,
-    TempVecBetweenLoops = 1095,
-    ImpureCombinatorCapture = 1096,
-    ManualOptionResultCombinator = 1097,
-    PreferExpectOverAllow = 1098,
-    SwallowedErrorCause = 1100,
-    DuplicateContainer = 1101,
-    ChainedStrMatch = 1102,
+    DiscardedError = 1044,
+    PathBySpelling = 1045,
+    HostTargetFact = 1046,
+    CoreAssertEq = 1047,
+    QueryOption = 1048,
+    ThreadBoundCache = 1049,
+    FreestandingBound = 1050,
+    RawKeyBytes = 1051,
+    FmtIdiom = 1053,
+    StringDispatch = 1054,
+    ParallelSameKeyMaps = 1055,
+    ParallelBuckets = 1056,
+    NoExpectTooManyArgs = 1057,
+    SharedLock = 1058,
+    AllocInLoop = 1059,
+    PointerChasingCollection = 1060,
+    CloneInLoop = 1061,
+    IndexedSliceLoop = 1063,
+    ZipTruncating = 1064,
+    CompileInLoop = 1065,
+    CollectThenIter = 1066,
+    PreferBstdBattery = 1067,
+    SequentialFloatAccum = 1068,
+    RawThreadMath = 1069,
+    BranchDivergentInnerLoop = 1070,
+    DynDispatchInHotLoop = 1071,
+    AosHotTraversal = 1072,
+    ManualAnyAllFind = 1073,
+    ManualMapFilterPush = 1074,
+    ManualFoldReduce = 1075,
+    TempVecBetweenLoops = 1076,
+    ImpureCombinatorCapture = 1077,
+    ManualOptionResultCombinator = 1078,
+    PreferExpectOverAllow = 1079,
+    SwallowedErrorCause = 1081,
+    DuplicateContainer = 1082,
+    ChainedStrMatch = 1083,
     /// A discarded store result or an error converted to a cache miss.
-    SilentStoreErrorDrop = 1106,
+    SilentStoreErrorDrop = 1087,
     /// The `..` that omits fields from a cache-key input pattern.
-    IncompleteKeyHashDestructure = 1107,
-    ProcMacroFnLike = 1108,
-    FailOpenBudgetBreak = 1111,
-    BoolStateAcrossTry = 1112,
-    LossyIoInDigest = 1113,
-    NestedLinearScan = 1114,
-    UncheckedAlignRound = 1115,
-    BrandedAllocNew = 1116,
-    UncheckedSliceCopyCast = 1117,
-    UncheckedSymbolUnderscoreStrip = 1118,
-    TransmuteLifetimeExtend = 1119,
-    UncheckedNanPartialCmpSort = 1120,
-    UnboundedWithCapacity = 1121,
-    Stage0UnsupportedStd = 1122,
-    UnorderedMapIterInCodegen = 1123,
-    LossyMapErr = 1124,
-    IgnoredFallibleResult = 1125,
+    IncompleteKeyHashDestructure = 1088,
+    ProcMacroFnLike = 1089,
+    FailOpenBudgetBreak = 1092,
+    BoolStateAcrossTry = 1093,
+    LossyIoInDigest = 1094,
+    UncheckedAlignRound = 1095,
+    BrandedAllocNew = 1096,
+    UncheckedSliceCopyCast = 1097,
+    UncheckedSymbolUnderscoreStrip = 1098,
+    TransmuteLifetimeExtend = 1099,
+    UncheckedNanPartialCmpSort = 1100,
+    UnboundedWithCapacity = 1101,
+    Stage0UnsupportedStd = 1102,
+    UnorderedMapIterInCodegen = 1103,
+    LossyMapErr = 1104,
+    IgnoredFallibleResult = 1105,
 }
 
 impl Template {
@@ -1330,8 +1193,6 @@ impl Template {
             Template::ProcMacroDef => (Rule::ProcMacroDef, "proc-macro-def"),
             Template::DoubleIndirectionArc => (Rule::DoubleIndirectionArc, "double-indirection-arc"),
             Template::RawSandboxExec => (Rule::RawSandboxExec, "raw-sandbox-exec"),
-            Template::MutRef => (Rule::MutRef, "mut-ref"),
-            Template::RefMut => (Rule::MutRef, "ref-mut"),
             Template::MagicSlicePrefix => (Rule::MagicSliceLen, "magic-slice-prefix"),
             Template::MagicSlicePrefixMismatch => (Rule::MagicSliceLen, "magic-slice-prefix-mismatch"),
             Template::MagicSliceAdvance => (Rule::MagicSliceLen, "magic-slice-advance"),
@@ -1343,17 +1204,12 @@ impl Template {
             Template::ManualFindSplit => (Rule::ManualSliceIdioms, "manual-find-split"),
             Template::TestGlobalAlloc => (Rule::TestAmbientLeak, "test-global-alloc"),
             Template::TestExternStd => (Rule::TestAmbientLeak, "test-extern-std"),
-            Template::MutForUniqBorrow => (Rule::MutForUniqBorrow, "mut-for-uniq-borrow"),
-            Template::IoRef => (Rule::IoRef, "io-ref"),
             Template::UnusedImport => (Rule::UnusedImport, "unused-import"),
             Template::UnusedMut => (Rule::UnusedMut, "unused-mut"),
             Template::HeapLeak => (Rule::HeapLeak, "heap-leak"),
             Template::ParallelVecs => (Rule::ParallelVecs, "parallel-vecs"),
-            Template::LinearShiftInLoop => (Rule::LinearInLoop, "linear-shift-in-loop"),
-            Template::LinearScanInLoop => (Rule::LinearInLoop, "linear-scan-in-loop"),
             Template::UnsafeDisallowed => (Rule::UnsafeDisallowed, "unsafe-disallowed"),
             Template::ConstantTimeDiv => (Rule::ConstantTime, "constant-time-div"),
-            Template::UnprovenUnsafe => (Rule::UnprovenUnsafe, "unproven-unsafe"),
             Template::InterleavedBumpVecPush => (Rule::InterleavedBumpVecPush, "interleaved-bump-vec-push"),
             Template::QuadraticLoopOp => (Rule::QuadraticLoopOp, "quadratic-loop-op"),
             Template::MaxComplexityDepth => (Rule::MaxComplexityAttr, "max-complexity-loop-depth"),
@@ -1361,22 +1217,20 @@ impl Template {
             Template::MaxComplexityMalformed => (Rule::MaxComplexityAttr, "max-complexity-malformed"),
             Template::EagerOkOrConstruct => (Rule::EagerOkOrConstruct, "eager-ok-or-construct"),
             Template::LargeResultErr => (Rule::LargeResultErr, "large-result-err"),
-            Template::DiscardedError | Template::PathBySpelling | Template::HostTargetFact | Template::CapabilityShadowed
+            Template::DiscardedError | Template::PathBySpelling | Template::HostTargetFact
             | Template::CoreAssertEq | Template::QueryOption | Template::ThreadBoundCache | Template::FreestandingBound
             | Template::RawKeyBytes | Template::FmtIdiom | Template::StringDispatch | Template::ParallelSameKeyMaps
             | Template::ParallelBuckets | Template::NoExpectTooManyArgs | Template::SharedLock | Template::AllocInLoop
             | Template::PointerChasingCollection | Template::CloneInLoop | Template::IndexedSliceLoop | Template::ZipTruncating
             | Template::CompileInLoop | Template::CollectThenIter | Template::PreferBstdBattery | Template::SequentialFloatAccum
-            | Template::AssertInsteadOfRefinement | Template::RawThreadMath | Template::BranchDivergentInnerLoop
-            | Template::DynDispatchInHotLoop | Template::AosHotTraversal | Template::VerifiedByConstruction
-            | Template::ManualWireCodec | Template::ManualStateMachine | Template::ManualCapThreading
-            | Template::NonLinearTransfer | Template::ManualAnyAllFind | Template::ManualMapFilterPush
+            | Template::RawThreadMath | Template::BranchDivergentInnerLoop
+            | Template::DynDispatchInHotLoop | Template::AosHotTraversal
+            | Template::ManualAnyAllFind | Template::ManualMapFilterPush
             | Template::ManualFoldReduce | Template::TempVecBetweenLoops | Template::ImpureCombinatorCapture
             | Template::ManualOptionResultCombinator | Template::PreferExpectOverAllow | Template::SwallowedErrorCause
             | Template::DuplicateContainer | Template::ChainedStrMatch
             | Template::SilentStoreErrorDrop | Template::IncompleteKeyHashDestructure | Template::LossyMapErr
             | Template::FailOpenBudgetBreak | Template::BoolStateAcrossTry | Template::LossyIoInDigest
-            | Template::NestedLinearScan
             | Template::UncheckedAlignRound | Template::BrandedAllocNew | Template::UncheckedSliceCopyCast
             | Template::UncheckedSymbolUnderscoreStrip | Template::TransmuteLifetimeExtend | Template::UncheckedNanPartialCmpSort
             | Template::UnboundedWithCapacity | Template::Stage0UnsupportedStd | Template::UnorderedMapIterInCodegen
@@ -1681,10 +1535,6 @@ pub struct Scope {
     /// ([`RootMarks::constant_time`]), or an ancestor item carries `#[blaze::constant_time]`.
     /// What `constant-time` reads.
     pub constant_time: bool,
-    /// An ancestor item carries a local `#[blaze::proof(..)]` or
-    /// `#[blaze::trust(unsafe, reason = "..")]` boundary (never crate-wide `#![blaze::trust(..)]`):
-    /// what `unproven-unsafe` reads.
-    pub unsafe_proven: bool,
     /// Battery crate names shadowed in enclosing scope by a local `mod <name>` or `use`/`extern
     /// crate` declaration ([`module_bindings`], [`top_level_battery_bound`]): one bit per
     /// index in `blaze_lint_defs::batteries::BATTERY_REPLACEMENTS`. What `prefer-bstd-battery`
@@ -1761,7 +1611,6 @@ impl Scope {
             in_fmt_impl: false,
             marks: FileMarks::NONE,
             constant_time: false,
-            unsafe_proven: false,
             battery_bound: 0,
             cap_types: 0,
             has_digest_context: false,
@@ -1906,7 +1755,6 @@ impl Scope {
             | u128::from_le_bytes(zero_extend([m0, m1])) << 64
             | flag(self.query) << 80
             | flag(self.in_fmt_impl) << 81
-            | flag(self.unsafe_proven) << 82
             | u128::from_le_bytes(zero_extend(self.cap_types.to_le_bytes())) << 84
             | flag(self.has_digest_context) << 100
             | u128::from_le_bytes(zero_extend((self.impl_copy_params & 0x03FF_FFFF).to_le_bytes())) << 101;
@@ -2210,12 +2058,11 @@ impl Step {
     /// lints (`shared-lock`, `alloc-in-loop`, `pointer-chasing-collection`, `clone-in-loop`,
     /// `indexed-slice-loop`, `zip-truncating`, `compile-in-loop`, `collect-then-iter`) are defect
     /// classes in any Rust.
-    pub const SUGGEST: [Rule; 20] = [
+    pub const SUGGEST: [Rule; 19] = [
         Rule::UnsafeComment,
         Rule::Untyped,
         Rule::Recursion,
         Rule::VariantCount,
-        Rule::LinearInLoop,
         Rule::SharedLock,
         Rule::AllocInLoop,
         Rule::PointerChasingCollection,
@@ -2233,12 +2080,11 @@ impl Step {
         Rule::ManualOptionResultCombinator,
     ];
     /// The rules of [`Step::Edition`].
-    pub const EDITION: [Rule; 59] = [
+    pub const EDITION: [Rule; 49] = [
         Rule::UnsafeComment,
         Rule::Untyped,
         Rule::Recursion,
         Rule::VariantCount,
-        Rule::LinearInLoop,
         Rule::SharedLock,
         Rule::AllocInLoop,
         Rule::PointerChasingCollection,
@@ -2257,18 +2103,10 @@ impl Step {
         Rule::Stops,
         Rule::Casts,
         Rule::Clones,
-        Rule::MutRef,
         Rule::MagicSliceLen,
         Rule::BoolAsInt,
         Rule::ManualSliceIdioms,
         Rule::TestAmbientLeak,
-        Rule::MutForUniqBorrow,
-        Rule::UnprovenUnsafe,
-        Rule::VerifiedByConstruction,
-        Rule::ManualWireCodec,
-        Rule::ManualStateMachine,
-        Rule::ManualCapThreading,
-        Rule::NonLinearTransfer,
         Rule::PreferExpectOverAllow,
         Rule::SwallowedErrorCause,
         Rule::LossyMapErr,
@@ -2283,7 +2121,6 @@ impl Step {
         Rule::FailOpenBudgetBreak,
         Rule::BoolStateAcrossTry,
         Rule::LossyIoInDigest,
-        Rule::NestedLinearScan,
         Rule::UncheckedAlignRound,
         Rule::BrandedAllocNew,
         Rule::UncheckedSliceCopyCast,
@@ -2323,7 +2160,6 @@ impl Step {
             Step::Edition => RuleSet::only(&Step::EDITION),
             Step::Strict => RuleSet::only(&Rule::HOUSE)
                 .with(Rule::VariantCount)
-                .with(Rule::LinearInLoop)
                 .with(Rule::SharedLock)
                 .with(Rule::AllocInLoop)
                 .with(Rule::PointerChasingCollection)
@@ -2333,11 +2169,6 @@ impl Step {
                 .with(Rule::CompileInLoop)
                 .with(Rule::CollectThenIter)
                 .with(Rule::PreferBstdBattery)
-                .with(Rule::VerifiedByConstruction)
-                .with(Rule::ManualWireCodec)
-                .with(Rule::ManualStateMachine)
-                .with(Rule::ManualCapThreading)
-                .with(Rule::NonLinearTransfer)
                 .with(Rule::ManualAnyAllFind)
                 .with(Rule::ManualMapFilterPush)
                 .with(Rule::ManualFoldReduce)
@@ -2358,7 +2189,6 @@ impl Step {
                 .with(Rule::FailOpenBudgetBreak)
                 .with(Rule::BoolStateAcrossTry)
                 .with(Rule::LossyIoInDigest)
-                .with(Rule::NestedLinearScan)
                 .with(Rule::UncheckedAlignRound)
                 .with(Rule::BrandedAllocNew)
                 .with(Rule::UncheckedSliceCopyCast)
@@ -2395,7 +2225,6 @@ impl Step {
             .with(Rule::FailOpenBudgetBreak, edition_error)
             .with(Rule::BoolStateAcrossTry, edition_error)
             .with(Rule::LossyIoInDigest, edition_error)
-            .with(Rule::NestedLinearScan, edition_error)
             .with(Rule::UncheckedAlignRound, edition_error)
             .with(Rule::BrandedAllocNew, edition_error)
             .with(Rule::UncheckedSliceCopyCast, edition_error)
@@ -2407,19 +2236,7 @@ impl Step {
             .with(Rule::UnorderedMapIterInCodegen, edition_error)
             .with(Rule::LossyMapErr, edition_error)
             .with(Rule::IgnoredFallibleResult, edition_error)
-            .with(Rule::CostContract, Level::Error)
-            .with(Rule::CapabilityInSansIo, Level::Error)
-            .with(Rule::LocalBorrowAcrossDo, Level::Error)
-            .with(Rule::SuspendInSansIo, Level::Error)
-            .with(Rule::CoarseKeyInItemQuery, Level::Error)
             .with(Rule::UnsafeDisallowed, Level::Error)
-            .with(Rule::PodInvariant, Level::Error)
-            .with(Rule::ZeroableInvariant, Level::Error)
-            .with(Rule::VerifiedByConstruction, Level::Error)
-            .with(Rule::ManualWireCodec, Level::Error)
-            .with(Rule::ManualStateMachine, Level::Error)
-            .with(Rule::ManualCapThreading, Level::Error)
-            .with(Rule::NonLinearTransfer, Level::Error)
             .with(Rule::PreferExpectOverAllow, Level::Error)
             .with(Rule::SwallowedErrorCause, Level::Error)
             .with(Rule::IncompleteKeyHashDestructure, Level::Error)

@@ -15,8 +15,8 @@ use aho_corasick::{Anchored, automaton::{Automaton, StateID}};
 use crate::rules::prefer_bstd_battery::{ScopeImports, cap_exports, parse_collection_bit};
 use crate::sequences::{
     ArgOf, BANG, BAR, BRACE, CLOSE, Cut, DOT, DOTDOT, Guard, LT, NE, NO_WORD, OPEN, OTHER,
-    SAW_AMP, SAW_ATTR_SPECIAL, SAW_BUCKET_VEC, SAW_CAPABILITY, SAW_CELL, SAW_COLLECT,
-    SAW_COMPILE_PAT, SAW_FMT_MAGIC, SAW_HASH, SAW_IO, SAW_LEN, SAW_LINEAR_OP, SAW_LIT,
+    SAW_ATTR_SPECIAL, SAW_BUCKET_VEC, SAW_CELL, SAW_COLLECT,
+    SAW_COMPILE_PAT, SAW_FMT_MAGIC, SAW_HASH, SAW_LEN, SAW_LIT,
     SAW_MAP_SET, SAW_MATCH, SAW_MUT, SAW_QUERY, SAW_SEQ, SAW_TOO_MANY_ARGS, SAW_USE, SAW_VEC,
     SAW_ZIP, SEP, SEQ_DFA, SEQ_TOK_LEN, SEQ_WORD_COUNT, SEQS, W_ALLOC, W_ALLOC_TYPE, W_ALLOW,
     W_ARC, W_AS, W_ASM, W_BLOCK_ON, W_BREAK, W_CLONE,
@@ -24,9 +24,9 @@ use crate::sequences::{
     W_GET, W_GLOBAL, W_GLOBAL_ASM, W_GLOBAL_FN, W_IMPL, W_IN, W_INSTANT, W_IS_SOME_AND, W_JOIN,
     W_LEAK, W_LEN, W_LET, W_LIBC, W_LINK_SECTION, W_LOCK, W_LOOP, W_MATCH, W_MOD,
     W_MUT, W_NAKED_ASM, W_NO_MANGLE, W_ORDERING, W_PROC_MACRO, W_PROC_MACRO_ATTRIBUTE,
-    W_PROC_MACRO_DERIVE, W_RECV, W_REF, W_RETURN, W_RUSTIX, W_SELF, W_SEQCST, W_SOME,
+    W_PROC_MACRO_DERIVE, W_RECV, W_RETURN, W_RUSTIX, W_SELF, W_SEQCST, W_SOME,
     W_STARTS_WITH, W_STD, W_STRING, W_STRUCT, W_SYSTEM_TIME, W_THREAD_LOCAL, W_TRAIT, W_TRUE,
-    W_TRY_INTO, W_TYPE, W_UNIQ, W_UNSAFE, W_UNWRAP, W_USE, W_VEC, W_WAIT, W_WHILE,
+    W_TRY_INTO, W_TYPE, W_UNSAFE, W_UNWRAP, W_USE, W_VEC, W_WAIT, W_WHILE,
     WC_COLLECTION, WC_DECL_INTRO, WC_DEFINING, WC_DISPATCHED, WC_IO_MODULE, WC_IO_TYPE,
     WC_LOCK_TYPE, WC_MOD_ALLOC_LOOP, WC_MOD_ANY, WC_MOD_COLLECT, WC_MOD_COMPILE_PAT,
     WC_MOD_CORE_ASSERT, WC_MOD_DISCARDED, WC_MOD_FREESTANDING, WC_MOD_HOST_TARGET,
@@ -88,11 +88,8 @@ const DEFERRED_RANK: [usize; Rule::COUNT + 1] = {
         ranks[i] = 5 + i;
         i += 1;
     }
-    ranks[Rule::MutForUniqBorrow.index()] = 0;
-    ranks[Rule::IoRef.index()] = 1;
     ranks[Rule::UnusedImport.index()] = 2;
     ranks[Rule::ParallelVecs.index()] = 3;
-    ranks[Rule::LinearInLoop.index()] = 4;
     ranks
 };
 
@@ -279,8 +276,6 @@ struct FnRec {
     recursive: bool,
     /// `// recursion: calls another impl` within three lines above its `fn`.
     marked: bool,
-    /// Carries a `requires`/`ensures` or `where` refinement contract on its signature.
-    has_contract: bool,
 }
 
 /// A signature being read (recursion.rs's): its function and its `(`/`[` depth.
@@ -289,26 +284,6 @@ struct Sig {
     item: u32,
     fn_at: usize,
     depth: u32,
-}
-
-#[derive(Clone, Copy)]
-struct MutBinding {
-    previous: Option<usize>,
-    range: Span,
-    name: Tok,
-    mut_start: u32,
-    depth: u32,
-    borrowed: bool,
-    rebound: bool,
-    shadowed: bool,
-}
-
-struct MutBorrows<'u> {
-    names: hashbrown::HashMap<&'u str, usize, foldhash::fast::FixedState>,
-    delimiter_depth: u32,
-    brace_depth: u32,
-    pending: Vec<MutBinding>,
-    active: Vec<MutBinding>,
 }
 
 /// A fix a candidate carries, written out with it.
@@ -597,8 +572,6 @@ fn run(
         lock_until: 0,
         ct_until: 0,
         ct_expect_until: 0,
-        proof_until: 0,
-        trust_until: 0,
         frames: &mut scratch.frames,
         bodies: &mut scratch.bodies,
         fns: &mut scratch.fns,
@@ -617,7 +590,6 @@ fn run(
         saw_allow_attr: false,
         saw_let_mut: false,
         vec_count: 0,
-        cap_skip_until: 0,
         tbc_skip_until: 0,
         fmt_skip_until: 0,
         sd_skip_until: 0,
@@ -685,8 +657,6 @@ pub(crate) fn run_file_imports(
         lock_until: 0,
         ct_until: 0,
         ct_expect_until: 0,
-        proof_until: 0,
-        trust_until: 0,
         frames: &mut scratch.frames,
         bodies: &mut scratch.bodies,
         fns: &mut scratch.fns,
@@ -705,7 +675,6 @@ pub(crate) fn run_file_imports(
         saw_allow_attr: false,
         saw_let_mut: false,
         vec_count: 0,
-        cap_skip_until: 0,
         tbc_skip_until: 0,
         fmt_skip_until: 0,
         sd_skip_until: 0,
@@ -766,8 +735,6 @@ pub(crate) struct Pass<'u, 's> {
     lock_until: u32,
     ct_until: u32,
     ct_expect_until: u32,
-    proof_until: u32,
-    trust_until: u32,
     frames: &'s mut Vec<Frame>,
     /// The functions whose bodies are open, innermost last (indices of `fns`).
     bodies: &'s mut Vec<u32>,
@@ -794,7 +761,6 @@ pub(crate) struct Pass<'u, 's> {
     pub(crate) saw_allow_attr: bool,
     saw_let_mut: bool,
     vec_count: u8,
-    cap_skip_until: usize,
     tbc_skip_until: usize,
     fmt_skip_until: usize,
     sd_skip_until: usize,
@@ -1077,11 +1043,6 @@ impl<'u, 's> Pass<'u, 's> {
                 let at = crate::index(start);
                 let len = crate::index(end - start);
                 let w = lookup_word_in(self.bytes, at, len);
-                // `using { cap: Custom }` can introduce a capability without
-                // mentioning any of the built-in capability names.
-                if w == NO_WORD && len == 5 && self.text.get(at..crate::index(end)) == Some("using") {
-                    self.saw |= SAW_CAPABILITY;
-                }
                 if w != NO_WORD {
                     trig = WORD_TRIGGERS[usize::from(w)];
                     self.saw |= trig;
@@ -1114,7 +1075,6 @@ impl<'u, 's> Pass<'u, 's> {
                 NO_WORD
             }
             K::P(b'&') => {
-                self.saw |= SAW_AMP;
                 NO_WORD
             }
             K::Lit => {
@@ -1656,25 +1616,15 @@ impl<'u, 's> Pass<'u, 's> {
         let read_symbols = self.rules.runs(Rule::UncheckedSymbolUnderscoreStrip);
         // A const argument before an impl body can itself contain another impl.
         let mut pending_impls = Vec::new();
-        let run_mut_borrows = self.saw_let_mut && (self.saw & SAW_AMP) != 0
-            && self.rules.runs(Rule::MutForUniqBorrow);
-        let run_io_refs = (self.saw & SAW_IO) != 0 && self.rules.runs(Rule::IoRef);
         let run_imports = (self.saw & SAW_USE) != 0 && self.rules.runs(Rule::UnusedImport);
         let run_vec_runs = self.vec_count >= 3 && self.rules.runs(Rule::ParallelVecs);
-        let run_linear = (self.saw_in_loop & SAW_LINEAR_OP) != 0 && self.rules.runs(Rule::LinearInLoop);
-        let mut mut_borrows = MutBorrows {
-            names: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            delimiter_depth: 0, brace_depth: 0, active: Vec::new(), pending: Vec::new(),
-        };
         let mutations = if (self.saw & SAW_MUT) != 0 && self.rules.runs(Rule::UnusedMut) {
             Some(crate::autofix::Mutations::new(&self.token_view()))
         } else {
             None
         };
-        let mut io_refs = crate::autofix::IoRefs::new();
         let mut imports = crate::autofix::Imports::new(top_level_imports);
         let mut vec_runs = crate::autofix::ParallelVecs::default();
-        let mut linear_methods = crate::linear_in_loop::LinearMethods::new();
         let mut map_errors = crate::rules::lossy_map_err::Bindings::new();
         let mut evaluated_until = 0;
         let mut store_bindings = crate::rules::silent_store_error_drop::Bindings::new();
@@ -1736,21 +1686,8 @@ impl<'u, 's> Pass<'u, 's> {
                 i += 1;
                 continue;
             }
-            if run_mut_borrows {
-                if let Err(error) = self.mut_borrow_event(i, t, &mut mut_borrows) {
-                    break Err(error);
-                }
-            }
-            if run_io_refs {
-                self.io_ref_event(i, t, &mut io_refs);
-            }
             if run_vec_runs {
                 self.parallel_vecs_event(i, t, &mut vec_runs);
-            }
-            if run_linear {
-                if let Err(error) = self.linear_method_event(i, t, &mut linear_methods) {
-                    break Err(error);
-                }
             }
             while self.cands.len() > before {
                 if let Some(cand) = self.cands.pop() {
@@ -1988,8 +1925,6 @@ impl<'u, 's> Pass<'u, 's> {
                 K::P(b'#') => {
                     if run_attr {
                         self.attribute(i, t);
-                    } else if !t.in_attr() && self.rules.runs(Rule::UnprovenUnsafe) {
-                        self.unsafe_proven_attr(i);
                     }
                     if run_nema && i >= self.nema_skip_until {
                         let view = crate::rules::View {
@@ -2017,10 +1952,6 @@ impl<'u, 's> Pass<'u, 's> {
                     }
                 }
                 K::P(b'&') => {
-                    if (self.saw & SAW_MUT) != 0 && self.rules.runs(Rule::MutRef) {
-                        self.cost.add(Rule::MutRef);
-                        self.mut_ref_amp(i, t);
-                    }
                     if self.rules.runs(Rule::MagicSliceLen) {
                         self.cost.add(Rule::MagicSliceLen);
                         self.magic_slice_amp_index(i, t);
@@ -2109,33 +2040,22 @@ impl<'u, 's> Pass<'u, 's> {
         };
         // Release all partial rule state before propagating the first failure.
         let before = if top_level_imports { 0 } else { self.cands.len() };
-        if walk_result.is_ok() {
-            for &binding in mut_borrows.active.iter() {
-                self.finish_mut_borrow(binding);
-            }
-        }
         if let Some(index) = mutations {
             index.free();
         }
         drop(pending_impls);
-        drop(mut_borrows.active);
-        drop(mut_borrows.names);
         drop(handles.fields);
         drop(handles.owners);
         if let Some(uses) = handles.index_uses {
             drop(uses);
         }
         drop(handles.locals);
-        drop(mut_borrows.pending);
         if walk_result.is_ok() && self.refused.is_none() {
-            self.finish_io_refs(io_refs);
             self.finish_imports(imports);
             self.finish_parallel_vecs(vec_runs);
         } else {
-            io_refs.free();
             imports.free();
         }
-        linear_methods.finish();
         while self.cands.len() > before {
             if let Some(cand) = self.cands.pop() {
                 deferred.push(cand);
@@ -2410,9 +2330,6 @@ impl<'u, 's> Pass<'u, 's> {
             ..first
         };
         let mut marks = self.scope.marks;
-        if self.in_trust_region(t.start) {
-            marks = marks.union(crate::rules::INHERITED_LOCAL_TRUST);
-        }
         if let Some(&mask) = self.local_allows.get(i) {
             marks = marks.union(crate::rules::inherited_safety(mask));
         }
@@ -2434,7 +2351,6 @@ impl<'u, 's> Pass<'u, 's> {
             in_fmt_impl: self.scope.in_fmt_impl,
             marks,
             constant_time: self.scope.constant_time || self.in_ct_region(t.start),
-            unsafe_proven: self.scope.unsafe_proven || self.in_proof_region(t.start),
             battery_bound: self.battery_bound,
             cap_types: self.cap_types,
             has_digest_context: self.scope.has_digest_context,
@@ -2590,23 +2506,6 @@ impl<'u, 's> Pass<'u, 's> {
                     }
                     if let Some(index) = mutations {
                         self.check_unused_mut_fn_at(i, index);
-                    }
-                    if (self.saw & SAW_CAPABILITY) != 0
-                        && rules.runs(Rule::CapabilityShadowed)
-                        && i >= self.cap_skip_until
-                    {
-                        let view = crate::rules::View {
-                            text: self.text,
-                            toks: &self.toks[..],
-                            match_pos: &self.match_pos[..],
-                            saw_allow_attr: self.saw_allow_attr,
-                            local_allows: &self.local_allows[..],
-                            scope: self.scope,
-                        };
-                        let mut sink = crate::rules::Sink { refused: &mut self.refused, cands: self.cands, template: Template::CapabilityShadowed };
-                        if let Some(next) = crate::rules::capability_shadowed::check_fn_at(&view, &mut sink, i) {
-                            self.cap_skip_until = next;
-                        }
                     }
                     if !self.scope.in_fmt_impl
                         && (self.saw & (SAW_LIT | SAW_FMT_MAGIC)) == (SAW_LIT | SAW_FMT_MAGIC)
@@ -2854,23 +2753,12 @@ impl<'u, 's> Pass<'u, 's> {
                         self.cost.add(Rule::UnsafeDisallowed);
                         self.unsafe_disallowed_word(i, t);
                     }
-                    if rules.runs(Rule::UnprovenUnsafe) {
-                        self.cost.add(Rule::UnprovenUnsafe);
-                        self.unproven_unsafe_word(i, t);
-                    }
                 }
                 W_ORDERING if rules.runs(Rule::SeqCstUnexplained) => {
                     self.cost.add(Rule::SeqCstUnexplained);
                     self.seqcst_word(i, t);
                 }
-                W_REF if (self.saw & SAW_MUT) != 0 && rules.runs(Rule::MutRef) => {
-                    self.cost.add(Rule::MutRef);
-                    self.ref_mut_word(i, t);
-                }
                 W_LET => {
-                    if rules.runs(Rule::MutForUniqBorrow) {
-                        self.cost.add(Rule::MutForUniqBorrow);
-                    }
                     if !self.frames.is_empty() && self.saw_let_mut {
                         if let Some(index) = mutations {
                             self.check_unused_mut_let_at(i, index);
@@ -3161,9 +3049,6 @@ impl<'u, 's> Pass<'u, 's> {
         }
         let pos = crate::index(t.start);
         if self.constant_time_attr(i) {
-            return;
-        }
-        if self.rules.runs(Rule::UnprovenUnsafe) && self.unsafe_proven_attr(i) {
             return;
         }
         if self.rules.runs(Rule::LockWithoutReason) && self.lock_exception(i, t) {
@@ -3464,10 +3349,8 @@ impl<'u, 's> Pass<'u, 's> {
         }
         if let Some(n) = name.filter(|n| self.sig.is_none() && matches!(n.k, K::Ident | K::Raw)) {
             let run_rec = self.rules.runs(Rule::Recursion);
-            let run_unproven = self.rules.runs(Rule::UnprovenUnsafe);
-            let item = if run_rec || self.rules.runs(Rule::Renamed) || run_unproven {
+            let item = if run_rec || self.rules.runs(Rule::Renamed) {
                 let marked = run_rec && self.line_context(t.start).recursion_above != 0;
-                let has_contract = run_unproven && self.fn_has_contract(i);
                 let idx = low_u32(self.fns.len());
                 self.fns.push(FnRec {
                     at: low_u32(i),
@@ -3476,7 +3359,6 @@ impl<'u, 's> Pass<'u, 's> {
                     has_self: false,
                     recursive: false,
                     marked,
-                    has_contract,
                 });
                 idx
             } else {
@@ -4956,105 +4838,6 @@ impl<'u, 's> Pass<'u, 's> {
         }
     }
 
-    // ---- unproven-unsafe ----------------------------------------------------------------
-
-    /// Byte `pos` is covered by a local `#[blaze::proof(..)]` or `#[blaze::trust(unsafe, reason = "..")]`.
-    fn in_proof_region(&self, pos: u32) -> bool {
-        pos < self.proof_until
-    }
-
-    /// Byte `pos` is covered by a local `#[blaze::trust(unsafe, reason = "..")]` boundary.
-    fn in_trust_region(&self, pos: u32) -> bool {
-        pos < self.trust_until
-    }
-
-    /// True iff the innermost enclosing function carries a `requires`/`ensures` or `where`
-    /// refinement contract on its signature.
-    fn enclosing_fn_has_contract(&self) -> bool {
-        self.bodies.last().is_some_and(|&idx| self.fns[crate::index(idx)].has_contract)
-    }
-
-    /// Recognizes local outer `#[blaze::proof(<non-empty>)]` and
-    /// `#[blaze::trust(unsafe, reason = "<non-empty>")]` attributes that satisfy
-    /// [`Rule::UnprovenUnsafe`] for the block, statement, or item they annotate.
-    ///
-    /// Crate-wide `#![blaze::trust(unsafe, reason = "..")]` (inner attribute with `!`) is
-    /// intentionally ignored here: it grants crate-level `WorkspaceUnsafe` permission only,
-    /// while each `unsafe` block must still be machine-proved or locally marked as a trust
-    /// boundary.
-    fn unsafe_proven_attr(&mut self, i: usize) -> bool {
-        if !matches!(self.tok(i + 1), Some(b) if b.k == K::P(b'['))
-            || !self.is_word(self.tok(i + 2), "blaze")
-            || !self.colons_at(i + 3)
-        {
-            return false;
-        }
-        let Some(name_tok) = self.tok(i + 5) else { return false };
-        if name_tok.k != K::Ident {
-            return false;
-        }
-        let open = i + 6;
-        if !matches!(self.tok(open), Some(p) if p.k == K::P(b'(')) {
-            return false;
-        }
-        let Some(close_paren) = self.closing(open) else { return false };
-        if !matches!(self.tok(close_paren + 1), Some(b) if b.k == K::P(b']')) {
-            return false;
-        }
-        let (valid, is_trust) = match self.str_of(name_tok) {
-            "proof" => (close_paren > open + 1 && self.predicate_starts_at(open + 1), false),
-            "trust" => (self.trust_unsafe_well_formed(open, close_paren), true),
-            _ => return false,
-        };
-        if valid {
-            let end = self.attr_target_end(close_paren + 2);
-            self.proof_until = self.proof_until.max(end);
-            if is_trust {
-                self.trust_until = self.trust_until.max(end);
-            }
-        }
-        true
-    }
-
-    /// True iff tokens strictly between `open` (`(`) and `close` (`)`) are `unsafe` and
-    /// `reason = "<non-empty>"` in either order (optional trailing comma, nothing else).
-    fn trust_unsafe_well_formed(&self, open: usize, close: usize) -> bool {
-        let mut has_unsafe = false;
-        let mut has_reason = false;
-        let mut j = open + 1;
-        // Bounded: each turn advances `j` by at least one token up to `close`.
-        while j < close {
-            let Some(tok) = self.tok(j) else { return false };
-            if tok.k != K::Ident {
-                return false;
-            }
-            match self.str_of(tok) {
-                "unsafe" if !has_unsafe => {
-                    has_unsafe = true;
-                    j += 1;
-                }
-                "reason" if !has_reason => {
-                    let (Some(eq), Some(val)) = (self.tok(j + 1), self.tok(j + 2)) else {
-                        return false;
-                    };
-                    if j + 2 >= close || eq.k != K::P(b'=') || val.k != K::Lit || !says_something(self.str_of(val)) {
-                        return false;
-                    }
-                    has_reason = true;
-                    j += 3;
-                }
-                _ => return false,
-            }
-            if j != close {
-                if j > close || !matches!(self.tok(j), Some(c) if c.k == K::P(b',')) {
-                    return false;
-                }
-                j += 1;
-            }
-        }
-        has_unsafe && has_reason
-    }
-
     /// The end byte of the block, statement, or item covered by an outer attribute whose `]` ends
     /// just before token `after_attr`.
     fn attr_target_end(&mut self, after_attr: usize) -> u32 {
@@ -5214,220 +4997,6 @@ impl<'u, 's> Pass<'u, 's> {
             K::Raw | K::P(b')' | b']' | b'}' | b'!') => true,
             K::P(b'>') => !self.arrow(at - 1),
             K::Life | K::Int | K::Float | K::Lit | K::Hole | K::Other | K::P(_) => false,
-        }
-    }
-
-    fn predicate_starts_at(&self, at: usize) -> bool {
-        let Some(first) = self.tok(at) else { return false };
-        match first.k {
-            K::P(b'(') => self.closing(at).is_some_and(|end| end > at + 1),
-            K::P(b',' | b';' | b')' | b']' | b'}' | b':' | b'>' | b'=' | b'+') => false,
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) => true,
-            K::Hole | K::Other => false,
-        }
-    }
-
-    /// True iff any parameter inside `(open_paren + 1)..close_paren` carries an inline
-    /// refinement (`x: T where <pred>` or `x: T is ...`), ignoring parameter names like `is`.
-    fn fn_params_have_refinement(&self, open_paren: usize, close_paren: usize) -> bool {
-        let mut j = open_paren + 1;
-        let mut depth = 0usize;
-        let mut in_type = false;
-        // Bounded: each turn advances `j` by one token up to `close_paren`.
-        while j < close_paren {
-            let Some(tok) = self.tok(j) else { break };
-            match tok.k {
-                K::P(b'(' | b'[' | b'{') => {
-                    let Some(end) = self.closing(j) else { return false };
-                    j = end;
-                }
-                K::P(b'<') => depth += 1,
-                K::P(b'>') if !self.arrow(j) => depth = depth.saturating_sub(1),
-                K::P(b':') if depth == 0 && !self.colons_at(j) && !self.colons_before(j + 1) => in_type = true,
-                K::P(b',') if depth == 0 => in_type = false,
-                K::Ident if depth == 0 && in_type && matches!(self.str_of(tok), "where" | "is")
-                    && self.after_signature_type(j) && self.predicate_starts_at(j + 1) => {
-                    return true;
-                }
-                K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::Hole | K::Other | K::P(_) => {}
-            }
-            j += 1;
-        }
-        false
-    }
-
-    /// True iff the `fn` at token `fn_at` carries a `requires`/`ensures` clause, inline parameter
-    /// refinement, or a `where` refinement contract (`where const { .. }`, `where i < len`, etc.)
-    /// — never plain Rust trait or lifetime bounds (`where T: Copy`, `where 'a: 'b`).
-    fn fn_has_contract(&self, fn_at: usize) -> bool {
-        self.fn_has_contract_inner(fn_at, true)
-    }
-
-    /// True iff an `unsafe fn` at token `fn_at` carries a caller-facing safety precondition
-    /// (`requires(...)`, inline parameter `where`/`is` refinement, or `where` refinement contract).
-    fn fn_has_requires_contract(&self, fn_at: usize) -> bool {
-        self.fn_has_contract_inner(fn_at, false)
-    }
-
-    fn fn_has_contract_inner(&self, fn_at: usize, accept_ensures: bool) -> bool {
-        let Some((open_paren, close_paren)) = self.fn_param_parens(fn_at) else { return false };
-        if self.fn_params_have_refinement(open_paren, close_paren) {
-            return true;
-        }
-        let mut j = close_paren + 1;
-        let mut depth = 0usize;
-        let mut where_start = None;
-        let mut body_open = None;
-        // Bounded: each turn advances `j` by one token to the function body `{` or `;`.
-        while let Some(tok) = self.tok(j) {
-            match tok.k {
-                K::P(b';') if depth == 0 => {
-                    body_open = Some(j);
-                    break;
-                }
-                K::P(b'{') if depth == 0 => {
-                    if where_start.is_some() && self.is_word(self.back(j, 1), "const") {
-                        return self.closing(j).is_some_and(|end| end > j + 1);
-                    }
-                    if self.signature_group(j) {
-                        let Some(close) = self.closing(j) else { return false };
-                        j = close + 1;
-                        continue;
-                    }
-                    body_open = Some(j);
-                    break;
-                }
-                K::P(b'(' | b'[' | b'{') => depth += 1,
-                K::P(b')' | b']' | b'}') => {
-                    let Some(next_depth) = depth.checked_sub(1) else { return false };
-                    depth = next_depth;
-                }
-                K::Ident if depth == 0 => match self.str_of(tok) {
-                    "requires" | "ensures" if self.after_signature_type(j)
-                        && !matches!(self.tok(j + 1), Some(t) if t.k == K::P(b'{'))
-                        && self.predicate_starts_at(j + 1) => {
-                        if accept_ensures || self.str_of(tok) == "requires" {
-                            return true;
-                        }
-                        // The postcondition expression may itself call a function named requires.
-                        body_open = Some(j);
-                        break;
-                    }
-                    "where" => where_start = Some(j + 1),
-                    _ => {}
-                },
-                K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::Hole | K::Other | K::P(_) => {}
-            }
-            j += 1;
-        }
-        match (where_start, body_open) {
-            (Some(ws), Some(end)) => self.where_has_refinement(ws, end),
-            (None, _) | (Some(_), None) => false,
-        }
-    }
-
-    /// True iff any comma-separated predicate in `where` tokens `from..to` is a refinement
-    /// contract (no top-level single `:` distinguishing a standard `Ty: Bound` / `'a: 'b` item).
-    fn where_has_refinement(&self, from: usize, to: usize) -> bool {
-        let mut j = from;
-        // Bounded: each turn advances `j` past one top-level comma-separated predicate.
-        while j < to {
-            let seg_start = j;
-            let mut paren_depth = 0usize;
-            let mut angle_depth = 0usize;
-            let mut seen_colon = false;
-            while j < to {
-                let Some(tok) = self.tok(j) else { break };
-                match tok.k {
-                    K::P(b'(' | b'[' | b'{') => paren_depth += 1,
-                    K::P(b')' | b']' | b'}') => paren_depth = paren_depth.saturating_sub(1),
-                    K::P(b':') if paren_depth == 0 && angle_depth == 0 => {
-                        if self.colons_at(j) {
-                            j += 2;
-                            continue;
-                        }
-                        seen_colon = true;
-                    }
-                    // A comparison before any single colon is itself a refinement.
-                    // Counting '<' as an opener also covers nested type arguments
-                    // without scanning to the matching '>' at every depth.
-                    K::P(b'<') if paren_depth == 0 => angle_depth += 1,
-                    K::P(b'>') if paren_depth == 0 && angle_depth > 0 && !self.arrow(j) => {
-                        angle_depth -= 1;
-                    }
-                    K::P(b',') if paren_depth == 0 && angle_depth == 0 => break,
-                    K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::Hole | K::Other | K::P(_) => {}
-                }
-                j += 1;
-            }
-            if seg_start < j && !seen_colon {
-                return true;
-            }
-            if j < to {
-                j += 1;
-            }
-        }
-        false
-    }
-
-    /// An `unsafe { ... }` block, `unsafe fn` declaration, or `unsafe impl` item with no
-    /// machine-checked proof obligation:
-    /// - `unsafe { ... }`: needs `#[blaze::proof(..)]`, enclosing refinement contract, or local
-    ///   `#[blaze::trust(unsafe, reason = "..")]`.
-    /// - `unsafe fn <name>` (including `unsafe extern ["ABI"] fn <name>`, never `unsafe fn(...)`
-    ///   function pointer types): needs a `requires(..)` / parameter / `where` safety contract or
-    ///   local `#[blaze::trust(unsafe, reason = "..")]`.
-    /// - `unsafe impl`: needs `#[blaze::proof(..)]` or local `#[blaze::trust(unsafe, reason = "..")]`.
-    fn unproven_unsafe_word(&mut self, i: usize, t: Tok) {
-        let Some(next) = self.tok(i + 1) else { return };
-        if next.k == K::P(b'{') {
-            if self.scope.unsafe_proven
-                || self.in_proof_region(t.start)
-                || self.enclosing_fn_has_contract()
-            {
-                return;
-            }
-            self.push(Template::UnprovenUnsafe, t.start, t.end, None);
-            return;
-        }
-        if next.k != K::Ident {
-            return;
-        }
-        // `unsafe fn <name>` or `unsafe extern ["ABI"] fn <name>`.
-        let fn_at = if next.word() == W_FN {
-            Some(i + 1)
-        } else if next.word() == W_EXTERN {
-            match self.tok(i + 2) {
-                Some(n2) if n2.k == K::Ident && n2.word() == W_FN => Some(i + 2),
-                Some(n2) if n2.k == K::Lit => match self.tok(i + 3) {
-                    Some(n3) if n3.k == K::Ident && n3.word() == W_FN => Some(i + 3),
-                    Some(_) | None => None,
-                },
-                Some(_) | None => None,
-            }
-        } else {
-            None
-        };
-        if let Some(fn_at) = fn_at {
-            // Skip `unsafe fn(...)` function pointer types (only declarations carry a name).
-            if !matches!(self.tok(fn_at + 1), Some(name) if matches!(name.k, K::Ident | K::Raw)) {
-                return;
-            }
-            if self.scope.marks.has(crate::rules::INHERITED_LOCAL_TRUST)
-                || self.in_trust_region(t.start)
-                || self.fn_has_requires_contract(fn_at)
-            {
-                return;
-            }
-            self.push(Template::UnprovenUnsafe, t.start, t.end, Some(Arg::Int(1)));
-            return;
-        }
-        // `unsafe impl ...`.
-        if next.word() == W_IMPL {
-            if self.scope.unsafe_proven || self.in_proof_region(t.start) {
-                return;
-            }
-            self.push(Template::UnprovenUnsafe, t.start, t.end, Some(Arg::Int(2)));
         }
     }
 
@@ -5930,158 +5499,6 @@ impl<'u, 's> Pass<'u, 's> {
         };
         let (owner, last) = self.owner_of_path(start)?;
         (last == k).then_some(owner)
-    }
-
-    // ---- mut-ref (`&mut` / `ref mut` -> `&uniq` / `ref uniq`) ---------------------------
-
-    /// Flags `&mut` and `&'a mut` unique references (types, receivers, expressions, patterns)
-    /// and attaches a mechanical fix replacing `mut` with `uniq`. Ignores `&raw mut`, `*mut`,
-    /// `let mut`, and raw identifiers (`r#mut`).
-    fn mut_ref_amp(&mut self, i: usize, amp: Tok) {
-        let Some(next) = self.tok(i + 1) else { return };
-        let mut_tok = if next.k == K::Life {
-            let Some(after_life) = self.tok(i + 2) else { return };
-            after_life
-        } else {
-            next
-        };
-        if mut_tok.k != K::Ident || mut_tok.word() != W_MUT {
-            return;
-        }
-        self.push_cand(Cand {
-            template: Template::MutRef,
-            range: Span::new(amp.start, mut_tok.end),
-            arg: None,
-            plan: Plan::Replace { range: Span::new(mut_tok.start, mut_tok.end), text: "uniq" },
-        });
-    }
-
-    /// Flags `ref mut` bindings and attaches a mechanical fix replacing `mut` with `uniq`.
-    fn ref_mut_word(&mut self, i: usize, ref_tok: Tok) {
-        let Some(next) = self.tok(i + 1) else { return };
-        if next.k == K::Ident && next.word() == W_MUT {
-            self.push_cand(Cand {
-                template: Template::RefMut,
-                range: Span::new(ref_tok.start, next.end),
-                arg: None,
-                plan: Plan::Replace { range: Span::new(next.start, next.end), text: "uniq" },
-            });
-        }
-    }
-
-    fn mut_borrow_event(&mut self, i: usize, tok: Tok, state: &mut MutBorrows<'u>) -> Result<(), LintError> {
-        match tok.k {
-            K::P(b'{' | b'(' | b'[') => {
-                state.delimiter_depth += 1;
-                if tok.k == K::P(b'{') {
-                    state.brace_depth += 1;
-                }
-            }
-            K::P(b'}' | b')' | b']') => {
-                while state.pending.last().is_some_and(|b| b.depth >= state.delimiter_depth) {
-                    state.pending.pop();
-                }
-                state.delimiter_depth = state.delimiter_depth.saturating_sub(1);
-                if tok.k == K::P(b'}') {
-                    while state.active.last().is_some_and(|b| b.depth >= state.brace_depth) {
-                        if let Some(binding) = state.active.pop() {
-                            let name = self.str_of(binding.name);
-                            if let Some(previous) = binding.previous {
-                                let _shadow = crate::try_map_insert(&mut state.names, name, previous)?;
-                            } else {
-                                // No shadowed binding to restore. Only absence matters.
-                                let _removed = state.names.remove(name);
-                            }
-                            self.finish_mut_borrow(binding);
-                        }
-                    }
-                    state.brace_depth = state.brace_depth.saturating_sub(1);
-                }
-            }
-            K::P(b';') => {
-                while state.pending.last().is_some_and(|b| b.depth == state.delimiter_depth) {
-                    if let Some(mut binding) = state.pending.pop() {
-                        binding.depth = state.brace_depth;
-                        binding.previous = crate::try_map_insert(&mut state.names, self.str_of(binding.name), state.active.len())?;
-                        state.active.push(binding);
-                    }
-                }
-            }
-            K::Ident if tok.word() == W_LET => {
-                let Some(next) = self.tok(i + 1) else { return Ok(()) };
-                let is_mut = next.k == K::Ident && next.word() == W_MUT;
-                let name = if is_mut { self.tok(i + 2) } else { Some(next) };
-                let Some(name) = name.filter(|t| t.k == K::Ident) else { return Ok(()) };
-                let spelling = self.str_of(name);
-                if (is_mut || state.names.contains_key(spelling)) && !spelling.starts_with('_')
-                    && self.tok(i + 2 + usize::from(is_mut)).is_some_and(|t| matches!(t.k, K::P(b'=' | b':')))
-                {
-                    state.pending.push(MutBinding {
-                        range: Span::new(tok.start, name.end),
-                        name,
-                        mut_start: next.start,
-                        depth: state.delimiter_depth,
-                        borrowed: false,
-                        rebound: false,
-                        shadowed: !is_mut,
-                        previous: None,
-                    });
-                }
-            }
-            K::Ident if !state.active.is_empty() => {
-                let prev = self.back(i, 1);
-                // A declaration is not an assignment to the previous binding.
-                if state.pending.last().is_some_and(|binding| binding.name.start == tok.start) {
-                    return Ok(());
-                }
-                let borrowed = prev.is_some_and(|p| p.k == K::Ident && matches!(p.word(), W_UNIQ | W_MUT))
-                    && self.back(i, 2).is_some_and(|p| p.k == K::P(b'&'));
-                let rebound = !borrowed && !prev.is_some_and(|p| matches!(p.k, K::P(b'.' | b':')))
-                    && self.mut_borrow_assign(i);
-                if borrowed || rebound {
-                    let spelling = self.str_of(tok);
-                    if let Some(&id) = state.names.get(spelling) {
-                        let binding = &mut state.active[id];
-                        if !binding.shadowed && !binding.rebound {
-                            binding.borrowed |= borrowed;
-                            binding.rebound |= rebound;
-                        }
-                    }
-                }
-            }
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
-        }
-        Ok(())
-    }
-
-    fn mut_borrow_assign(&self, i: usize) -> bool {
-        let next = self.tok(i + 1);
-        let after = self.tok(i + 2);
-        match next.map(|t| t.k) {
-            Some(K::P(b'=')) => !after.is_some_and(|t| matches!(t.k, K::P(b'=' | b'>'))),
-            Some(K::P(b'+' | b'-' | b'*' | b'/' | b'%' | b'&' | b'|' | b'^')) => {
-                after.is_some_and(|t| t.k == K::P(b'='))
-            }
-            Some(K::P(b'<' | b'>')) => {
-                after.map(|t| t.k) == next.map(|t| t.k)
-                    && self.tok(i + 3).is_some_and(|t| t.k == K::P(b'='))
-            }
-            None | Some(K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other) => false,
-        }
-    }
-
-    fn finish_mut_borrow(&mut self, binding: MutBinding) {
-        if binding.borrowed && !binding.rebound {
-            self.push_cand(Cand {
-                template: Template::MutForUniqBorrow,
-                range: binding.range,
-                arg: None,
-                plan: Plan::Replace {
-                    range: Span::new(binding.mut_start, binding.name.start),
-                    text: "",
-                },
-            });
-        }
     }
 
     // ---- magic-slice-len (`bytes.get(0..3) == Some(..)`, `.get(at..at + 2)`, etc.) ------
@@ -7568,15 +6985,6 @@ mod tests {
         let Ok(_) = lint(&RuleSet::only(&[Rule::MagicSliceLen]), &unit, &mut out) else { panic!("lint failed") };
         assert_eq!(out.list.len(), 1);
         assert!(out.list[0].fixes.is_empty());
-    }
-
-    #[test]
-    fn trust_requires_decoded_nonblank_text() {
-        assert!(!super::says_something(r#""\n\t\x20\u{2002}""#));
-        assert!(super::says_something(r#""\u{3b1}""#));
-        assert!(super::says_something(r##"r#"\n"#"##));
-        assert!(!super::says_something(r##"r#"missing hash""##));
-        assert_eq!(super::static_str_lit_byte_len(r#""\u{3b1}\x20""#), Some(3));
     }
 
     #[test]

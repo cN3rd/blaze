@@ -6,7 +6,7 @@
 //! data-driven runner over `blaze_lint` and the local ratchet core:
 //! - `suite = "discarded"`: `blaze-lint`'s `discarded-error` (`tools/ratchets/discarded-errors.txt`).
 //! - `suite = "spelling"`: `blaze-lint`'s four identity rules (`path-by-spelling`,
-//!   `host-target-fact`, `capability-shadowed`, `core-assert-eq`).
+//!   `host-target-fact`, `core-assert-eq`).
 //! - `suite = "casts"`: `blaze-lint`'s `Rule::Casts` (`tools/ratchets/casts.txt`).
 //! - `suite = "clones"`: `blaze-lint`'s `Rule::Clones` (`tools/ratchets/clones.txt`).
 //! - `suite = "stops"`: `blaze-lint`'s `Rule::Stops` (`tools/ratchets/stops.txt`).
@@ -135,7 +135,7 @@ struct LintSpec {
     header: &'static str,
 }
 
-const SPECS: [LintSpec; 9] = [
+const SPECS: [LintSpec; 8] = [
     LintSpec {
         suite: Suite::Discarded,
         rule: Rule::DiscardedError,
@@ -197,26 +197,6 @@ const SPECS: [LintSpec; 9] = [
                  # modules, outside test code, by crate (its directory under crates/): blaze-lint's\n\
                  # `host-target-fact` findings (identity-not-spelling.md). Only shrinks; a crate with no row is\n\
                  # held to 0. Written by scripts/src/bin/lint_ratchet.rs (`{\"command\": \"write\", \"suite\": \"spelling\"}`), checked in CI.\n\
-                 # crate\tsites\n",
-    },
-    LintSpec {
-        suite: Suite::Spelling,
-        rule: Rule::CapabilityShadowed,
-        held: Held::Everywhere,
-        read_marks: true,
-        new_crate_at_count: false,
-        hard_zero: false,
-        policy: Policy {
-            list: "tools/ratchets/capability-shadowed.txt",
-            noun: "capabilities hidden by a binding",
-            instead: "name the binding apart from the capability",
-            rule: "identity-not-spelling.md (75 nothing-ambient): a capability hidden by a binding is reached by the wrong value",
-            at_zero: &[],
-        },
-        header: "# The bindings that hide a capability parameter, test code too, by crate (its directory under\n\
-                 # crates/): blaze-lint's `capability-shadowed` findings (identity-not-spelling.md). Only\n\
-                 # shrinks; a crate with no row is held to 0. Written by scripts/src/bin/lint_ratchet.rs\n\
-                 # (`{\"command\": \"write\", \"suite\": \"spelling\"}`), checked in CI.\n\
                  # crate\tsites\n",
     },
     LintSpec {
@@ -360,7 +340,6 @@ impl Args {
         if ![
             "all", "discarded", "spelling", "casts", "clones", "stops", "recursion", "fmt",
             "magic", "rustcsites", "lint-defs", "host-target-fact", "path-by-spelling",
-            "capability-shadowed",
         ].contains(&self.suite.as_str()) {
             fail(SCRIPT, &format!("unknown lint suite {:?}", self.suite));
         }
@@ -627,7 +606,7 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
         ),
         "casts" => (
             "casts",
-            5,
+            4,
             vec![finding::Kind {
                 name: "cast",
                 label: "bare casts",
@@ -638,7 +617,7 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
         ),
         "clones" => (
             "clones",
-            6,
+            5,
             vec![
                 finding::Kind {
                     name: "handle",
@@ -672,7 +651,7 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
         ),
         "stops" => (
             "stops",
-            7,
+            6,
             vec![
                 finding::Kind { name: "unwrap", label: "`unwrap` calls", rule: "20 panics-fail-one-job", instead: "`?` with a typed error, or a type that holds the value", mechanical: false },
                 finding::Kind { name: "expect", label: "`expect` calls", rule: "20 panics-fail-one-job", instead: "`?` with a typed error naming what and where", mechanical: false },
@@ -685,7 +664,7 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
         ),
         "recursion" => (
             "recursion",
-            8,
+            7,
             vec![finding::Kind {
                 name: "direct",
                 label: "direct recursions",
@@ -716,18 +695,7 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
                 mechanical: false,
             }],
         ),
-        "capability-shadowed" => (
-            "capability-shadowed",
-            3,
-            vec![finding::Kind {
-                name: "capability-shadowed",
-                label: "capabilities hidden by a binding",
-                rule: "identity-not-spelling.md",
-                instead: "name the binding apart from the capability",
-                mechanical: false,
-            }],
-        ),
-        other => fail(SCRIPT, &format!("`findings` does not support suite {other:?} (use discarded|casts|clones|stops|recursion|path-by-spelling|host-target-fact|capability-shadowed)")),
+        other => fail(SCRIPT, &format!("`findings` does not support suite {other:?} (use discarded|casts|clones|stops|recursion|path-by-spelling|host-target-fact)")),
     };
     let spec = SPECS.get(spec_idx).unwrap_or_else(|| fail(SCRIPT, "invalid findings suite index"));
     let default_kind = kinds.first().unwrap_or_else(|| fail(SCRIPT, "empty findings kind list")).name;
@@ -736,7 +704,6 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
         "recursion" => Some("direct"),
         "path-by-spelling" => Some("path-by-spelling"),
         "host-target-fact" => Some("host-target-fact"),
-        "capability-shadowed" => Some("capability-shadowed"),
         _ => None,
     };
     let mut found = Vec::new();
@@ -1090,8 +1057,8 @@ fn check_rustcsites_results(_root: &Path, _write: bool, found: &[(String, Vec<us
 
 // ---- suite = "lint-defs" ------------------------------------------------------------------
 
-const EXPECTED_BLAZE_LINT_COUNT: usize = 368;
-const EXPECTED_TOTAL_LINT_COUNT: usize = 1481;
+const EXPECTED_BLAZE_LINT_COUNT: usize = 326;
+const EXPECTED_TOTAL_LINT_COUNT: usize = 1439;
 const LINT_DEFS_SRC: &str = "crates/blaze-lint-defs/src";
 
 // Keep each literal opaque. Its contents cannot supply delimiters, declarations or pins.
@@ -1613,7 +1580,6 @@ impl ScanPlan {
                 "spelling" => spec.suite == Suite::Spelling,
                 "path-by-spelling" => spec.rule == Rule::PathBySpelling,
                 "host-target-fact" => spec.rule == Rule::HostTargetFact,
-                "capability-shadowed" => spec.rule == Rule::CapabilityShadowed,
                 "casts" => spec.suite == Suite::Casts,
                 "clones" => spec.suite == Suite::Clones,
                 "stops" => spec.suite == Suite::Stops,
@@ -1638,11 +1604,11 @@ impl ScanPlan {
     }
 
     fn wants_non_test_walk(&self) -> bool {
-        self.want_fmt || (self.spec_mask & ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8))) != 0
+        self.want_fmt || (self.spec_mask & ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7))) != 0
     }
 
     fn wants_all_dirs_walk(&self) -> bool {
-        self.want_fmt || self.wants_spec(5) || self.wants_spec(6)
+        self.want_fmt || self.wants_spec(4) || self.wants_spec(5)
     }
 }
 
@@ -1654,7 +1620,7 @@ fn spec_index_for_rule(rule: Rule) -> Option<usize> {
 struct FileScanResult {
     whole_test: bool,
     mods: Vec<(String, bool)>,
-    spec_hits: [Vec<(usize, String)>; 9],
+    spec_hits: [Vec<(usize, String)>; 8],
     fmt_hits: Vec<(usize, CoreFmtKind)>,
     magic_hits: Vec<(Vec<u8>, usize)>,
     rustcsites_found: Vec<usize>,
@@ -1662,7 +1628,7 @@ struct FileScanResult {
 }
 
 struct TreeScan {
-    specs: [Counts<String>; 9],
+    specs: [Counts<String>; 8],
     fmt: BTreeMap<String, Vec<FmtSite>>,
     magic: BTreeMap<Vec<u8>, Vec<(String, usize)>>,
     rustcsites_found: Vec<(String, Vec<usize>)>,
@@ -1706,7 +1672,7 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
     let all_files = walk::rust_files(root, |_| false, SCRIPT);
     let n = all_files.len();
     let is_member: Vec<bool> = all_files.iter().map(|parts| parts.len() < 2 || members.holds_file(parts)).collect();
-    let is_bstd: Vec<bool> = if plan.wants_spec(4) {
+    let is_bstd: Vec<bool> = if plan.wants_spec(3) {
         let mut manifests = BTreeMap::new();
         let mut bstd_cache: BTreeMap<String, bool> = BTreeMap::new();
         all_files
@@ -1755,7 +1721,7 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
                     };
                     let need_magic = plan.want_magic && !is_magic_test_path(parts);
                     let need_rustcsites = plan.want_rustcsites && !is_harness_vendor(parts);
-                    let need_member_or_all = want_all_dirs || (in_member && (want_tests || plan.wants_spec(3) || (plan.wants_spec(4) && on_bstd)));
+                    let need_member_or_all = want_all_dirs || (in_member && (want_tests || (plan.wants_spec(3) && on_bstd)));
                     if !need_magic && !need_rustcsites && !need_member_or_all {
                         continue;
                     }
@@ -1787,7 +1753,7 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
                     };
                     let is_test_file = ratchet::test_path(parts) || res.whole_test;
 
-                    let [discarded, spelling, host, shadowed, asserts, casts, clones, stops, recursion] = &SPECS;
+                    let [discarded, spelling, host, asserts, casts, clones, stops, recursion] = &SPECS;
                     let mut rules = RuleSet::only(&[]);
                     let mut any_marks = false;
                     if !is_test_file {
@@ -1802,24 +1768,20 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
                             rules = rules.with(host.rule);
                             any_marks = true;
                         }
-                        if plan.wants_spec(5) {
+                        if plan.wants_spec(4) {
                             rules = rules.with(casts.rule);
                         }
-                        if plan.wants_spec(6) {
+                        if plan.wants_spec(5) {
                             rules = rules.with(clones.rule);
                         }
-                        if plan.wants_spec(7) && in_member {
+                        if plan.wants_spec(6) && in_member {
                             rules = rules.with(stops.rule);
                         }
-                        if plan.wants_spec(8) && in_member {
+                        if plan.wants_spec(7) && in_member {
                             rules = rules.with(recursion.rule);
                         }
                     }
-                    if plan.wants_spec(3) && in_member && parts.len() >= 2 {
-                        rules = rules.with(shadowed.rule);
-                        any_marks = true;
-                    }
-                    if plan.wants_spec(4) && in_member && on_bstd && parts.len() >= 2 {
+                    if plan.wants_spec(3) && in_member && on_bstd && parts.len() >= 2 {
                         rules = rules.with(asserts.rule);
                         any_marks = true;
                     }
@@ -1836,7 +1798,7 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
                             for f in out.list.iter() {
                                 let Some(sidx) = spec_index_for_rule(f.template.rule()) else { continue };
                                 let (line, snippet) = cursor.site(f.range);
-                                let non_test_spec = !matches!(sidx, 3 | 4);
+                                let non_test_spec = sidx != 3;
                                 if non_test_spec
                                     && file_tests.as_ref().is_some_and(|ft| ft.test.get(line - 1).copied().unwrap_or(false))
                                 {
@@ -1966,7 +1928,7 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
     let skip_comp = if plan.wants_spec(1) { propagate_skipped(init_comp, &children_members) } else { BTreeSet::new() };
     let skip_comp_eng = if plan.wants_spec(2) { propagate_skipped(init_comp_eng, &children_members) } else { BTreeSet::new() };
 
-    let mut specs: [Counts<String>; 9] = Default::default();
+    let mut specs: [Counts<String>; 8] = Default::default();
     let mut fmt_counts: BTreeMap<String, Vec<FmtSite>> = BTreeMap::new();
     let mut magic_found: BTreeMap<Vec<u8>, Vec<(String, usize)>> = BTreeMap::new();
     let mut rustcsites_found: Vec<(String, Vec<usize>)> = Vec::new();
@@ -2321,7 +2283,7 @@ fn selftest(tests: &Tests) {
     expect(sites(Rule::PathBySpelling, &format!("#![blaze::spelling_table = \"names\"]\n{spelled}"), true).is_empty(), "spelling_table mark silences");
     put("crates/a/src/lib.rs", spelled);
     put(spelling_spec.policy.list, "a\t1\n");
-    for (suite, index) in [("path-by-spelling", 1), ("host-target-fact", 2), ("capability-shadowed", 3)] {
+    for (suite, index) in [("path-by-spelling", 1), ("host-target-fact", 2)] {
         let plan = ScanPlan::for_suite(suite);
         expect(plan.wants_spec(index) && plan.spec_mask.count_ones() == 1, suite);
     }
@@ -2333,7 +2295,6 @@ fn selftest(tests: &Tests) {
     let host = "fn b() -> bool { cfg!(target_os = \"macos\") }\n";
     expect(sites(Rule::HostTargetFact, host, true).len() == 1, "host-target-fact fires");
     expect(sites(Rule::HostTargetFact, &format!("#![blaze::host_glue]\n{host}"), true).is_empty(), "host_glue silences");
-    expect(sites(Rule::CapabilityShadowed, "fn c(a: Alloc<'_>, ops: &[(u8, u8)]) { for &(a, b) in ops {} }\n", true).len() == 1, "capability-shadowed fires");
     expect(sites(Rule::CoreAssertEq, "#[test]\nfn d() { assert_eq!(1, 1); bstd::test::assert_eq!(1, 1); }\n", true).len() == 1, "core-assert-eq fires");
     expect(held_file(&["crates".into(), "blaze-cli".into(), "src".into(), "engine_export.rs".into()], true, COMPILER), "engine module held");
     expect(!held_file(&["crates".into(), "blaze-cli".into(), "src".into(), "main.rs".into()], true, COMPILER), "main.rs not held");
@@ -2430,33 +2391,33 @@ fn selftest(tests: &Tests) {
     write_fixture(&defs, "clippy.rs", &format!(
         "const ENTRIES: &[(Lint, Category)] = &[\n{}entry_eval_always(),\n];\n", "entry(),\n".repeat(837),
     ));
-    let blaze_pin = "assert_eq!(blaze_lints().len(), 368);";
-    let total_pin = "assert_eq!(index::LINT_COUNT, 1481);";
+    let blaze_pin = "assert_eq!(blaze_lints().len(), 326);";
+    let total_pin = "assert_eq!(index::LINT_COUNT, 1439);";
     let plans = [ScanPlan::for_suite("all"), ScanPlan::for_suite("lint-defs")];
     let check = |plan| check_lint_defs_for_plan(tmp.path(), plan);
     let test_fn = |body: &str| format!("#[test] fn t() {{ {body} }}");
     write_fixture(&defs, "tests.rs", &test_fn(&format!(
-        "let Some(x) = lint() else {{ panic!() }}; assert_eq!(blaze_lints().len(), /* count */ 368);\n{total_pin}"
+        "let Some(x) = lint() else {{ panic!() }}; assert_eq!(blaze_lints().len(), /* count */ 326);\n{total_pin}"
     )));
     for plan in plans {
         expect(check(plan).is_err_and(|e| e.contains("lints.rs")), "missing lints.rs rejected");
     }
-    write_fixture(&defs, "lints.rs", &registry(366));
+    write_fixture(&defs, "lints.rs", &registry(324));
     for plan in plans {
         expect(check(plan).unwrap_or_else(|e| fail(SCRIPT, &e)), "registry checked");
     }
-    write_fixture(&defs, "lints.rs", &registry(365));
+    write_fixture(&defs, "lints.rs", &registry(323));
     for plan in plans {
-        expect(check(plan).is_err_and(|e| e.contains("found 367 Blaze lints")), "registry drift caught");
+        expect(check(plan).is_err_and(|e| e.contains("found 325 Blaze lints")), "registry drift caught");
     }
-    write_fixture(&defs, "lints.rs", &registry(366).replacen("l(),", "#[cfg(any())] l(),", 1));
+    write_fixture(&defs, "lints.rs", &registry(324).replacen("l(),", "#[cfg(any())] l(),", 1));
     for plan in plans {
         expect(
             check(plan).is_err_and(|e| e.contains("lints.rs: BLAZE: conditional/attributed entry")),
             "a conditional registry entry is rejected even at the pinned count",
         );
     }
-    write_fixture(&defs, "lints.rs", &registry(366));
+    write_fixture(&defs, "lints.rs", &registry(324));
     let pin = registry_tokens(total_pin).unwrap_or_else(|e| fail(SCRIPT, &e));
     for stop in [
         "return;", "panic!();", "std::panic!();", "let _ = panic!();", "todo!();", "unimplemented!();", "unreachable!();",
@@ -2548,7 +2509,7 @@ fn selftest(tests: &Tests) {
         ),
         (test_fn(&format!("// {blaze_pin}\n{total_pin}")), "blaze_lints"),
         (test_fn(&format!("{blaze_pin}\n/* {total_pin} */\nlet fake = r#\"{total_pin}\"#;")), "index::LINT_COUNT"),
-        (test_fn(&format!("{blaze_pin} stringify!(assert_eq!(index::LINT_COUNT, 1481));")), "index::LINT_COUNT"),
+        (test_fn(&format!("{blaze_pin} stringify!(assert_eq!(index::LINT_COUNT, 1439));")), "index::LINT_COUNT"),
         (test_fn(&format!("{blaze_pin} fake! {{ {total_pin} }}")), "index::LINT_COUNT"),
         (test_fn(&format!("{blaze_pin} if false && {{ {total_pin} true }} {{}}")), "index::LINT_COUNT"),
         (test_fn(&format!("fake![{{ {blaze_pin} }}]; {total_pin}")), "blaze_lints"),

@@ -228,10 +228,6 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::unmarked_nonblocking", Allow, "detects a function the effects walk proves never blocks the thread that lacks `#[blaze::nonblocking]`, which callers could rely on")
         .externally_loaded(),
-    l("blaze::mut_ref", Allow, "deprecates unique references spelled `&mut` or `ref mut` in favor of `&uniq` and `ref uniq` (with mechanical auto-fix)")
-        .externally_loaded(),
-    l("blaze::mut_for_uniq_borrow", Allow, "detects `let mut x = ..;` when `x` is never reassigned and only borrowed uniquely (`&uniq x` / `&mut x`); under Blaze's edition `let x` permits `&uniq x` directly and `mut` is reserved for local rebinding")
-        .externally_loaded(),
     l("blaze::magic_slice_len", Warn, "detects hardcoded magic slice range lengths (`bytes.get(0..3) == Some(..)`, `bytes.get(at..at + 2)`, `&x[..7] == b\"..\"`, `starts_with` followed by hardcoded advance) and suggests deriving the length via `strip_prefix`, `starts_with`, `.len()`, `size_of::<T>()`, or a named `const`")
         .externally_loaded(),
     l("blaze::bool_as_int", Warn, "detects boolean-to-integer `as` casts (`(a == b) as u32`, `x.is_some() as usize`) and mechanically auto-fixes them to infallible `T::from(..)` conversions")
@@ -580,32 +576,16 @@ pub(super) const BLAZE: &[Lint] = &[
     l("blaze::parallel_vecs", Allow, "detects 3+ adjacent vector locals or struct fields that could share one length, capacity and backing block in a Vec of structs")
         .externally_loaded(),
     // Opt-in checked complexity cost contracts (`#[blaze::cost(...)]`), checked by blaze-typeck's `cost-contract` rule.
-    l("blaze::cost_contract", Deny, "detects a violation of an opt-in `#[blaze::cost(...)]` time, space, or synchronization contract (loop depth, callee complexity, direct recursion, lock in loop, or malformed cost attribute)")
-        .externally_loaded(),
     // Sans-IO capability firewall (`#[blaze::capability]` stored in `#![blaze::sans_io]` ADT), checked by blaze-typeck's `capability-in-sans-io` rule.
-    l("blaze::capability_in_sans_io", Deny, "detects capabilities stored directly or transitively in sans-IO data. Pass capabilities to methods, for example `using alloc: Alloc<'_>` for `bstd::cap` container growth")
-        .externally_loaded(),
     // No local borrow held across a `.do` suspension point, checked by blaze-typeck's `local-borrow-across-do` rule.
-    l("blaze::local_borrow_across_do", Deny, "detects a reference to a local variable held live across a `.do` suspension point")
-        .externally_loaded(),
     // No `.do` suspension point inside a `#![blaze::sans_io]` body, checked by blaze-typeck's `suspend-in-sans-io` rule.
-    l("blaze::suspend_in_sans_io", Deny, "detects a `.do` suspension point inside a `#![blaze::sans_io]` body")
-        .externally_loaded(),
     // O(N) collection shift or linear scan inside a loop (O(N^2) risk), checked by blaze-lint's `linear-in-loop` rule.
-    l("blaze::linear_in_loop", Allow, "detects an O(N) collection shift (`insert_shift`, `remove_shift`, `insert(0, ..)`, `remove(0)`) or linear scan (`.iter().{any,find,position,rposition}`, slice/vec `.contains`) inside a loop where a `Map`/`Set`, dense `Id` table, or `push` + sort + dedup avoids O(N^2) scaling")
-        .externally_loaded(),
     // Coarse key passed to an item-grained query (`#[blaze::coarse_key]` in `#[blaze::item_query]`), checked by blaze-typeck's `coarse-key-in-item-query` rule.
-    l("blaze::coarse_key_in_item_query", Deny, "detects a `#[blaze::coarse_key]` type passed (directly or transitively) as a parameter to a `#[blaze::item_query]` function")
-        .externally_loaded(),
     // `unsafe` code disallowed unless `--allow-unsafe` is enabled, checked by blaze-lint's `unsafe-disallowed` rule.
     l("blaze::unsafe_disallowed", Deny, "detects `unsafe` code (`unsafe {`, `unsafe fn`, `unsafe impl`, `unsafe trait`, `unsafe extern`, `#[unsafe(..)]`) when `--allow-unsafe` is not enabled")
         .externally_loaded(),
     // Compiler-verified `#[blaze::pod]` invariant (`blaze-typeck` `rules/pod_check.rs`).
-    l("blaze::pod_invariant", Deny, "detects a `#[blaze::pod]` type violating POD invariants (non-C/transparent repr, padding bytes, restricted bit patterns, pointers/refs, Drop glue, or interior mutability)")
-        .externally_loaded(),
     // Compiler-verified `#[blaze::zeroable]` invariant (`blaze-typeck` `rules/pod_check.rs`).
-    l("blaze::zeroable_invariant", Deny, "detects a `#[blaze::zeroable]` type containing a field for which the all-zero bit pattern is invalid (references, NonZero*, NonNull, enums without a 0 discriminant)")
-        .externally_loaded(),
     // blaze-lint's module rules (rules.rs `MODULES`), in rule-id order (49..): each at the
     // level its file states; one a crate turns on by `#![deny(blaze::<lint>)]` is allowed here.
     l("blaze::discarded_error", Allow, "detects an error dropped where nothing says so (`.ok()`, `let _ =` on a call, `Err(_)`, `if let Ok(..)` with no `else`, `.is_ok();`, a conversion's `.unwrap_or(..)`), where it is propagated, matched by variant, `absent_if`'d or given to `bstd::error::ignored`")
@@ -613,8 +593,6 @@ pub(super) const BLAZE: &[Lint] = &[
     l("blaze::path_by_spelling", Allow, "detects a name's spelling compared to a string literal (`==`, `matches!`, `starts_with`, a table of spellings) to decide what the name is, outside a `#![blaze::spelling_table = \"..\"]` file")
         .externally_loaded(),
     l("blaze::host_target_fact", Allow, "detects `cfg!(target_*)` or `#[cfg(target_*)]` deciding a fact of the program by the host blaze was built for, outside a `#![blaze::host_glue]` file")
-        .externally_loaded(),
-    l("blaze::capability_shadowed", Allow, "detects a binding (`let`, `for`, a closure's parameter, a match arm) that takes the name of one of its function's capabilities (an allocator, the context, a frame, a file system, a clock, the output)")
         .externally_loaded(),
     l("blaze::core_assert_eq", Warn, "detects core's `assert_eq!` / `assert_ne!`, which need `Debug` on both sides, where bstd's `bstd::test::assert_eq!` / `assert_ne!` print both by reflection")
         .externally_loaded(),
@@ -656,8 +634,6 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::sequential_float_accum", Warn, "detects sequential floating-point accumulation. Use `gpu::worklist::reduce_tree` or `bstd::par::reduce` only when the calculation permits reassociation")
         .externally_loaded(),
-    l("blaze::assert_instead_of_refinement", Warn, "detects leading function-entry guard `assert!(param > 0)` / `!= 0` / `< bound` / `<= bound` assertions where a zero-cost pattern/refinement type (`u32 is 1..`, `usize is 0..N`) or `where const { ... }` moves the check to compile time")
-        .externally_loaded(),
     l("blaze::raw_thread_math", Warn, "detects raw thread-index stride arithmetic (`global().x * ... + ...`, `local().x * ... + ...`, `thread_id * ...`) or raw `workgroup_barrier()` inside `#[gpu::kernel]` or `Thread`-taking functions where typed `gpu::Chunks`, `gpu::Tiles`, `gpu::layout::CuteLayout`, and phased `gpu::SharedWrite::barrier()` belong")
         .externally_loaded(),
     l("blaze::branch_divergent_inner_loop", Warn, "detects unbounded or data-dependent `while` / `loop` constructs inside `#[gpu::kernel]` or `#[gpu::fragment]` shaders (allowing bounded `for` loops and `RayQuery::proceed()`) where warp/wavefront divergence suggests bounded loops, branchless selection, or `gpu::worklist::Worklist` wave compaction")
@@ -665,8 +641,6 @@ pub(super) const BLAZE: &[Lint] = &[
     l("blaze::dyn_dispatch_in_hot_loop", Warn, "detects dynamic dispatch in loops and GPU shaders where an enum, generic callable or compile-time specialization can enable inlining")
         .externally_loaded(),
     l("blaze::aos_hot_traversal", Warn, "detects `for item in slice.iter()` / `for item in &slice` loops accessing only 1 distinct named `.field` on `item` with no whole-struct pass where `bstd::soa` / `bstd::rows` columnar storage improves cache density and GPU coalesced loads")
-        .externally_loaded(),
-    l("blaze::unproven_unsafe", Warn, "detects `unsafe { ... }` blocks lacking a machine-checkable `#[blaze::proof(..)]` obligation, enclosing refinement contract, or local `#[blaze::trust(unsafe, reason = \"..\")]` boundary")
         .externally_loaded(),
     l("blaze::unused_dependency", Deny, "detects a dependency declared in `Cargo.toml` that contributes zero semantically resolved items, traits, macros, externs, or link inputs")
         .crate_level()
@@ -705,13 +679,9 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::lossy_io_in_digest", Deny, "detects discarded directory errors and catch-all file type matches during digest computation")
         .externally_loaded(),
-    l("blaze::nested_linear_scan", Deny, "detects linear scans through qualified calls or helpers in loops without a small constant bound")
-        .externally_loaded(),
     l("blaze::double_indirection_arc", Allow, "detects `Arc<Vec<_>>` and `Arc<String>` with two heap allocations")
         .externally_loaded(),
     l("blaze::raw_sandbox_exec", Allow, "detects direct sandbox-exec launches outside the hermetic process driver")
-        .externally_loaded(),
-    l("blaze::io_ref", Allow, "detects a reference to the whole IO bundle where a narrower capability suffices")
         .externally_loaded(),
     l("blaze::unused_import", Allow, "detects unused private imports and redundant import braces")
         .externally_loaded(),
@@ -720,16 +690,6 @@ pub(super) const BLAZE: &[Lint] = &[
     l("blaze::heap_leak", Allow, "detects leaked allocations outside process-root initialization")
         .externally_loaded(),
     l("blaze::constant_time", Allow, "detects timing hazards in scopes marked `#[blaze::constant_time]`")
-        .externally_loaded(),
-    l("blaze::verified_by_construction", Deny, "detects verified values constructed outside their verifier")
-        .externally_loaded(),
-    l("blaze::manual_wire_codec", Deny, "detects hand-written wire header parsers outside blaze-format's format_core module")
-        .externally_loaded(),
-    l("blaze::manual_state_machine", Deny, "detects hand-written protocol state machines in sans-IO cores")
-        .externally_loaded(),
-    l("blaze::manual_cap_threading", Deny, "detects manually threaded capability parameters in sans-IO cores")
-        .externally_loaded(),
-    l("blaze::non_linear_transfer", Deny, "detects transfer handles missing ``")
         .externally_loaded(),
     l("blaze::silent_store_error_drop", Warn, "detects store errors discarded or treated as cache misses")
         .externally_loaded(),

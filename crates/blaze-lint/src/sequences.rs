@@ -522,7 +522,6 @@ pub(crate) const WC_MOD_ANY: u64 = WC_MOD_DISCARDED
 
 /// Bitmask of trigger tokens observed during `Pass::lex_run` (64 bits), allowing optional passes
 /// and fused checks to skip in O(1) when their trigger token never appeared in the unit.
-pub(crate) const SAW_IO: u64 = 1 << 0;
 pub(crate) const SAW_USE: u64 = 1 << 1;
 pub(crate) const SAW_MUT: u64 = 1 << 2;
 pub(crate) const SAW_LEAK: u64 = 1 << 3;
@@ -535,7 +534,6 @@ pub(crate) const SAW_STRUCT: u64 = 1 << 9;
 pub(crate) const SAW_TRAIT: u64 = 1 << 10;
 pub(crate) const SAW_MATCH: u64 = 1 << 11;
 pub(crate) const SAW_HASH: u64 = 1 << 12;
-pub(crate) const SAW_CAPABILITY: u64 = 1 << 13;
 pub(crate) const SAW_QUERY: u64 = 1 << 14;
 pub(crate) const SAW_CELL: u64 = 1 << 15;
 pub(crate) const SAW_ROOT_CTOR: u64 = 1 << 16;
@@ -546,14 +544,12 @@ pub(crate) const SAW_MAP_SET: u64 = 1 << 20;
 pub(crate) const SAW_BUCKET_VEC: u64 = 1 << 21;
 pub(crate) const BUCKET_VEC_TYPES: &[&str] = &["Vec", "SVec"];
 pub(crate) const SAW_TOO_MANY_ARGS: u64 = 1 << 22;
-pub(crate) const SAW_LINEAR_OP: u64 = 1 << 23;
 pub(crate) const SAW_FMT_MAGIC: u64 = 1 << 24;
 pub(crate) const SAW_SHARED_LOCK: u64 = 1 << 25;
 pub(crate) const SAW_ALLOC_LOOP: u64 = 1 << 26;
 pub(crate) const SAW_POINTER_CHASE: u64 = 1 << 27;
 pub(crate) const SAW_CLONE: u64 = 1 << 28;
 pub(crate) const SAW_LEN: u64 = 1 << 29;
-pub(crate) const SAW_AMP: u64 = 1 << 30;
 pub(crate) const SAW_ATTR_SPECIAL: u64 = 1 << 31;
 pub(crate) const SAW_ZIP: u64 = 1 << 32;
 pub(crate) const SAW_COMPILE_PAT: u64 = 1 << 33;
@@ -605,7 +601,6 @@ pub(crate) const W_RUSTIX: u16 = word("rustix");
 pub(crate) const W_MUT: u16 = word("mut");
 pub(crate) const W_REF: u16 = word("ref");
 pub(crate) const W_LET: u16 = word("let");
-pub(crate) const W_UNIQ: u16 = word("uniq");
 pub(crate) const W_GET: u16 = word("get");
 pub(crate) const W_STARTS_WITH: u16 = word("starts_with");
 pub(crate) const W_SOME: u16 = word("Some");
@@ -760,7 +755,6 @@ pub(crate) use crate::wave1::CLASS_LINT_MASK;
 /// (`self.saw |= WORD_TRIGGERS[w as usize]`) with zero branch chains.
 pub(crate) const WORD_TRIGGERS: [u64; WORDS.len()] = {
     let mut table = [0u64; WORDS.len()];
-    mark_all(&mut table, &["Io"], SAW_IO);
     mark_all(&mut table, &["use"], SAW_USE);
     mark_all(&mut table, &["mut"], SAW_MUT);
     mark_all(&mut table, &["leak"], SAW_LEAK);
@@ -770,11 +764,6 @@ pub(crate) const WORD_TRIGGERS: [u64; WORDS.len()] = {
     mark_all(&mut table, &["struct"], SAW_STRUCT);
     mark_all(&mut table, &["trait"], SAW_TRAIT);
     mark_all(&mut table, &["match"], SAW_MATCH);
-    mark_all(
-        &mut table,
-        &["Alloc", "Cx", "Heap", "Frame", "Fs", "Dir", "Clock", "Env", "Net", "Rng", "Out", "Allocator"],
-        SAW_CAPABILITY,
-    );
     mark_all(&mut table, &["query"], SAW_QUERY);
     mark_all(&mut table, &["RefCell", "Cell", "UnsafeCell"], SAW_CELL);
     mark_all(&mut table, &["Frame", "SharedBump", "Root"], SAW_ROOT_CTOR);
@@ -785,15 +774,6 @@ pub(crate) const WORD_TRIGGERS: [u64; WORDS.len()] = {
     mark_all(&mut table, crate::rules::parallel_maps::MAP_SET_TYPES, SAW_MAP_SET);
     mark_all(&mut table, BUCKET_VEC_TYPES, SAW_BUCKET_VEC);
     mark_all(&mut table, &["too_many_arguments"], SAW_TOO_MANY_ARGS);
-    mark_all(
-        &mut table,
-        &[
-            "insert", "remove", "contains", "find", "position", "insert_shift", "remove_shift",
-            "insert_slice_shift", "try_insert_slice_shift", "rposition", "any", "scan_for",
-            "try_insert_shift", "rfind", "find_map", "all",
-        ],
-        SAW_LINEAR_OP,
-    );
     mark_all(&mut table, &["is_ascii_control"], SAW_FMT_MAGIC);
     mark_all(
         &mut table,

@@ -80,7 +80,7 @@ fn walk_visits_every_token_once() {
     assert!(item.tokens > 0);
     assert_eq!(item.walk_visits, crate::index(item.tokens) + holes.len());
     for rule in [
-        Rule::MutForUniqBorrow, Rule::IoRef, Rule::ParallelVecs, Rule::LinearInLoop, Rule::RawThreadMath,
+        Rule::ParallelVecs, Rule::RawThreadMath,
         Rule::SilentStoreErrorDrop, Rule::IncompleteKeyHashDestructure,
     ] {
         assert!(out.list.iter().any(|finding| finding.template.rule() == rule), "missing {}", rule.name());
@@ -786,19 +786,15 @@ fn new_rules_are_off_until_named() {
         Rule::LockWithoutReason,
         Rule::DoubleIndirectionArc,
         Rule::RawSandboxExec,
-        Rule::MutRef,
         Rule::MagicSliceLen,
         Rule::BoolAsInt,
         Rule::ManualSliceIdioms,
         Rule::TestAmbientLeak,
-        Rule::MutForUniqBorrow,
-        Rule::IoRef,
         Rule::UnusedImport,
         Rule::UnusedMut,
         Rule::HeapLeak,
         Rule::ParallelVecs,
         Rule::ConstantTime,
-        Rule::UnprovenUnsafe,
     ] {
         assert!(!Step::Strict.rules().runs(rule), "{} runs in strict", rule.name());
         assert!(Step::Strict.rules().with(rule).runs(rule));
@@ -807,13 +803,13 @@ fn new_rules_are_off_until_named() {
     }
     assert!(Rule::HOUSE.iter().all(|rule| Step::Strict.rules().runs(*rule)));
     assert_eq!(Rule::from_name("no_async"), None);
-    assert_eq!(Rule::COUNT, 125);
-    assert_eq!(crate::rules::MODULES.len(), 62);
-    assert_eq!(RuleSet::ALL.enabled_bits(), RuleMask([u64::MAX - 1, (1u64 << 62) - 1, 0, 0]));
-    assert_eq!(Step::EDITION.len(), 59);
-    assert_eq!(Rule::UncheckedSymbolUnderscoreStrip.bit(), RuleMask::bit(118));
-    assert_eq!(Rule::TransmuteLifetimeExtend.bit(), RuleMask::bit(119));
-    assert_eq!(Rule::UncheckedNanPartialCmpSort.bit(), RuleMask::bit(120));
+    assert_eq!(Rule::COUNT, 105);
+    assert_eq!(crate::rules::MODULES.len(), 54);
+    assert_eq!(RuleSet::ALL.enabled_bits(), RuleMask([u64::MAX - 1, (1u64 << 42) - 1, 0, 0]));
+    assert_eq!(Step::EDITION.len(), 49);
+    assert_eq!(Rule::UncheckedSymbolUnderscoreStrip.bit(), RuleMask::bit(98));
+    assert_eq!(Rule::TransmuteLifetimeExtend.bit(), RuleMask::bit(99));
+    assert_eq!(Rule::UncheckedNanPartialCmpSort.bit(), RuleMask::bit(100));
     assert_eq!(Rule::ALL.len(), Rule::COUNT);
     assert!(Rule::ALL.iter().enumerate().all(|(at, rule)| rule.index() == at + 1));
 }
@@ -890,7 +886,7 @@ fn root_and_local_attributes_resolve_tool_groups_and_aliases() {
 #[test]
 fn wildcard_enum_match_is_controlled_by_typed_lint_levels() {
     let rule = Rule::WildcardEnumMatch;
-    assert_eq!(rule.id(), 99);
+    assert_eq!(rule.id(), 80);
     assert!(rule.typed());
     assert_eq!(rule.name(), "wildcard-enum-match");
     assert_eq!(rule.lint(), Some("wildcard_enum_match"));
@@ -920,24 +916,23 @@ fn wildcard_enum_match_is_controlled_by_typed_lint_levels() {
 #[test]
 fn edition_module_rules_follow_step_and_file_levels() {
     for (rule, template, id, name, lint_name) in [
-        (Rule::FailOpenBudgetBreak, Template::FailOpenBudgetBreak, 111, "fail-open-budget-break", "fail_open_budget_break"),
-        (Rule::BoolStateAcrossTry, Template::BoolStateAcrossTry, 112, "bool-state-across-try", "bool_state_across_try"),
-        (Rule::LossyIoInDigest, Template::LossyIoInDigest, 113, "lossy-io-in-digest", "lossy_io_in_digest"),
-        (Rule::NestedLinearScan, Template::NestedLinearScan, 114, "nested-linear-scan", "nested_linear_scan"),
-        (Rule::UncheckedAlignRound, Template::UncheckedAlignRound, 115, "unchecked-align-round", "unchecked_align_round"),
-        (Rule::BrandedAllocNew, Template::BrandedAllocNew, 116, "branded-alloc-new", "branded_alloc_new"),
-        (Rule::UncheckedSliceCopyCast, Template::UncheckedSliceCopyCast, 117, "unchecked-slice-copy-cast", "unchecked_slice_copy_cast"),
-        (Rule::UncheckedSymbolUnderscoreStrip, Template::UncheckedSymbolUnderscoreStrip, 118,
+        (Rule::FailOpenBudgetBreak, Template::FailOpenBudgetBreak, 92, "fail-open-budget-break", "fail_open_budget_break"),
+        (Rule::BoolStateAcrossTry, Template::BoolStateAcrossTry, 93, "bool-state-across-try", "bool_state_across_try"),
+        (Rule::LossyIoInDigest, Template::LossyIoInDigest, 94, "lossy-io-in-digest", "lossy_io_in_digest"),
+        (Rule::UncheckedAlignRound, Template::UncheckedAlignRound, 95, "unchecked-align-round", "unchecked_align_round"),
+        (Rule::BrandedAllocNew, Template::BrandedAllocNew, 96, "branded-alloc-new", "branded_alloc_new"),
+        (Rule::UncheckedSliceCopyCast, Template::UncheckedSliceCopyCast, 97, "unchecked-slice-copy-cast", "unchecked_slice_copy_cast"),
+        (Rule::UncheckedSymbolUnderscoreStrip, Template::UncheckedSymbolUnderscoreStrip, 98,
             "unchecked-symbol-underscore-strip", "unchecked_symbol_underscore_strip"),
-        (Rule::TransmuteLifetimeExtend, Template::TransmuteLifetimeExtend, 119,
+        (Rule::TransmuteLifetimeExtend, Template::TransmuteLifetimeExtend, 99,
             "transmute-lifetime-extend", "transmute_lifetime_extend"),
-        (Rule::UncheckedNanPartialCmpSort, Template::UncheckedNanPartialCmpSort, 120,
+        (Rule::UncheckedNanPartialCmpSort, Template::UncheckedNanPartialCmpSort, 100,
             "unchecked-nan-partial-cmp-sort", "unchecked_nan_partial_cmp_sort"),
-        (Rule::UnboundedWithCapacity, Template::UnboundedWithCapacity, 121,
+        (Rule::UnboundedWithCapacity, Template::UnboundedWithCapacity, 101,
             "unbounded-with-capacity", "unbounded_with_capacity"),
-        (Rule::Stage0UnsupportedStd, Template::Stage0UnsupportedStd, 122,
+        (Rule::Stage0UnsupportedStd, Template::Stage0UnsupportedStd, 102,
             "stage0-unsupported-std", "stage0_unsupported_std"),
-        (Rule::UnorderedMapIterInCodegen, Template::UnorderedMapIterInCodegen, 123,
+        (Rule::UnorderedMapIterInCodegen, Template::UnorderedMapIterInCodegen, 103,
             "unordered-map-iter-in-codegen", "unordered_map_iter_in_codegen"),
     ] {
         assert_eq!(rule.id(), id);
@@ -955,7 +950,7 @@ fn edition_module_rules_follow_step_and_file_levels() {
         } else if rule == Rule::LossyIoInDigest {
             14
         } else if matches!(rule,
-            Rule::NestedLinearScan | Rule::UncheckedSliceCopyCast | Rule::UncheckedSymbolUnderscoreStrip
+            Rule::UncheckedSliceCopyCast | Rule::UncheckedSymbolUnderscoreStrip
         ) {
             13
         } else if matches!(rule,
@@ -983,7 +978,6 @@ fn edition_module_rules_follow_step_and_file_levels() {
         assert!(marks.rules(Step::Rust.rules()).runs(rule));
         assert_eq!(marks.levels(Step::Rust.levels()).of(rule), Level::Error);
     }
-    assert!(crate::pgo::is_perf_rule(Rule::NestedLinearScan));
 }
 
 #[test]
@@ -1172,12 +1166,6 @@ fn edition_module_diagnostics_pin_ranges_kinds_and_advice() {
             "read-dir-flatten", "flatten", "directory entry errors",
         ),
         (
-            Template::NestedLinearScan,
-            "fn f() { for x in items { Vec::contains(&xs, &x); } }",
-            "fn f() { for x in 0..8 { Vec::contains(&xs, &x); } }",
-            "ufcs-linear-scan", "Vec::contains(&xs, &x)", "linear scan inside a loop",
-        ),
-        (
             Template::UncheckedAlignRound,
             "fn round(x: usize) -> usize { (x + 7) & !7 }",
             "fn round(x: usize) -> Option<usize> { x.checked_add(7).map(|v| v & !7) }",
@@ -1241,11 +1229,11 @@ fn edition_module_diagnostics_pin_ranges_kinds_and_advice() {
 #[test]
 fn strict_module_rules_are_registered_with_deny_defaults() {
     for (rule, template, id, name, lint) in [
-        (Rule::SwallowedErrorCause, Template::SwallowedErrorCause, 100, "swallowed-error-cause", "swallowed_error_cause"),
+        (Rule::SwallowedErrorCause, Template::SwallowedErrorCause, 81, "swallowed-error-cause", "swallowed_error_cause"),
         (
             Rule::IncompleteKeyHashDestructure,
             Template::IncompleteKeyHashDestructure,
-            107,
+            88,
             "incomplete-key-hash-destructure",
             "incomplete_key_hash_destructure",
         ),
@@ -1270,7 +1258,7 @@ fn lossy_map_err_denies_discarded_bindings() {
     assert_eq!(rule.version(), 49);
     assert_eq!(Rule::SwallowedErrorCause.version(), 49);
     assert_eq!(Rule::DiscardedError.version(), 16);
-    assert_eq!(rule.id(), 124);
+    assert_eq!(rule.id(), 104);
     assert_eq!(Template::LossyMapErr.id(), crate::TEMPLATE_BASE + rule.id());
     assert_eq!(Template::LossyMapErr.rule(), rule);
     assert_eq!(Rule::from_name("lossy-map-err"), Some(rule));
@@ -1997,7 +1985,7 @@ fn lossy_map_err_skips_preserved_causes_and_tests() {
 fn store_and_key_levels_follow_root_marks_and_render_module_messages() {
     let store = Rule::SilentStoreErrorDrop;
     let key = Rule::IncompleteKeyHashDestructure;
-    assert_eq!(store.id(), 106);
+    assert_eq!(store.id(), 87);
     assert_eq!(Template::SilentStoreErrorDrop.rule(), store);
     assert_eq!(Rule::from_name("silent-store-error-drop"), Some(store));
     assert_eq!(Rule::from_lint("silent_store_error_drop"), Some(store));
@@ -2027,8 +2015,8 @@ fn store_and_key_levels_follow_root_marks_and_render_module_messages() {
 fn duplicate_container_is_registered_and_opt_in() {
     let rule = Rule::DuplicateContainer;
     let template = Template::DuplicateContainer;
-    assert_eq!(rule.id(), 101);
-    assert_eq!(template.id(), 1101);
+    assert_eq!(rule.id(), 82);
+    assert_eq!(template.id(), 1082);
     assert_eq!(template.rule(), rule);
     assert_eq!(rule.name(), "duplicate-container");
     assert_eq!(rule.lint(), Some("duplicate_container"));
@@ -2048,8 +2036,8 @@ fn duplicate_container_is_registered_and_opt_in() {
 fn chained_str_match_is_registered_and_strict_enabled() {
     let rule = Rule::ChainedStrMatch;
     let template = Template::ChainedStrMatch;
-    assert_eq!(rule.id(), 102);
-    assert_eq!(template.id(), 1102);
+    assert_eq!(rule.id(), 83);
+    assert_eq!(template.id(), 1083);
     assert_eq!(template.rule(), rule);
     assert_eq!(rule.name(), "chained-str-match");
     assert_eq!(rule.lint(), Some("chained_str_match"));
@@ -2738,11 +2726,11 @@ fn renamed() {
     assert_eq!(fixed(typed).as_str(), "fn f() using alloc: Alloc<'_> {\n    let mut v: blaze_own::cap::Vec<u8> = blaze_own::cap::Vec::new();\n    v.insert_shift(0, 1);\n}");
     let param = "fn f(v: &mut blaze_own::cap::Vec<u8>) -> u8 {\n    v.remove(0)\n}";
     assert_eq!(fixed_rules(&only, param).as_str(), "fn f(v: &mut blaze_own::cap::Vec<u8>) -> u8 {\n    v.remove_shift(0)\n}");
-    assert_eq!(fixed(param).as_str(), "fn f(v: &uniq blaze_own::cap::Vec<u8>) -> u8 {\n    v.remove_shift(0)\n}");
+    assert_eq!(fixed(param).as_str(), "fn f(v: &mut blaze_own::cap::Vec<u8>) -> u8 {\n    v.remove_shift(0)\n}");
     let init = "fn f(al: A) {\n    let mut d = bstd::cap::Vec::new();\n    d.remove(0);\n}";
     assert_eq!(fixed(init).as_str(), "fn f(al: A) {\n    let mut d = bstd::cap::Vec::new();\n    d.remove_shift(0);\n}");
     assert_eq!(fixed_rules(&only, "fn f() { blaze_own::cap::Vec::swap_remove(&mut v, 0); }").as_str(), "fn f() { blaze_own::cap::Vec::remove_swap(&mut v, 0); }");
-    assert_eq!(fixed("fn f() { blaze_own::cap::Vec::swap_remove(&mut v, 0); }").as_str(), "fn f() { blaze_own::cap::Vec::remove_swap(&uniq v, 0); }");
+    assert_eq!(fixed("fn f() { blaze_own::cap::Vec::swap_remove(&mut v, 0); }").as_str(), "fn f() { blaze_own::cap::Vec::remove_swap(&mut v, 0); }");
     assert_eq!(kinds(rule, "fn f(x: &mut X) {\n    x.insert_many(0, &[1]);\n}"), ["for-a-person"]);
     let scan = "fn f(al: A) { let v = vec_in![al; 1]; v.contains(&1); }";
     assert_eq!(fixed_rules(&only, scan).as_str(), "fn f(al: A) { let v = vec_in![al; 1]; v.scan_for(&1).is_some(); }");
@@ -2894,7 +2882,7 @@ fn zir_tokens_match_text_lint_around_item_holes() {
         Rule::Allocs, Rule::LeftUndone, Rule::IncompleteKeyHashDestructure, Rule::SilentStoreErrorDrop,
         Rule::LossyMapErr, Rule::SwallowedErrorCause,
         Rule::EagerOkOrConstruct,
-        Rule::FailOpenBudgetBreak, Rule::BoolStateAcrossTry, Rule::LossyIoInDigest, Rule::NestedLinearScan,
+        Rule::FailOpenBudgetBreak, Rule::BoolStateAcrossTry, Rule::LossyIoInDigest,
         Rule::UncheckedAlignRound, Rule::BrandedAllocNew, Rule::UncheckedSliceCopyCast,
         Rule::UncheckedSymbolUnderscoreStrip, Rule::TransmuteLifetimeExtend, Rule::UncheckedNanPartialCmpSort,
         Rule::UnboundedWithCapacity, Rule::Stage0UnsupportedStd, Rule::UnorderedMapIterInCodegen,
@@ -2913,7 +2901,7 @@ fn zir_tokens_match_text_lint_around_item_holes() {
         Template::IncompleteKeyHashDestructure, Template::SilentStoreErrorDrop,
         Template::LossyMapErr, Template::SwallowedErrorCause,
         Template::EagerOkOrConstruct,
-        Template::FailOpenBudgetBreak, Template::BoolStateAcrossTry, Template::LossyIoInDigest, Template::NestedLinearScan,
+        Template::FailOpenBudgetBreak, Template::BoolStateAcrossTry, Template::LossyIoInDigest,
         Template::UncheckedAlignRound, Template::BrandedAllocNew, Template::UncheckedSliceCopyCast,
         Template::UncheckedSymbolUnderscoreStrip, Template::TransmuteLifetimeExtend, Template::UncheckedNanPartialCmpSort,
         Template::UnboundedWithCapacity, Template::Stage0UnsupportedStd, Template::UnorderedMapIterInCodegen,
@@ -3448,15 +3436,7 @@ fn assert_partitioned_findings(text: &str, scope: Scope, template: Template, exp
 }
 
 #[test]
-fn local_scan_helper_and_ufcs_survive_item_holes() {
-    let text = "fn f() { let lookup = |k| xs.iter().position(|x| x == k); for x in items { lookup(x); Vec::contains(&xs, &x); } }";
-    let template = Template::NestedLinearScan;
-    let expected = ["lookup(x)", "Vec::contains(&xs, &x)"].map(|call| {
-        let Some(start) = text.find(call).map(crate::low_u32) else { panic!("missing fixture item") };
-        (template, start, start + crate::low_u32(call.len()))
-    });
-    assert_partitioned_findings(text, FILE, template, &expected);
-}
+
 
 #[test]
 fn symbol_context_survives_item_holes_and_stops_at_branch_boundaries() {
@@ -4341,75 +4321,7 @@ fn raw_sandbox_exec() {
 }
 
 #[test]
-fn mut_ref_deprecated_with_autofix() {
-    let rule = Rule::MutRef;
-    let only = RuleSet::only(&[rule]);
-    assert_eq!(Rule::from_name("mut-ref"), Some(rule));
-    assert_eq!(Rule::from_lint("mut_ref"), Some(rule));
-    assert_eq!(Template::MutRef.rule(), rule);
-    assert_eq!(Template::RefMut.rule(), rule);
-    assert!(Step::Edition.rules().runs(rule), "Step::Edition runs mut-ref deprecation");
-    assert!(!Step::Rust.rules().runs(rule));
 
-    // The retired uniq switch does not turn on mut-ref; an explicit lint level still does.
-    let uniq_marks = RootMarks::read("#![blaze::uniq]\nfn f() {}");
-    assert!(!uniq_marks.rules(Step::Rust.rules()).runs(rule));
-    assert_eq!(uniq_marks.key(), RootMarks::NONE.key());
-
-    let deny_marks = RootMarks::read("#![deny(blaze::mut_ref)]\nfn f() {}");
-    assert!(deny_marks.denies(rule));
-    assert!(deny_marks.rules(Step::Rust.rules()).runs(rule));
-    assert_eq!(deny_marks.levels(Step::Rust.levels()).of(rule), Level::Error);
-
-    // Detection across `&mut`, `&'a mut`, `&&mut`, and `ref mut`.
-    let src = "fn obj_row<'a>(&'a mut self, ui: &mut UiWorld, x: &&mut i32) { let mut n = 0; let r = &mut n; let ref mut y = n; let &mut z = r; }";
-    let mut out = Findings::new();
-    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
-    let matched = Rows::from_iter(out.list.iter().map(|f| (f.template.kind(), f.range.of(src))));
-    assert_eq!(
-        matched,
-        [
-            ("mut-ref", "&'a mut"),
-            ("mut-ref", "&mut"),
-            ("mut-ref", "&mut"),
-            ("mut-ref", "&mut"),
-            ("ref-mut", "ref mut"),
-            ("mut-ref", "&mut"),
-        ]
-    );
-
-    // Mechanical auto-fix converts every `&mut` / `ref mut` to `&uniq` / `ref uniq`,
-    // leaving `let mut n = 0;` untouched.
-    let Ok(fixed) = apply_all(src, &out) else { panic!("autofix failed") };
-    assert_eq!(
-        fixed.as_str(),
-        "fn obj_row<'a>(&'a uniq self, ui: &uniq UiWorld, x: &&uniq i32) { let mut n = 0; let r = &uniq n; let ref uniq y = n; let &uniq z = r; }"
-    );
-
-    // Re-linting the fixed output produces zero findings!
-    out.clear();
-    assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, &mut out).is_ok());
-    drop(fixed);
-    assert!(out.list.is_empty(), "fixed code must have zero mut-ref findings");
-
-    // Deprecation message mentions `&uniq`.
-    out.clear();
-    let msg_src = "fn f(x: &mut i32) {}";
-    assert!(lint(&only, &Unit { text: msg_src, holes: &[], scope: FILE }, &mut out).is_ok());
-    let mut msg = ArrayString::<2048>::new();
-    show_message(&only, msg_src, &out, &out.list[0], &mut msg).unwrap();
-    assert!(msg.as_str().contains("deprecated") && msg.as_str().contains("&uniq"), "{}", msg.as_str());
-
-    // Negative controls: `let mut`, `*mut`, `&raw mut`, `mut` bindings, raw idents, strings, comments.
-    none(rule, &[
-        "fn f(mut x: i32) { let mut y = x; y += 1; }",
-        "fn f(p: *mut u8) -> *mut u8 { p }",
-        "fn f(mut x: i32) { let _ = &raw mut x; }",
-        "fn f(ui: &uniq UiWorld) { let ref uniq y = *ui; }",
-        "fn f() { let s = \"&mut ref mut\"; /* &mut */ // ref mut\n }",
-        "fn f(r#mut: i32) { let _ = &r#mut; }",
-    ]);
-}
 
 #[test]
 fn clone_handle_autofixes_only_capability_handles() {
@@ -4628,61 +4540,10 @@ fn test_ambient_leak_catches_test_global_alloc_and_extern_std() {
 }
 
 #[test]
-fn mut_for_uniq_borrow_autofixes_non_rebound_let_mut_and_keeps_rebindings() {
-    let rule = Rule::MutForUniqBorrow;
-    let only = RuleSet::only(&[rule]);
-    assert_eq!(Rule::from_name("mut-for-uniq-borrow"), Some(rule));
-    assert_eq!(Rule::from_lint("mut_for_uniq_borrow"), Some(rule));
 
-    let mut out = Findings::new();
-    let src = "fn demo() -> i32 { let mut n = 41; bump(&uniq n); n }";
-    assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
-    assert_eq!(out.list.len(), 1);
-    assert_eq!(out.list[0].template, Template::MutForUniqBorrow);
-    let Ok(fixed) = apply_all(src, &out) else { panic!("autofix failed") };
-    assert_eq!(fixed.as_str(), "fn demo() -> i32 { let n = 41; bump(&uniq n); n }");
-    drop(fixed);
-
-    // Actual local rebinding (`n = ..`, `n += ..`) keeps `let mut`.
-    none(rule, &[
-        "fn rebound() -> i32 { let mut n = 0; bump(&uniq n); n = 5; n }",
-        "fn compound() -> i32 { let mut n = 0; bump(&uniq n); n += 1; n }",
-        "fn no_borrow() -> i32 { let mut n = 0; n }",
-    ]);
-}
 
 #[test]
-fn io_ref_denies_general_io_bundle() {
-    let rule = Rule::IoRef;
-    let only = RuleSet::only(&[rule]);
-    assert_eq!(rule.name(), "io-ref");
-    assert_eq!(Rule::from_name("io-ref"), Some(rule));
-    assert_eq!(rule.lint(), Some("io_ref"));
-    assert_eq!(Rule::from_lint("io_ref"), Some(rule));
-    assert_eq!(Template::IoRef.rule(), rule);
 
-    assert_eq!(found(&only, "fn f(io: &Io) {}", FILE), [("io-ref", "&Io")]);
-    assert_eq!(found(&only, "struct S<'a> { io: &'a Io }", FILE), [("io-ref", "&'a Io")]);
-    assert_eq!(found(&only, "fn f(io: &mut Io) {}", FILE), [("io-ref", "&mut Io")]);
-    assert_eq!(found(&only, "fn f(io: &bstd::io::Io) {}", FILE), [("io-ref", "&bstd::io::Io")]);
-    assert_eq!(found(&only, "fn f(io: &bstd::Io) {}", FILE), [("io-ref", "&bstd::Io")]);
-
-    // Local private `struct Io` exempts unqualified `&Io`, but still flags `&bstd::io::Io`.
-    assert!(found(&only, "struct Io;\nfn f(io: &Io) {}", FILE).is_empty());
-    assert_eq!(
-        found(&only, "struct Io;\nfn f(io: &bstd::io::Io) {}", FILE),
-        [("io-ref", "&bstd::io::Io")]
-    );
-
-    // Narrow capabilities, owned `Io`, and tests are clean.
-    none(rule, &[
-        "fn f(out: &Out, fs: &Fs) {}",
-        "fn main(io: Io) { drop(io); }",
-        "fn f() { let _ = mask & Io; }",
-        "#[test]\nfn t(io: &Io) {}",
-        "#[cfg(test)]\nmod t { fn f(io: &Io) {} }",
-    ]);
-}
 
 #[test]
 fn unused_import_minimizes_and_autofixes() {
@@ -4936,172 +4797,13 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
 }
 
 #[test]
-fn linear_in_loop_runs_from_suggest_up_and_registers_metadata() {
-    let rule = Rule::LinearInLoop;
-    assert_eq!(rule.name(), "linear-in-loop");
-    assert_eq!(Rule::from_name("linear-in-loop"), Some(rule));
-    assert_eq!(rule.lint(), Some("linear_in_loop"));
-    assert_eq!(Rule::from_lint("linear_in_loop"), Some(rule));
-    assert_eq!(Template::LinearShiftInLoop.rule(), rule);
-    assert_eq!(Template::LinearScanInLoop.rule(), rule);
-    assert!(!rule.typed());
-    assert!(crate::pgo::is_perf_rule(rule));
 
-    // Default-on in every active adoption step (`Suggest`, `Edition`, `Strict`), off in `Rust`.
-    assert!(!Step::Rust.rules().runs(rule));
-    for step in [Step::Suggest, Step::Edition, Step::Strict] {
-        assert!(step.rules().runs(rule), "{} must run {}", step.name(), rule.name());
-        assert_eq!(step.levels().of(rule), Level::Advice);
-    }
-
-    // `#![deny(blaze::linear_in_loop)]` enables the rule even under `Step::Rust` as Error.
-    let deny = RootMarks::read("#![deny(blaze::linear_in_loop)]\nfn f() {}");
-    assert!(deny.denies(rule));
-    assert!(deny.rules(Step::Rust.rules()).runs(rule));
-    assert_eq!(deny.levels(Step::Rust.levels()).of(rule), Level::Error);
-}
 
 #[test]
-fn linear_in_loop_flags_shifts_and_scans_across_loop_kinds() {
-    let rule = Rule::LinearInLoop;
-    let only = RuleSet::only(&[rule]);
 
-    // 1. O(N) shifts in `for`, `while`, and `loop`.
-    assert_eq!(
-        found(&only, "fn f(v: &mut Vec<u32>, xs: &[u32]) { for &x in xs { v.insert_shift(0, x); } }", FILE),
-        [("linear-shift-in-loop", ".insert_shift")]
-    );
-    assert_eq!(
-        found(&only, "fn f(v: &mut Vec<u32>) { while !v.is_empty() { v.remove_shift(0); } }", FILE),
-        [("linear-shift-in-loop", ".remove_shift")]
-    );
-    assert_eq!(
-        found(&only, "fn f(v: &mut Vec<u32>, s: &[u32]) { loop { v.insert_slice_shift(0, s); break; } }", FILE),
-        [("linear-shift-in-loop", ".insert_slice_shift")]
-    );
-    assert_eq!(
-        found(&only, "fn f(v: &mut Vec<u32>, xs: &[u32]) { for &x in xs { v.insert(0, x); } }", FILE),
-        [("linear-shift-in-loop", ".insert(0,")]
-    );
-    assert_eq!(
-        found(&only, "fn f(v: &mut Vec<u32>) { while !v.is_empty() { let _ = v.remove(0); } }", FILE),
-        [("linear-shift-in-loop", ".remove(0)")]
-    );
-    assert_eq!(
-        found(&only, "fn f(v: &mut Vec<u32>) { loop { if v.is_empty() { break; } let _ = v.remove(0usize); } }", FILE),
-        [("linear-shift-in-loop", ".remove(0usize)")]
-    );
-
-    // 2. O(N) linear iterator scans in `for`, `while` (body and condition), and `loop`.
-    assert_eq!(
-        found(&only, "fn f(xs: &[u32], ys: &[u32]) { for x in xs { let _ = ys.iter().any(|y| y == x); } }", FILE),
-        [("linear-scan-in-loop", ".iter().any")]
-    );
-    assert_eq!(
-        found(&only, "fn f(xs: &[u32], ys: &[u32]) { for x in xs { let _ = ys.iter().find(|y| *y == x); } }", FILE),
-        [("linear-scan-in-loop", ".iter().find")]
-    );
-    assert_eq!(
-        found(&only, "fn f(xs: &[u32], ys: &[u32]) { while cond() { let _ = ys.iter().position(|y| *y == 1); } }", FILE),
-        [("linear-scan-in-loop", ".iter().position")]
-    );
-    assert_eq!(
-        found(&only, "fn f(xs: &[u32], ys: &[u32]) { loop { let _ = ys.iter().rposition(|y| *y == 1); break; } }", FILE),
-        [("linear-scan-in-loop", ".iter().rposition")]
-    );
-    assert_eq!(
-        found(&only, "fn f(xs: &[u32], ys: &[u32]) { for x in xs { let _ = ys.iter().rev().find(|y| *y == x); } }", FILE),
-        [("linear-scan-in-loop", ".iter().rev().find")]
-    );
-    assert_eq!(
-        found(&only, "fn f(xs: &[u32], ys: &mut [u32]) { for x in xs { let _ = ys.iter_mut().find(|y| **y == *x); } }", FILE),
-        [("linear-scan-in-loop", ".iter_mut().find")]
-    );
-    // `while` condition executes on every iteration.
-    assert_eq!(
-        found(&only, "fn f(xs: &mut Vec<u32>) { while let Some(i) = xs.iter().position(|x| *x == 0) { xs.remove_swap(i); } }", FILE),
-        [("linear-scan-in-loop", ".iter().position")]
-    );
-    // Explicit blaze-own `.scan_for(..)` inside loop.
-    assert_eq!(
-        found(&only, "fn f(xs: &[u32], seen: &Vec<u32>) { for x in xs { if seen.scan_for(x).is_none() {} } }", FILE),
-        [("linear-scan-in-loop", ".scan_for")]
-    );
-    // `.contains(..)` on provably local slice/Vec inside loop.
-    assert_eq!(
-        found(&only, "fn f(xs: &[u32], haystack: &[u32]) { for x in xs { if haystack.contains(x) {} } }", FILE),
-        [("linear-scan-in-loop", ".contains")]
-    );
-    assert_eq!(
-        found(&only, "fn f(xs: &[u32]) using alloc: Alloc<'_> { let mut seen = Vec::new(); for &x in xs { if !seen.contains(&x) { seen.push(x); } } }", FILE),
-        [("linear-scan-in-loop", ".contains")]
-    );
-
-    // 3. Diagnostic messages explain O(N²) risk and name concrete replacements.
-    for (src, expected_sub) in [
-        ("fn f(v: &mut Vec<u32>, xs: &[u32]) { for &x in xs { v.insert_shift(0, x); } }", "O(N²)"),
-        ("fn f(xs: &[u32], ys: &[u32]) { for x in xs { let _ = ys.iter().find(|y| *y == x); } }", "O(N²)"),
-    ] {
-        let mut out = Findings::new();
-        assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
-        assert_eq!(out.list.len(), 1);
-        let mut msg = ArrayString::<2048>::new();
-        show_message(&only, src, &out, &out.list[0], &mut msg).unwrap();
-        let s = msg.as_str();
-        assert!(s.contains(expected_sub), "missing O(N²) in: {s}");
-        assert!(s.contains("Map") && s.contains("Set"), "missing Map/Set suggestion in: {s}");
-        assert!(s.contains("Id`-indexed"), "missing dense Id table suggestion in: {s}");
-        assert!(s.contains("push") && s.contains("dedup"), "missing push+sort+dedup suggestion in: {s}");
-        assert!(!s.contains("allow("), "suggested a suppression in: {s}");
-    }
-}
 
 #[test]
-fn linear_in_loop_true_negatives_and_allow_attributes() {
-    let rule = Rule::LinearInLoop;
-    let only = RuleSet::only(&[rule]);
 
-    none(rule, &[
-        // Outside any loop: O(N) once is fine.
-        "fn f(v: &mut Vec<u32>, ys: &[u32]) { v.insert_shift(0, 1); v.remove_shift(0); v.insert(0, 1); let _ = v.remove(0); let _ = ys.iter().any(|y| *y == 1); let _ = ys.iter().find(|y| **y == 1); let _ = ys.iter().position(|y| *y == 1); let _ = ys.iter().rposition(|y| *y == 1); let _ = ys.iter().rev().find(|y| **y == 1); let _ = v.scan_for(&1); let _ = ys.contains(&1); }",
-        // `for` iterator expression runs once before the loop body.
-        "fn f(xs: &[Option<u32>]) { for x in xs.iter().find(|o| o.is_some()).into_iter() { let _ = x; } }",
-        // `impl Trait for Type` is NOT a `for` loop.
-        "impl Foo for Bar { fn f(v: &mut Vec<u32>, ys: &[u32]) { v.insert_shift(0, 1); let _ = ys.iter().find(|y| **y == 1); } }",
-        // `for<'a>` HRTB lifetime binder is NOT a `for` loop.
-        "fn f<F: for<'a> Fn(&'a u32)>(v: &mut Vec<u32>, ys: &[u32]) { v.insert_shift(0, 1); let _ = ys.iter().any(|y| *y == 1); }",
-        // Comptime reflection `for const` loop is unrolled at compile time.
-        "fn f(ys: &[u32]) { for const field in fields_of::<T>() { let _ = ys.iter().any(|y| *y == 1); } }",
-        // O(1) / O(log N) Map & Set lookups inside loops must NEVER fire.
-        "fn f(xs: &[u32], set: &HashSet<u32>, bset: &BTreeSet<u32>, map: &mut HashMap<u32, u32>) { for &x in xs { let _ = set.contains(&x); let _ = bset.contains(&x); let _ = map.contains_key(&x); let _ = map.get(&x); map.insert(0, x); let _ = map.remove(&0); } }",
-        // Unknown receiver / field `.contains(..)` (could be a HashSet/BitSet/Span/Range/&str) must NOT fire.
-        "fn f(xs: &[u32], s: &str, state: &State) { for x in xs { let _ = state.seen.contains(x); let _ = s.contains(\"abc\"); let _ = (0..10).contains(x); } }",
-        // Small fixed inline array literals and fixed-size array params are O(1).
-        "fn f(xs: &[u32], fixed: &[u32; 4]) { for x in xs { let _ = [1, 2, 3].iter().any(|y| y == x); let _ = fixed.contains(x); } }",
-        // O(1) collection operations inside loops.
-        "fn f(xs: &[u32], v: &mut Vec<u32>, d: &mut VecDeque<u32>) { for &x in xs { v.push(x); let _ = v.pop(); let _ = v.remove_swap(0); d.push_front(x); let _ = d.pop_front(); } }",
-        // Nested `fn` inside a loop does not inherit the outer loop (`whole == split` invariant).
-        "fn f(xs: &[u32]) { for _ in xs { fn inner(ys: &[u32]) { let _ = ys.iter().find(|y| **y == 1); } inner(xs); } }",
-        // Test code is exempt.
-        "#[test]\nfn t() { let mut v = Vec::new(); for i in 0..10 { v.insert(0, i); let _ = v.iter().any(|x| *x == i); } }",
-        "#[cfg(test)]\nmod t { fn helper(xs: &[u32], ys: &[u32]) { for x in xs { let _ = ys.iter().find(|y| *y == x); } } }",
-        // `#[allow(blaze::linear_in_loop)]` on enclosing `fn`.
-        "#[allow(blaze::linear_in_loop)]\nfn f(xs: &[u32], ys: &[u32]) { for x in xs { let _ = ys.iter().any(|y| y == x); } }",
-        // `#[expect(blaze::linear_in_loop)]` on `for` / `while` / labeled `loop`.
-        "fn f(xs: &[u32], v: &mut Vec<u32>) { #[expect(blaze::linear_in_loop, reason = \"N <= 8\")] for &x in xs { v.insert_shift(0, x); } }",
-        "fn f(xs: &[u32], v: &mut Vec<u32>) { #[expect(blaze::linear_in_loop, reason = \"N <= 8\")] 'outer: loop { v.remove_shift(0); break 'outer; } }",
-        // `#[allow(blaze::linear_in_loop)]` on an `if` / `let` statement inside a loop.
-        "fn f(xs: &[u32], ys: &[u32]) { for x in xs { #[allow(blaze::linear_in_loop)] if ys.iter().any(|y| y == x) { break; } } }",
-        // Inner `#![allow(blaze::linear_in_loop)]` inside a function or at unit top.
-        "fn f(xs: &[u32], ys: &[u32]) { #![allow(blaze::linear_in_loop)] for x in xs { let _ = ys.iter().position(|y| y == x); } }",
-        "#![allow(blaze::linear_in_loop)]\nfn f(xs: &[u32], ys: &[u32]) { for x in xs { let _ = ys.iter().rposition(|y| y == x); } }",
-    ]);
-
-    // Statement-scoped `#[expect(blaze::linear_in_loop)]` suppresses only the annotated statement,
-    // leaving a sibling linear call in the same loop flagged.
-    let partial = "fn f(xs: &[u32], v: &mut Vec<u32>) { for &x in xs { #[expect(blaze::linear_in_loop, reason = \"N <= 8\")] v.insert_shift(0, x); v.remove_shift(0); } }";
-    assert_eq!(found(&only, partial, FILE), [("linear-shift-in-loop", ".remove_shift")]);
-}
 
 #[test]
 fn seq_dfa_fits_l1_budget_and_swar_gap_skips_cleanly() {
@@ -5276,228 +4978,11 @@ fn tok_size_and_word_table_invariants() {
     }
 }
 
-#[test]
-fn unproven_unsafe_warns_even_with_safety_comment() {
-    let rule = Rule::UnprovenUnsafe;
-    let only = RuleSet::only(&[rule]);
-    assert_eq!(rule.name(), "unproven-unsafe");
-    assert_eq!(Rule::from_name("unproven-unsafe"), Some(rule));
-    assert_eq!(rule.lint(), Some("unproven_unsafe"));
-    assert_eq!(Rule::from_lint("unproven_unsafe"), Some(rule));
-    assert_eq!(Template::UnprovenUnsafe.rule(), rule);
-    assert_eq!(Template::UnprovenUnsafe.kind(), "unproven-unsafe");
-
-    // Default severity is warning (`Level::Advice`), never a hard error; `#![deny(blaze::unproven_unsafe)]`
-    // escalates it to `Level::Error`, and `Step::Edition` enables it at warning level.
-    assert!(Step::Edition.rules().runs(rule), "Step::Edition runs unproven-unsafe");
-    assert!(!Step::Rust.rules().runs(rule));
-    for step in [Step::Rust, Step::Suggest, Step::Edition, Step::Strict] {
-        assert_eq!(step.levels().of(rule), Level::Advice, "{} must default unproven-unsafe to warning", step.name());
-    }
-    let denied = RootMarks::read("#![deny(blaze::unproven_unsafe)]\n");
-    assert!(denied.denies(rule));
-    assert!(denied.rules(Step::Rust.rules()).runs(rule));
-    assert_eq!(denied.levels(Step::Rust.levels()).of(rule), Level::Error);
-
-    // Prose `// SAFETY:` comment satisfies `UnsafeComment` but still triggers `UnprovenUnsafe`.
-    let src = "fn f() {\n    // SAFETY: trust me\n    unsafe { g() }\n}";
-    assert_eq!(found(&only, src, FILE), [("unproven-unsafe", "unsafe")]);
-    assert_eq!(found(&RuleSet::only(&[Rule::UnsafeComment]), src, FILE), []);
-
-    // Crate-wide `#![blaze::trust(unsafe, reason = "..")]` silences `WorkspaceUnsafe`, NOT `UnprovenUnsafe`.
-    let crate_trust = "#![blaze::trust(unsafe, reason = \"low-level crate\")]\nfn f() {\n    // SAFETY: trust me\n    unsafe { g() }\n}";
-    let crate_marks = RootMarks::read(crate_trust);
-    assert!(crate_marks.trust_unsafe);
-    let crate_scope = crate_marks.scope(FILE);
-    assert!(found(&RuleSet::only(&[Rule::WorkspaceUnsafe]), crate_trust, crate_scope).is_empty());
-    assert_eq!(found(&only, crate_trust, crate_scope), [("unproven-unsafe", "unsafe")]);
-
-    // Plain Rust `where T: Copy` trait bounds are NOT refinement contracts and still warn.
-    assert_eq!(
-        found(&only, "fn f<T>(x: T) where T: Copy + Send {\n    // SAFETY: prose\n    unsafe { g(x) }\n}", FILE),
-        [("unproven-unsafe", "unsafe")]
-    );
-    assert_eq!(
-        found(&only, "fn f<T>() where Vec<T>: Clone, for<'a> &'a T: Send { unsafe { g() } }", FILE),
-        [("unproven-unsafe", "unsafe")]
-    );
-
-    // Does NOT fire on `unsafe trait`, `unsafe extern { ... }`, `#[unsafe(no_mangle)]`,
-    // `unsafe fn(...)` function pointer types, string literals, or `#[test]` items.
-    none(rule, &[
-        "unsafe trait T {}",
-        "unsafe extern \"C\" { fn c_call(); }",
-        "#[unsafe(no_mangle)]\npub extern \"C\" fn exported() {}",
-        "type Callback = unsafe fn(u32) -> u32;",
-        "fn take(cb: unsafe extern \"C\" fn(i32)) { let _ = cb; }",
-        "fn f() { let s = \"unsafe { g() }\"; }",
-        "#[test]\nfn t() { unsafe { g() } }",
-    ]);
-
-    // Exact actionable diagnostic message.
-    let mut out = Findings::new();
-    let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out) else { panic!("lint src") };
-    assert_eq!(out.list.len(), 1);
-    let mut msg = ArrayString::<2048>::new();
-    show_message(&only, src, &out, &out.list[0], &mut msg).unwrap();
-    assert_eq!(
-        msg.as_str(),
-        "`unsafe` block has no machine-checked proof obligation: add `#[blaze::proof(<invariant>)]` (verified by `blaze prove`), a refinement contract, or `#[blaze::trust(unsafe, reason = \"..\")]` for an irreducible FFI/hardware boundary"
-    );
-}
-
-#[test]
-fn proven_unsafe_with_blaze_proof_silences_warning() {
-    let rule = Rule::UnprovenUnsafe;
-    let only = RuleSet::only(&[rule]);
-
-    // 1. Direct `#[blaze::proof(..)]` on the `unsafe` block, enclosing statement, or enclosing item.
-    none(rule, &[
-        "fn f(i: usize, len: usize) {\n    #[blaze::proof(i < len)]\n    unsafe { g() }\n}",
-        "fn f(i: usize, len: usize) {\n    #[blaze::proof(i < len)]\n    let x = unsafe { g() };\n}",
-        "#[blaze::proof(x != 0)]\nfn f(x: u32) {\n    unsafe { g() }\n}",
-        "fn f(i: usize, len: usize) {\n    #[blaze::proof(i < len)]\n    #[allow(unused_unsafe)]\n    unsafe { g() }\n}",
-        // 2. Enclosing function carrying `requires` / `ensures` / `where` refinement contracts.
-        "fn f(x: u32) requires x != 0 {\n    unsafe { g() }\n}",
-        "fn f(s: &[u8], i: usize) -> u8 requires i < s.len() {\n    unsafe { *s.get_unchecked(i) }\n}",
-        "fn f(x: u32) -> (r: u32) ensures r >= x {\n    unsafe { g() }\n}",
-        "fn f<const N: usize>() where const { N > 0 } {\n    unsafe { g() }\n}",
-        "fn f<T>(x: u32) where T: Copy, x != 0 {\n    unsafe { g() }\n}",
-    ]);
-
-    // Empty `#[blaze::proof()]` is rejected; sibling `unsafe` after a proved block still warns.
-    assert_eq!(
-        found(&only, "fn f() {\n    #[blaze::proof()]\n    unsafe { g() }\n}", FILE),
-        [("unproven-unsafe", "unsafe")]
-    );
-    assert_eq!(
-        found(&only, "fn f(i: usize, len: usize) {\n    #[blaze::proof(i < len)]\n    unsafe { g() }\n    unsafe { h() }\n}", FILE),
-        [("unproven-unsafe", "unsafe")]
-    );
-
-    // Child scopes inherit `unsafe_proven` from an enclosing `#[blaze::proof(..)]` item and update `Scope::key()`.
-    let text = "#[blaze::proof(x != 0)]\nmod m {\n    fn g() {}\n}";
-    let start = text.find("fn g").map_or(0, crate::low_u32);
-    let holes = [Span::new(start, start + crate::low_u32("fn g() {}".len()))];
-    let mut out = Findings::new();
-    let Ok(linted) = lint(&only, &Unit { text, holes: &holes, scope: FILE }, &mut out) else { panic!("lint proof parent") };
-    assert_eq!(linted.children.len(), 1);
-    assert!(linted.children[0].unsafe_proven, "child scope must inherit unsafe_proven");
-    assert_ne!(linted.children[0].key(), FILE.key());
-    let proven_scope = Scope { unsafe_proven: true, ..FILE };
-    assert_eq!(proven_scope.key().base_bits() ^ FILE.key().base_bits(), 1u128 << 82);
-}
-
-#[test]
-fn local_blaze_trust_boundary_silences_unproven_unsafe() {
-    let rule = Rule::UnprovenUnsafe;
-    let only = RuleSet::only(&[rule]);
-
-    // Local `#[blaze::trust(unsafe, reason = "..")]` on block, statement, or item silences `UnprovenUnsafe`.
-    none(rule, &[
-        "fn f() {\n    #[blaze::trust(unsafe, reason = \"raw syscall\")]\n    unsafe { g() }\n}",
-        "fn f() {\n    #[blaze::trust(unsafe, reason = \"MMIO register write\")]\n    let r = unsafe { g() };\n}",
-        "#[blaze::trust(unsafe, reason = \"FFI boundary\")]\nfn f() {\n    unsafe { g() }\n}",
-        "fn f() {\n    #[blaze::trust(reason = \"raw syscall\", unsafe)]\n    unsafe { g() }\n}",
-    ]);
-
-    // Missing or empty `reason`, or sibling `unsafe` outside the local trust boundary, still warns.
-    assert_eq!(
-        found(&only, "fn f() {\n    #[blaze::trust(unsafe, reason = \"\")]\n    unsafe { g() }\n}", FILE),
-        [("unproven-unsafe", "unsafe")]
-    );
-    assert_eq!(
-        found(&only, "fn f() {\n    #[blaze::trust(unsafe)]\n    unsafe { g() }\n}", FILE),
-        [("unproven-unsafe", "unsafe")]
-    );
-    assert_eq!(
-        found(&only, "fn f() {\n    #[blaze::trust(unsafe, reason = \"raw syscall\")]\n    unsafe { g() }\n    unsafe { h() }\n}", FILE),
-        [("unproven-unsafe", "unsafe")]
-    );
-}
-
-#[test]
-fn unsafe_fn_inherits_local_trust_but_still_needs_a_contract_under_proof() {
-    let only = RuleSet::only(&[Rule::UnprovenUnsafe]);
-    let child = "unsafe fn f() {}";
-    let parent_scope = |text: &str| {
-        let Some(start) = text.find(child).map(crate::low_u32) else { panic!("missing fixture item") };
-        let holes = [Span::new(start, start + crate::low_u32(child.len()))];
-        let mut out = Findings::new();
-        let Ok(result) = lint(&only, &Unit { text, holes: &holes, scope: FILE }, &mut out) else { panic!("parent") };
-        result.children[0]
-    };
-    let proof = parent_scope("#[blaze::proof(true)] mod m { unsafe fn f() {} }");
-    let trust = parent_scope("#[blaze::trust(unsafe, reason = \"ABI\")] mod m { unsafe fn f() {} }");
-    assert_ne!(proof.key(), trust.key());
-    assert_eq!(found(&only, child, proof), [("unproven-unsafe", "unsafe")]);
-    assert!(found(&only, child, trust).is_empty());
-}
-
-#[test]
-fn unproven_unsafe_covers_unsafe_fn_and_unsafe_impl() {
-    let rule = Rule::UnprovenUnsafe;
-    let only = RuleSet::only(&[rule]);
-
-    // Bare `unsafe fn`, `unsafe extern "C" fn`, and `unsafe impl` all warn by default.
-    for bad in [
-        "unsafe fn read_raw(p: *const u8) -> u8 { *p }",
-        // Parameter literally named `is` must NOT be misread as an `is` pattern-type refinement.
-        "unsafe fn read_raw_is(is: *const u8) -> u8 { *is }",
-        "unsafe fn returns_type() -> requires { loop {} }",
-        "unsafe fn takes_type(x: is) {}",
-        "unsafe fn takes_path(x: module::is) {}",
-        "unsafe fn generic() -> Wrapper<requires> { loop {} }",
-        "unsafe fn empty() requires() {}",
-        "unsafe fn generic_bound<T>() where T: requires {}",
-        "pub unsafe extern \"C\" fn ffi_entry(x: u32) -> u32 { x }",
-        // `ensures` alone is not a caller-facing safety precondition for `unsafe fn`.
-        "unsafe fn f(x: u32) -> (r: u32) ensures(r >= x) { x }",
-        // `#[blaze::proof(..)]` alone is not a caller-facing `requires(..)` on `unsafe fn`.
-        "#[blaze::proof(true)]\nunsafe fn vacuous(x: u32) -> u32 { x }",
-        "unsafe impl Send for MyBox {}",
-        "unsafe impl<T: Send> Sync for MyBox<T> {}",
-    ] {
-        assert_eq!(
-            found(&only, bad, FILE),
-            [("unproven-unsafe", "unsafe")],
-            "expected unproven-unsafe on:\n{bad}",
-        );
-    }
-
-    // Discharged `unsafe fn` (`requires`, inline param refinement, `where` refinement, or `#[blaze::trust]`)
-    // and discharged `unsafe impl` (`#[blaze::proof]` or `#[blaze::trust]`) stay silent.
-    none(rule, &[
-        "unsafe fn read_at(len: usize, idx: usize) requires(len > 0 && idx < len) {}",
-        "unsafe fn read_at(len: usize, idx: usize) requires len > 0 && idx < len { unsafe { g() } }",
-        "unsafe fn read_refined(idx: usize where idx < 16) -> usize { idx }",
-        "unsafe fn read_pat(idx: u32 is 1..) -> u32 { idx }",
-        "#[blaze::trust(unsafe, reason = \"kernel ABI\")]\nunsafe fn raw_syscall() { unsafe { g() } }",
-        "#[blaze::proof(unique_ownership)]\nunsafe impl Send for MyBox {}",
-        "#[blaze::proof(unique_ownership)]\nunsafe impl<A, B> Send for Pair<A, B> where A: Send, B: Send {}",
-        "#[blaze::trust(unsafe, reason = \"immutable hardware handle\")]\nunsafe impl Sync for MyBox {}",
-    ]);
-
-    // Crisp actionable messages for `unsafe fn` and `unsafe impl`.
-    for (src, expected_sub) in [
-        ("unsafe fn f() {}", "`unsafe fn` has no machine-checked safety contract"),
-        ("unsafe impl Send for S {}", "`unsafe impl` has no machine-checked proof obligation"),
-    ] {
-        let mut out = Findings::new();
-        let Ok(_) = lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out) else { panic!("lint") };
-        assert_eq!(out.list.len(), 1, "expected 1 finding for {src}");
-        let mut msg = ArrayString::<2048>::new();
-        show_message(&only, src, &out, &out.list[0], &mut msg).unwrap();
-        assert!(msg.as_str().contains(expected_sub), "unexpected message: {}", msg.as_str());
-    }
-}
-
-#[test]
 fn error_defaults_are_production_only_in_rust_editions() {
     assert_eq!(Rule::IgnoredFallibleResult.version(), 12);
     for (rule, id, expr) in [
-        (Rule::LossyMapErr, 124, "r.map_err(|_: E| Other);"),
-        (Rule::IgnoredFallibleResult, 125, "let _ = w.write_all(bytes);"),
+        (Rule::LossyMapErr, 104, "r.map_err(|_: E| Other);"),
+        (Rule::IgnoredFallibleResult, 105, "let _ = w.write_all(bytes);"),
     ] {
         assert_eq!(rule.id(), id);
         for step in [Step::Edition, Step::Strict] {

@@ -20,13 +20,6 @@ fn stacked_attributes_stop_at_their_own_target() {
         fn b() using alloc: Alloc<'_> { x % y }
         fn c() { x / y }
     ", &["/", "%"]);
-    blaze_spans(Rule::UnprovenUnsafe, r#"
-        fn f() {
-            #[blaze::trust(unsafe, reason = "validated by caller")] #[cold]
-            let x = value.match { A => unsafe { g() }, _ => h() };
-            unsafe { next() }
-        }
-    "#, &["unsafe"]);
     blaze_spans(Rule::NoExpectTooManyArgs, "
         #[allow(too_many_arguments)] #[expect(too_many_arguments)] #[test] fn t() {}
         #[allow(too_many_arguments)] #[cold] #[expect(too_many_arguments)] fn f() {}

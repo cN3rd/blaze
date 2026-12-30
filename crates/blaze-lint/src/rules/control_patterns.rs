@@ -1,6 +1,6 @@
 use super::{
     View, closure_expression_start, find_loop_body_open, func_scan,
-    capability_shadowed::{each_arm, top_colon}, scope_track, thread_bound_cache::field_separator,
+    patterns::{each_arm, top_colon}, scope_track, thread_bound_cache::field_separator,
 };
 use crate::engine::K;
 

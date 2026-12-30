@@ -66,8 +66,7 @@ pub fn is_fmt_impl_path(path: &str) -> bool {
 }
 
 /// Whether `path` (relative to the workspace's root) belongs to
-/// `crates/blaze-format/src/format_core/**`,
-/// the canonical wire-codec implementation crate exempt from `Rule::ManualWireCodec`.
+/// `crates/blaze-format/src/format_core/**`.
 pub fn is_format_core_path(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("crates/") else { return false };
     rest.starts_with("blaze-format/src/format_core/")

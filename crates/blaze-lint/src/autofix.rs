@@ -1,8 +1,5 @@
 //! Ergonomic auto-fixable lints and capability-narrowing checks:
 //!
-//! - [`Rule::IoRef`] (`blaze::io_ref`): rejects borrowed `&Io` / `&mut Io` / `&bstd::io::Io`
-//!   parameters and fields so code asks only for the narrow capability it uses (`&Out`, `&Fs`,
-//!   `&Clock`, `&Host`, `&Args`, `CxSpawn`, ...).
 //! - [`Rule::UnusedImport`] (`blaze::unused_import`): detects unreferenced private `use` bindings
 //!   and emits mechanical fixes that delete dead `use` lines, prune unused items from braced
 //!   groups, and collapse single-item braces (`use a::{X, Y};` -> `use a::Y;`, `use a::{X};` ->
@@ -43,22 +40,7 @@ impl UseEntry {
     };
 }
 
-pub(crate) struct IoRefs {
-    local_io: bool,
-    in_use: bool,
-    skip_until: usize,
-    bare: Vec<Span>,
-}
 
-impl IoRefs {
-    pub(crate) const fn new() -> Self {
-        Self { local_io: false, in_use: false, skip_until: 0, bare: Vec::new() }
-    }
-
-    pub(crate) fn free(self) {
-        drop(self.bare);
-    }
-}
 
 #[derive(Default)]
 pub(crate) struct ParallelVecs {
@@ -326,7 +308,7 @@ fn conditional_let(toks: &[Tok], i: usize) -> bool {
 /// A by-value `mut` binding, guard or arm body does not borrow the matched place.
 fn match_borrows(view: &crate::rules::View<'_, '_>, open: usize) -> bool {
     let mut borrowed = false;
-    crate::rules::capability_shadowed::each_arm_at_open(view, open, |from, to, _| {
+    crate::rules::patterns::each_arm_at_open(view, open, |from, to, _| {
         borrowed |= (from..to.saturating_sub(1)).any(|i| {
             view.toks[i].word() == W_REF && view.toks[i + 1].word() == W_MUT
         });
@@ -485,113 +467,6 @@ impl<'u, 's> Pass<'u, 's> {
                 None
             }
         }
-    }
-
-    /// Rule [`Rule::IoRef`]: flags borrowed `&Io` / `&mut Io` / `&bstd::io::Io` outside tests.
-    pub(crate) fn io_ref_event(&mut self, i: usize, tok: Tok, state: &mut IoRefs) {
-            if tok.k == K::Ident && self.toks.get(i + 1).is_some_and(|t| is_ident(self.text, *t, "Io"))
-                && matches!(tok_str(self.text, tok), "struct" | "enum" | "trait" | "type")
-            {
-                state.local_io = true;
-            }
-            if i < state.skip_until {
-                return;
-            }
-            if tok.word() == W_USE {
-                state.in_use = true;
-                return;
-            }
-            if state.in_use {
-                if is_punct(tok, b';') {
-                    state.in_use = false;
-                }
-                return;
-            }
-            // Skip attributes `#[...]` / `#![...]`.
-            if is_punct(tok, b'#') {
-                let open = if self.toks.get(i + 1).is_some_and(|t| is_punct(*t, b'!')) { i + 2 } else { i + 1 };
-                if self.toks.get(open).is_some_and(|t| is_punct(*t, b'[')) {
-                    if let Some(close) = match_delim(self.match_pos, open) {
-                        state.skip_until = close + 1;
-                        return;
-                    }
-                }
-            }
-            if is_punct(tok, b'&') {
-                // Skip `&&` (logical AND).
-                if self.toks.get(i + 1).is_some_and(|n| is_punct(*n, b'&') && tok.end == n.start) {
-                    state.skip_until = i + 2;
-                    return;
-                }
-                let mut j = i + 1;
-                let mut has_life_or_mut = false;
-                if self.toks.get(j).is_some_and(|t| t.k == K::Life) {
-                    has_life_or_mut = true;
-                    j += 1;
-                }
-                if self.toks.get(j).is_some_and(|t| is_ident(self.text, *t, "mut")) {
-                    has_life_or_mut = true;
-                    j += 1;
-                }
-                // Guard against bitwise AND (`x & Io`): require type-position token before `&`
-                // unless `'a` or `mut` unambiguously marks a reference.
-                let type_before = has_life_or_mut
-                    || i == 0
-                    || self.toks.get(i - 1).is_some_and(|p| {
-                        matches!(p.k, K::P(b':' | b'>' | b'(' | b',' | b'<' | b'[' | b'=' | b'|'))
-                    });
-                if type_before {
-                    // Check `&Io`, `&bstd::Io`, `&bstd::io::Io`.
-                    let bare = self.toks.get(j).is_some_and(|t| is_ident(self.text, *t, "Io"))
-                        && !is_double_colon(self.toks, j + 1);
-                    let hit_end = if bare {
-                        self.toks.get(j).map(|t| t.end)
-                    } else if self.toks.get(j).is_some_and(|t| is_ident(self.text, *t, "bstd"))
-                        && is_double_colon(self.toks, j + 1)
-                    {
-                        let seg1 = j + 3;
-                        if self.toks.get(seg1).is_some_and(|t| is_ident(self.text, *t, "Io"))
-                            && !is_double_colon(self.toks, seg1 + 1)
-                        {
-                            self.toks.get(seg1).map(|t| t.end)
-                        } else if self.toks.get(seg1).is_some_and(|t| is_ident(self.text, *t, "io"))
-                            && is_double_colon(self.toks, seg1 + 1)
-                            && self.toks.get(seg1 + 3).is_some_and(|t| is_ident(self.text, *t, "Io"))
-                            && !is_double_colon(self.toks, seg1 + 4)
-                        {
-                            self.toks.get(seg1 + 3).map(|t| t.end)
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    };
-                    if let Some(end) = hit_end {
-                        let span = Span::new(tok.start, end);
-                        if bare {
-                            if !state.local_io {
-                                state.bare.push(span);
-                            }
-                        } else {
-                            self.emit_io_ref(span);
-                        }
-                    }
-                }
-            }
-    }
-
-    fn emit_io_ref(&mut self, range: Span) {
-        self.cost.add(Rule::IoRef);
-        self.push_cand(Cand { template: Template::IoRef, range, arg: None, plan: Plan::None });
-    }
-
-    pub(crate) fn finish_io_refs(&mut self, state: IoRefs) {
-        if !state.local_io {
-            for &range in state.bare.iter() {
-                self.emit_io_ref(range);
-            }
-        }
-        state.free();
     }
 
     pub(crate) fn import_event(

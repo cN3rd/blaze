@@ -8,7 +8,7 @@ use std::vec::Vec;
 use super::{
     ClosureBounds, Kind, LocalMacros, MacroSet, Module, Sink, View,
     control_patterns::{argument_end, conditional_let, control_patterns, qualified_path_close},
-    capability_shadowed::{each_part, each_pattern_name, top_colon},
+    patterns::{each_part, each_pattern_name, top_colon},
     discarded_error::{assigns, not_an_error}, func_scan, thread_bound_cache::field_separator,
 };
 use crate::engine::{Cand, K, Tok};
@@ -1005,7 +1005,7 @@ fn shadows_alloc_failure<'u>(
                 || matches!(v.ident(i - 1), Some("pub" | "unsafe" | "default" | "auto")))
         {
             let header = if v.is_ident(i, "impl") {
-                super::nested_linear_scan::impl_owner(v, i)
+                super::impl_owner(v, i)
             } else {
                 v.path_ident(i + 1).zip(super::nested_item_end(v, i))
             };

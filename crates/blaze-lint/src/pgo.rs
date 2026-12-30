@@ -200,7 +200,6 @@ pub const fn is_perf_rule(rule: Rule) -> bool {
             | Rule::BlockingOnPool
             | Rule::DoubleIndirectionArc
             | Rule::ParallelVecs
-            | Rule::LinearInLoop
             | Rule::ParallelSameKeyMaps
             | Rule::ParallelBuckets
             | Rule::SharedLock
@@ -212,7 +211,6 @@ pub const fn is_perf_rule(rule: Rule) -> bool {
             | Rule::CompileInLoop
             | Rule::CollectThenIter
             | Rule::SequentialFloatAccum
-            | Rule::AssertInsteadOfRefinement
             | Rule::RawThreadMath
             | Rule::BranchDivergentInnerLoop
             | Rule::DynDispatchInHotLoop
@@ -224,7 +222,6 @@ pub const fn is_perf_rule(rule: Rule) -> bool {
             | Rule::ImpureCombinatorCapture
             | Rule::InterleavedBumpVecPush
             | Rule::QuadraticLoopOp
-            | Rule::NestedLinearScan
             | Rule::MaxComplexityAttr
     )
 }

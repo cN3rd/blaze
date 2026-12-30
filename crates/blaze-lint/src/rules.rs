@@ -33,18 +33,16 @@ use blaze_zir::{Edition, SyntaxKind};
 
 use crate::engine::{Cand, K, Plan, Tok};
 use crate::sequences::{
-    SAW_DIGEST, SAW_DURATION, SAW_QUERY, SAW_ROOT_CTOR, W_ENUM, W_FN, W_FOR, W_IF,
-    W_LOOP, W_MATCH, W_STRUCT, W_WHILE,
+    SAW_DIGEST, SAW_DURATION, SAW_QUERY, SAW_ROOT_CTOR, W_FN, W_FOR, W_IF,
+    W_LOOP, W_MATCH, W_WHILE,
 };
 use crate::{Arg, LintError, Rule, RuleMask, RuleSet, Scope, Span, Template, TestBits};
 
 pub(crate) mod alloc_in_loop;
 pub(crate) mod aos_hot_traversal;
-pub(crate) mod assert_instead_of_refinement;
 pub(crate) mod bool_state_across_try;
 pub(crate) mod duplicate_container;
 pub(crate) mod branch_divergent_inner_loop;
-pub(crate) mod capability_shadowed;
 pub(crate) mod chained_str_match;
 pub(crate) mod clone_in_loop;
 pub(crate) mod collect_then_iter;
@@ -63,13 +61,9 @@ pub(crate) mod indexed_slice_loop;
 pub(crate) mod lossy_io_in_digest;
 pub(crate) mod lossy_map_err;
 pub(crate) mod manual_any_all_find;
-pub(crate) mod manual_cap_threading;
 pub(crate) mod manual_fold_reduce;
 pub(crate) mod manual_map_filter_push;
 pub(crate) mod manual_option_result_combinator;
-pub(crate) mod manual_state_machine;
-pub(crate) mod manual_wire_codec;
-pub(crate) mod nested_linear_scan;
 mod unchecked_align_round;
 mod branded_alloc_new;
 pub(crate) mod unchecked_slice_copy_cast;
@@ -82,9 +76,9 @@ pub(crate) mod unordered_map_iter_in_codegen;
 mod ignored_fallible_result;
 mod control_patterns;
 pub(crate) mod no_expect_many_args;
-pub(crate) mod non_linear_transfer;
 pub(crate) mod parallel_buckets;
 pub(crate) mod parallel_maps;
+pub(crate) mod patterns;
 pub(crate) mod path_by_spelling;
 pub(crate) mod pointer_chasing_collection;
 pub(crate) mod prefer_bstd_battery;
@@ -100,7 +94,6 @@ pub(crate) mod string_dispatch;
 pub(crate) mod swallowed_error_cause;
 pub(crate) mod temp_vec_between_loops;
 pub(crate) mod thread_bound_cache;
-pub(crate) mod verified_by_construction;
 pub(crate) mod zip_truncating;
 
 /// A module rule's template is its rule's id plus this: one template a module rule, its kinds
@@ -112,7 +105,6 @@ pub(crate) const MODULES: &[&Module] = &[
     &discarded_error::RULE,
     &path_by_spelling::RULE,
     &host_target_fact::RULE,
-    &capability_shadowed::RULE,
     &core_assert_eq::RULE,
     &query_option::RULE,
     &thread_bound_cache::RULE,
@@ -133,16 +125,10 @@ pub(crate) const MODULES: &[&Module] = &[
     &collect_then_iter::RULE,
     &prefer_bstd_battery::RULE,
     &sequential_float_accum::RULE,
-    &assert_instead_of_refinement::RULE,
     &raw_thread_math::RULE,
     &branch_divergent_inner_loop::RULE,
     &dyn_dispatch_in_hot_loop::RULE,
     &aos_hot_traversal::RULE,
-    &verified_by_construction::RULE,
-    &manual_wire_codec::RULE,
-    &manual_state_machine::RULE,
-    &manual_cap_threading::RULE,
-    &non_linear_transfer::RULE,
     &manual_any_all_find::RULE,
     &manual_map_filter_push::RULE,
     &manual_fold_reduce::RULE,
@@ -159,7 +145,6 @@ pub(crate) const MODULES: &[&Module] = &[
     &fail_open_budget_break::RULE,
     &bool_state_across_try::RULE,
     &lossy_io_in_digest::RULE,
-    &nested_linear_scan::RULE,
     &unchecked_align_round::RULE,
     &branded_alloc_new::RULE,
     &unchecked_slice_copy_cast::RULE,
@@ -270,7 +255,7 @@ pub(crate) struct FileMark {
 }
 
 /// The file marks, a bit each in [`FileMarks`] by index.
-pub(crate) const FILE_MARKS: [FileMark; 4] = [
+pub(crate) const FILE_MARKS: [FileMark; 3] = [
     // A file whose string tables are spellings the language itself defines (keywords, the
     // built-in attributes' names, `cfg` keys): `path-by-spelling` does not report in it.
     FileMark { name: "spelling_table", reason: true },
@@ -280,9 +265,6 @@ pub(crate) const FILE_MARKS: [FileMark; 4] = [
     // A file that makes root allocators by design (the scheduler's task frames):
     // `freestanding-bound` does not report its root constructors.
     FileMark { name: "bound_root", reason: true },
-    // A canonical wire-codec implementation file (`blaze-format/src/format_core`): `manual-wire-codec` does
-    // not report its primitive endianness decoders.
-    FileMark { name: "wire_codec_impl", reason: false },
 ];
 
 /// The bit of `#![blaze::spelling_table = ".."]`.
@@ -291,13 +273,6 @@ pub(crate) const SPELLING_TABLE: FileMarks = FileMarks(1 << 0);
 pub(crate) const HOST_GLUE: FileMarks = FileMarks(1 << 1);
 /// The bit of `#![blaze::bound_root = ".."]`.
 pub(crate) const BOUND_ROOT: FileMarks = FileMarks(1 << 2);
-/// The bit of `#![blaze::wire_codec_impl]`.
-pub(crate) const WIRE_CODEC_IMPL: FileMarks = FileMarks(1 << 3);
-
-const TRUST_BIT: usize = 31;
-/// A local trust grant inherited by a split child, distinct from a proof.
-pub(crate) const INHERITED_LOCAL_TRUST: FileMarks = FileMarks(1u32 << TRUST_BIT);
-
 // Suppressions on a parent item must survive when a nested item becomes its own
 // unit. FileMarks already participates in the child's ScopeKey.
 // Prepend new rows to preserve existing bit positions below the trust bit.
@@ -307,7 +282,7 @@ const SAFETY_SUPPRESSIONS: [Rule; 4] = [
     Rule::LossyMapErr,
     Rule::IgnoredFallibleResult,
 ];
-const SAFETY_START: usize = TRUST_BIT - SAFETY_SUPPRESSIONS.len();
+const SAFETY_START: usize = 27;
 const _: () = {
     assert!(FILE_MARKS.len() <= SAFETY_START, "file marks overlap inherited suppressions");
     let required = RuleSet::DEFAULT_DENY_MASK.union(Rule::ProcMacroFnLike.bit());
@@ -1110,6 +1085,7 @@ pub(crate) fn path_end(view: &View<'_, '_>, mut at: usize) -> Option<(usize, usi
     if view.colons(at) {
         at += 2;
     }
+
     // Bounded: each turn consumes a segment and any arguments following it.
     loop {
         view.path_ident(at)?;
@@ -1128,21 +1104,27 @@ pub(crate) fn path_end(view: &View<'_, '_>, mut at: usize) -> Option<(usize, usi
     }
 }
 
-const STREAM_TEMPLATES: [Template; 38] = [
+pub(super) fn impl_owner<'u>(v: &View<'u, '_>, i: usize) -> Option<(&'u str, usize)> {
+    let mut at = i + 1;
+    if v.punct(at, b'<') {
+        at = scope_track::matching_angle_close(v, at)? + 1;
+    }
+    let (mut name, mut end) = path_end(v, at)?;
+    if v.is_ident(end, "for") {
+        (name, end) = path_end(v, end + 1)?;
+    }
+    Some((v.path_ident(name)?, v.closing(find_loop_body_open(v, end)?)?))
+}
+
+const STREAM_TEMPLATES: [Template; 31] = [
     Template::QueryOption,
     Template::RawKeyBytes,
     Template::FreestandingBound,
     Template::SequentialFloatAccum,
-    Template::AssertInsteadOfRefinement,
     Template::RawThreadMath,
     Template::BranchDivergentInnerLoop,
     Template::DynDispatchInHotLoop,
     Template::AosHotTraversal,
-    Template::VerifiedByConstruction,
-    Template::ManualWireCodec,
-    Template::ManualStateMachine,
-    Template::ManualCapThreading,
-    Template::NonLinearTransfer,
     Template::ManualAnyAllFind,
     Template::ManualMapFilterPush,
     Template::ManualFoldReduce,
@@ -1155,7 +1137,6 @@ const STREAM_TEMPLATES: [Template; 38] = [
     Template::FailOpenBudgetBreak,
     Template::BoolStateAcrossTry,
     Template::LossyIoInDigest,
-    Template::NestedLinearScan,
     Template::UncheckedAlignRound,
     Template::BrandedAllocNew,
     Template::UncheckedSliceCopyCast,
@@ -1232,16 +1213,12 @@ pub(crate) struct Stream<'u> {
     branches: branch_divergent_inner_loop::Stream,
     dynamic: dyn_dispatch_in_hot_loop::Stream<'u>,
     aos: aos_hot_traversal::Stream<'u>,
-    verification: verified_by_construction::Stream,
-    capabilities: manual_cap_threading::Stream,
     functional: func_scan::Stream<'u>,
     pub(crate) symbols: unchecked_symbol_underscore_strip::Context<'u>,
     transmutes: transmute_lifetime_extend::Stream<'u>,
-    scans: Option<nested_linear_scan::Stream<'u>>,
     macro_skip_until: usize,
     local_macros: Option<LocalMacros>,
     pub(crate) quoted_until: usize,
-    state_skip_until: usize,
     attr_skip_until: usize,
 }
 
@@ -1273,16 +1250,12 @@ impl<'u> Stream<'u> {
             branches: branch_divergent_inner_loop::Stream::new(),
             dynamic: dyn_dispatch_in_hot_loop::Stream::new(),
             aos: aos_hot_traversal::Stream::new(),
-            verification: verified_by_construction::Stream::new(),
-            capabilities: manual_cap_threading::Stream::new(),
             functional: func_scan::Stream::new(),
             symbols: unchecked_symbol_underscore_strip::Context::new(),
             transmutes: transmute_lifetime_extend::Stream::new(),
-            scans: None,
             macro_skip_until: 0,
             local_macros: None,
             quoted_until: 0,
-            state_skip_until: 0,
             attr_skip_until: 0,
         }
     }
@@ -1302,9 +1275,6 @@ impl<'u> Stream<'u> {
         }
         if rules.runs(Rule::SequentialFloatAccum) {
             self.float_accum.token(view, &mut self.findings.sink::<{ Template::SequentialFloatAccum.id() }>(), i);
-        }
-        if tok.k == K::Ident && word == W_FN && rules.runs(Rule::AssertInsteadOfRefinement) {
-            assert_instead_of_refinement::check_at(view, &mut self.findings.sink::<{ Template::AssertInsteadOfRefinement.id() }>(), i);
         }
         if i >= self.macro_skip_until {
             if let Some(end) = macro_input_end(view, i).or_else(|| macro_definition_end(view, i)) {
@@ -1406,9 +1376,6 @@ impl<'u> Stream<'u> {
                 view, &mut self.findings.sink::<{ Template::UncheckedNanPartialCmpSort.id() }>(), i,
             );
         }
-        if i >= self.macro_skip_until && rules.runs(Rule::NestedLinearScan) {
-            self.scans.get_or_insert_with(nested_linear_scan::Stream::new).token(view, i);
-        }
         if rules.runs(Rule::RawThreadMath) {
             self.thread_math.token(view, &mut self.findings.sink::<{ Template::RawThreadMath.id() }>(), i);
         }
@@ -1420,9 +1387,6 @@ impl<'u> Stream<'u> {
         }
         if rules.runs(Rule::AosHotTraversal) {
             self.aos.token(view, &mut self.findings.sink::<{ Template::AosHotTraversal.id() }>(), i);
-        }
-        if rules.runs(Rule::VerifiedByConstruction) {
-            self.verification.token(view, &mut self.findings.sink::<{ Template::VerifiedByConstruction.id() }>(), i);
         }
         // The lexer marks every name after `as`. Only imports introduce an alias there.
         if matches!(tok.k, K::Ident | K::Raw) && !tok.after_dot()
@@ -1437,20 +1401,6 @@ impl<'u> Stream<'u> {
             && rules.runs(Rule::ChainedStrMatch)
         {
             chained_str_match::check_at(view, &mut self.findings.sink::<{ Template::ChainedStrMatch.id() }>(), i);
-        }
-        if tok.k == K::Ident {
-            if rules.runs(Rule::ManualWireCodec) && view.colons(i + 1) {
-                manual_wire_codec::check_at(view, &mut self.findings.sink::<{ Template::ManualWireCodec.id() }>(), i);
-            }
-            if matches!(word, W_ENUM | W_MATCH) && rules.runs(Rule::ManualStateMachine) {
-                manual_state_machine::check_at(view, &mut self.findings.sink::<{ Template::ManualStateMachine.id() }>(), i, &mut self.state_skip_until);
-            }
-            if word == W_STRUCT && rules.runs(Rule::NonLinearTransfer) {
-                non_linear_transfer::check_at(view, &mut self.findings.sink::<{ Template::NonLinearTransfer.id() }>(), i);
-            }
-        }
-        if view.scope.sans_io && rules.runs(Rule::ManualCapThreading) {
-            self.capabilities.token(view, &mut self.findings.sink::<{ Template::ManualCapThreading.id() }>(), i);
         }
         if i >= self.quoted_until {
             self.functional.token(view, i, rules, &mut self.findings);
@@ -1472,13 +1422,8 @@ impl<'u> Stream<'u> {
         self.branches.finish();
         self.dynamic.finish();
         self.aos.finish();
-        self.verification.finish();
-        self.capabilities.finish();
         self.symbols.finish();
         self.transmutes.finish();
-        if let Some(scans) = self.scans {
-            scans.finish(&mut self.findings.sink::<{ Template::NestedLinearScan.id() }>());
-        }
         self.findings.finish(cands)
     }
 }
@@ -1771,7 +1716,7 @@ pub(crate) fn find_loop_body_open(view: &View<'_, '_>, start: usize) -> Option<u
             type_close = Some(end);
         } else if let Some(end) = macro_input_end(view, j) {
             j = end;
-        } else if let Some(open) = capability_shadowed::prefixed_block_open(view, j) {
+        } else if let Some(open) = patterns::prefixed_block_open(view, j) {
             j = view.closing(open)?;
         } else if view.punct(j, b'{') {
             let close = view.closing(j)?;

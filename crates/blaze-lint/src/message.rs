@@ -344,16 +344,6 @@ pub fn show_message(
             out.write_str(range)?;
             out.write_str(" process spawn outside `bstd::procs::hermetic`: use `bstd::procs::hermetic::Hermetic` for cross-platform macOS Seatbelt and Linux Landlock/seccomp from one sans-IO `Plan`")?;
         }
-        Template::MutRef => {
-            out.write_str("`")?;
-            out.write_str(range)?;
-            out.write_str("` is deprecated in Blaze: spell unique references `&uniq`")?;
-        }
-        Template::RefMut => {
-            out.write_str("`")?;
-            out.write_str(range)?;
-            out.write_str("` is deprecated in Blaze: spell unique reference bindings `ref uniq`")?;
-        }
         Template::MagicSlicePrefix => {
             let rhs = span(0).unwrap_or("..");
             out.write_str("magic slice range `")?;
@@ -439,16 +429,6 @@ pub fn show_message(
         Template::TestExternStd => {
             out.write_str("`extern crate std;` in test code trips `std-alloc-tests`: keep tests `#![no_std]` with `blaze_own::testing::heap().alloc()` and `core::fmt`")?;
         }
-        Template::MutForUniqBorrow => {
-            out.write_str("`")?;
-            out.write_str(range)?;
-            out.write_str("` is never rebound and only uniquely borrowed: under Blaze's edition `let` allows `&uniq` directly and `mut` is only for local rebinding")?;
-        }
-        Template::IoRef => {
-            out.write_str("`")?;
-            out.write_str(range)?;
-            out.write_str("` borrows the general `Io` capability bundle: take only the narrow capability needed (`&Out`, `&Fs`, `&Clock`, `&Host`, `&Args`, `CxSpawn`, ...)")?;
-        }
         Template::UnusedImport => {
             out.write_str("unused or non-minimal import `")?;
             out.write_str(span(0).unwrap_or(range))?;
@@ -469,32 +449,11 @@ pub fn show_message(
             out.write_str(range)?;
             out.write_str("`: prefer `blaze_own::cap::Soa<Cols>` so all columns share one length, capacity and backing allocation")?;
         }
-        Template::LinearShiftInLoop => {
-            out.write_str("`")?;
-            out.write_str(range)?;
-            out.write_str("` performs an `O(N)` shift inside a loop (`O(N²)` total): prefer `push` + sort + dedup, `remove_swap`, a `VecDeque`, or a `Map`/`Set` or dense `Id`-indexed table")?;
-        }
-        Template::LinearScanInLoop => {
-            out.write_str("`")?;
-            out.write_str(range)?;
-            out.write_str("` performs an `O(N)` linear scan inside a loop (`O(N²)` total): replace with a `Map`/`Set`, a dense `Id`-indexed table, or `push` + sort + dedup")?;
-        }
         Template::ConstantTimeDiv => {
             out.write_str("`")?;
             out.write_str(range)?;
             out.write_str("` performs variable-latency division/remainder in a `constant_time` scope (KyberSlash timing hazard): replace with constant-time Barrett/Montgomery multiplication")?;
         }
-        Template::UnprovenUnsafe => match args.first() {
-            Some(Arg::Int(1)) => {
-                out.write_str("`unsafe fn` has no machine-checked safety contract: add a `requires(<precondition>)` contract (verified at call sites by `blaze prove`) or `#[blaze::trust(unsafe, reason = \"..\")]` for an irreducible FFI/hardware boundary")?;
-            }
-            Some(Arg::Int(2)) => {
-                out.write_str("`unsafe impl` has no machine-checked proof obligation: add `#[blaze::proof(<invariant>)]` (verified by `blaze prove`) or `#[blaze::trust(unsafe, reason = \"..\")]` for an irreducible FFI/hardware boundary")?;
-            }
-            Some(Arg::Int(_) | Arg::Span(_) | Arg::Text(_)) | None => {
-                out.write_str("`unsafe` block has no machine-checked proof obligation: add `#[blaze::proof(<invariant>)]` (verified by `blaze prove`), a refinement contract, or `#[blaze::trust(unsafe, reason = \"..\")]` for an irreducible FFI/hardware boundary")?;
-            }
-        },
         Template::InterleavedBumpVecPush => {
             out.write_str("loop `")?;
             out.write_str(range)?;
@@ -593,22 +552,20 @@ pub fn show_message(
             out.write_str("`")?;
         }
         // A module rule's (rules.rs): its kind's words.
-        Template::DiscardedError | Template::PathBySpelling | Template::HostTargetFact | Template::CapabilityShadowed
+        Template::DiscardedError | Template::PathBySpelling | Template::HostTargetFact
         | Template::CoreAssertEq | Template::QueryOption | Template::ThreadBoundCache | Template::FreestandingBound
         | Template::RawKeyBytes | Template::FmtIdiom | Template::StringDispatch | Template::ParallelSameKeyMaps
         | Template::ParallelBuckets | Template::NoExpectTooManyArgs | Template::SharedLock | Template::AllocInLoop
         | Template::PointerChasingCollection | Template::CloneInLoop | Template::IndexedSliceLoop | Template::ZipTruncating
         | Template::CompileInLoop | Template::CollectThenIter | Template::SequentialFloatAccum
-        | Template::AssertInsteadOfRefinement | Template::RawThreadMath | Template::BranchDivergentInnerLoop
-        | Template::DynDispatchInHotLoop | Template::AosHotTraversal | Template::VerifiedByConstruction
-        | Template::ManualWireCodec | Template::ManualStateMachine | Template::ManualCapThreading
-        | Template::NonLinearTransfer | Template::ManualAnyAllFind | Template::ManualMapFilterPush
+        | Template::RawThreadMath | Template::BranchDivergentInnerLoop
+        | Template::DynDispatchInHotLoop | Template::AosHotTraversal
+        | Template::ManualAnyAllFind | Template::ManualMapFilterPush
         | Template::ManualFoldReduce | Template::TempVecBetweenLoops | Template::ImpureCombinatorCapture
         | Template::ManualOptionResultCombinator | Template::PreferExpectOverAllow | Template::SwallowedErrorCause
         | Template::DuplicateContainer | Template::ChainedStrMatch
         | Template::SilentStoreErrorDrop | Template::IncompleteKeyHashDestructure | Template::LossyMapErr
         | Template::FailOpenBudgetBreak | Template::BoolStateAcrossTry | Template::LossyIoInDigest
-        | Template::NestedLinearScan
         | Template::UncheckedAlignRound | Template::BrandedAllocNew | Template::UncheckedSliceCopyCast
         | Template::UncheckedSymbolUnderscoreStrip | Template::TransmuteLifetimeExtend | Template::UncheckedNanPartialCmpSort
         | Template::UnboundedWithCapacity | Template::Stage0UnsupportedStd | Template::UnorderedMapIterInCodegen

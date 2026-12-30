@@ -79,8 +79,8 @@ fn blaze_is_a_tool_with_its_lints_and_group() {
     let Some(lint) = lint("blaze::const_impure") else { panic!("blaze's lint") };
     assert_eq!(lint.default_level, Level::Warn);
     // Pin the registered tool lint count independently of the generated index.
-    assert_eq!(blaze_lints().len(), 346);
-    assert_eq!(index::LINT_COUNT, 1459);
+    assert_eq!(blaze_lints().len(), 326);
+    assert_eq!(index::LINT_COUNT, 1439);
     assert_eq!(core::mem::size_of::<LintSet>(), 24 * 8);
     assert_eq!(groups().len(), 32);
     assert_eq!(crate::lint("blaze::duplicate_container").map(|it| it.default_level), Some(Level::Allow));
@@ -95,7 +95,7 @@ fn blaze_is_a_tool_with_its_lints_and_group() {
         ["blaze::const_impure", "blaze::dead", "blaze::test_only", "blaze::cfg_only", "blaze::vecreport"]
     );
     let Some(general) = group("blaze::general") else { panic!("blaze's general group") };
-    assert_eq!(general.lints.len(), 130);
+    assert_eq!(general.lints.len(), 115);
     let Some(internal) = group("blaze::internal") else { panic!("blaze's internal group") };
     let Some(pedantic) = group("blaze::pedantic_perf") else { panic!("blaze's pedantic_perf group") };
     let Some(edition) = group("blaze::edition") else { panic!("blaze's edition group") };
@@ -119,12 +119,10 @@ fn blaze_is_a_tool_with_its_lints_and_group() {
         ("blaze::unmarked_nopanic", false),
         ("blaze::unmarked_noalloc", false),
         ("blaze::unmarked_nonblocking", false),
-        ("blaze::mut_ref", false),
         ("blaze::magic_slice_len", true),
         ("blaze::bool_as_int", true),
         ("blaze::manual_slice_idioms", true),
         ("blaze::test_ambient_leak", true),
-        ("blaze::mut_for_uniq_borrow", false),
         // `program_lifetime` is `deny` where it fires (below); the two that say where it would
         // pay are `blaze::suggest`'s.
         ("blaze::program_lifetime", false),
@@ -152,15 +150,8 @@ fn blaze_is_a_tool_with_its_lints_and_group() {
         "blaze::program_lifetime",
         "blaze::unreachable",
         "blaze::refinement",
-        "blaze::cost_contract",
-        "blaze::capability_in_sans_io",
-        "blaze::local_borrow_across_do",
-        "blaze::suspend_in_sans_io",
-        "blaze::coarse_key_in_item_query",
         "blaze::unsafe_disallowed",
         "blaze::unused_dependency",
-        "blaze::pod_invariant",
-        "blaze::zeroable_invariant",
         "blaze::prefer_expect_over_allow",
         "blaze::wildcard_enum_match",
         "blaze::swallowed_error_cause",
@@ -170,12 +161,6 @@ fn blaze_is_a_tool_with_its_lints_and_group() {
         "blaze::fail_open_budget_break",
         "blaze::bool_state_across_try",
         "blaze::lossy_io_in_digest",
-        "blaze::nested_linear_scan",
-        "blaze::verified_by_construction",
-        "blaze::manual_wire_codec",
-        "blaze::manual_state_machine",
-        "blaze::manual_cap_threading",
-        "blaze::non_linear_transfer",
         "blaze::incomplete_key_hash_destructure",
         "blaze::unchecked_align_round",
         "blaze::branded_alloc_new",
@@ -1204,7 +1189,6 @@ fn high_perf_warn_by_default_lints_are_registered_in_general() {
         "pointer_chasing_collection",
         "clone_in_loop",
         "indexed_slice_loop",
-        "unproven_unsafe",
     ] {
         let full = format!("blaze::{short}");
         let entry = lint(&full).unwrap_or_else(|| panic!("missing lint `{full}`"));
@@ -1224,7 +1208,6 @@ fn high_perf_warn_by_default_lints_are_registered_in_general() {
         "fail_open_budget_break",
         "bool_state_across_try",
         "lossy_io_in_digest",
-        "nested_linear_scan",
         "unchecked_align_round",
         "branded_alloc_new",
         "unchecked_slice_copy_cast",
@@ -1249,11 +1232,10 @@ fn high_perf_warn_by_default_lints_are_registered_in_general() {
 
 #[test]
 fn correctness_lint_ids_round_trip_through_the_store() {
-    const IDS: [LintId; 15] = [
+    const IDS: [LintId; 14] = [
         LintId::named("blaze::fail_open_budget_break"),
         LintId::named("blaze::bool_state_across_try"),
         LintId::named("blaze::lossy_io_in_digest"),
-        LintId::named("blaze::nested_linear_scan"),
         LintId::named("blaze::unchecked_align_round"),
         LintId::named("blaze::branded_alloc_new"),
         LintId::named("blaze::unchecked_slice_copy_cast"),
