@@ -40,11 +40,16 @@ use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use indexmap::IndexMap;
 
-pub(super) use block::{GetCost};
-pub(super) use super::elias_fano::{encode_to as encode_elias_fano, EliasFanoView};
+#[cfg(test)]
+pub(super) use block::GetCost;
+pub(super) use super::elias_fano::encode_to as encode_elias_fano;
+#[cfg(test)]
+pub(super) use super::elias_fano::EliasFanoView;
 pub(super) use ids::{IdView, encode_ids};
 pub(super) use ints::{IntPolicy, IntView, encode_ints};
-pub(super) use strs::{encode_strs, StrPolicy, StrView};
+pub(super) use strs::StrPolicy;
+#[cfg(test)]
+use strs::{encode_strs, StrView};
 
 /// First-use order is part of the column's byte format; hash-table iteration order is not.
 fn dictionary<K: Copy + Eq + Hash>(rows: &[K]) -> Result<(Vec<K>, Vec<u64>), EncError> {

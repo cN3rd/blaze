@@ -282,13 +282,13 @@ pub struct CrateScope<'a> {
 impl CrateScope<'_> {
     /// Summarizes every question this solve asked of dependency records into per-`(crate_prefix,
     /// module)` [`crate::asked::DepModuleRead`] entries with 128-bit Bloom masks.
-    pub fn dep_module_reads<'b>(&self) -> Vec<crate::asked::DepModuleRead> {
+    pub fn dep_module_reads(&self) -> Vec<crate::asked::DepModuleRead> {
         crate::asked::summarize_dep_reads(&self.asked)
     }
 
     /// Summarizes every question this solve asked of dependency records into exact per-symbol,
     /// per-module, per-macro, and crate-facts [`crate::asked::DepExportRead`] entries.
-    pub fn dep_export_reads<'b>(&self) -> Vec<crate::asked::DepExportRead> {
+    pub fn dep_export_reads(&self) -> Vec<crate::asked::DepExportRead> {
         crate::asked::summarize_export_reads(&self.asked)
     }
 
@@ -296,7 +296,7 @@ impl CrateScope<'_> {
     /// referenced during this crate's name resolution and macro expansion (union of resolved
     /// `extern crate` / `use` / glob / `#[macro_use]` / macro calls in [`CrateNames`] and every
     /// dependency question asked in `self.asked`, excluding this crate's own prefix).
-    pub fn used_dep_prefixes<'b>(&self) -> Vec<[u8; 8]> {
+    pub fn used_dep_prefixes(&self) -> Vec<[u8; 8]> {
         let own = self.names.key.prefix();
         let mut out: Vec<[u8; 8]> = Vec::with_capacity(self.names.used_dep_prefixes.len() + 8);
         for &p in self.names.used_dep_prefixes.iter() {

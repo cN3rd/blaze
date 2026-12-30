@@ -37,8 +37,10 @@ use blaze_roots::Digest;
 use crate::{
     module::sha256_hex,
     patches::{build_scripts, inproc_eval::{BailReason, InprocOutcome}},
-    script_sandbox::{Read, Refusal, Script, ScriptSandbox, Tree},
+    script_sandbox::{Read, Refusal, Script, Tree},
 };
+#[cfg(test)]
+use crate::script_sandbox::ScriptSandbox;
 
 /// Which limit stopped a script.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

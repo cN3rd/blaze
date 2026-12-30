@@ -13,8 +13,6 @@
 use blaze_drive::not_run::{by_cause, Cause};
 use blaze_drive::{Kind, TaskFailure, Name};
 #[cfg(test)]
-
-#[cfg(test)]
 use crate::CliError;
 #[cfg(test)]
 use crate::names::Names;

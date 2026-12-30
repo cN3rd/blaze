@@ -185,7 +185,7 @@ pub trait SourceTexts<'a> {
     /// Runs the proc macro `def` (a definition of a crate [`SourceTexts::proc_macro_key`] gave)
     /// on `call`, a call written in the crate at `krate` (its package and edition are the run's):
     /// blaze-proc-macro's hook. Without a runner every call is refused.
-    fn run_proc_macro<'b>(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let _ = (krate, def, call);
         Err(REFUSED)
     }
@@ -236,7 +236,7 @@ pub trait SourceTexts<'a> {
     /// `None` when unsupported or refused (in which case the sequential commit phase re-runs
     /// through [`SourceTexts::run_proc_macro`] + [`SourceTexts::proc_macro_unusable`] so error
     /// reporting is byte-identical). Default: `None`.
-    fn par_proc_macro<'b>(
+    fn par_proc_macro(
         &self,
         _krate: usize,
         _def: &MacroDefinition,
@@ -376,7 +376,7 @@ unsafe impl Send for SharedOutline {}
 // allocates copies only through its destination allocator.
 unsafe impl Sync for SharedOutline {}
 
-impl<'a> SharedOutline {
+impl SharedOutline {
     pub fn parse(text: &str, edition: Edition) -> Self {
         Self(outline(text, edition))
     }
@@ -389,12 +389,12 @@ impl<'a> SharedOutline {
         Self(outline_with_extensions(text, edition, Bodies::Skipped, extensions))
     }
 
-    pub fn into_frame<'b>(self) -> Outline {
+    pub fn into_frame(self) -> Outline {
         self.copy_into()
     }
 
     /// Copies the immutable outline without consuming its shared owner.
-    pub fn copy_into<'b>(&self) -> Outline {
+    pub fn copy_into(&self) -> Outline {
         self.0.copy_with_topology()
     }
 
@@ -497,7 +497,7 @@ impl<'a> Tables<'a> {
 
     /// A fragment's tables (not its declarations, nor the modules it made) added; `owner` is
     /// the fragment's key, `at` the text it is.
-    fn add<'s>(&mut self, owner: ItemKey, at: At, part: Lowered<'a>) -> Vec<LowerNote<'a>> {
+    fn add(&mut self, owner: ItemKey, at: At, part: Lowered<'a>) -> Vec<LowerNote<'a>> {
         let Lowered { macros, calls, enums, impls, langs, use_locs, texts, members, ctors, notes, values, proc_harness, .. } = part;
         for (owner, list) in members {
             self.join_members(owner, list);
@@ -899,7 +899,7 @@ impl<'a> core::ops::Deref for ModuleChains<'a> {
 }
 
 /// Visit a map in key order before emitting rows or selecting the first error.
-pub(crate) fn by_item_key<'s, 'b, V>(
+pub(crate) fn by_item_key<'s, V>(
     map: &'s HashMap<ItemKey, V, foldhash::fast::FixedState>,
 ) -> Vec<(&'s ItemKey, &'s V)> {
     let mut rows = Vec::from_iter(map.iter());
@@ -1350,12 +1350,12 @@ impl<'a> Names<'a> {
     }
 
     /// [`crate::names::traits_in_scope`] over these names.
-    pub fn traits_in_scope<'b>(&self, module: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    pub fn traits_in_scope(&self, module: ItemKey) -> Result<Vec<ItemKey>, PathError> {
         crate::names::traits_in_scope::<&'a str, _>(self, module)
     }
 
     /// [`crate::names::traits_exported_for`] over these names.
-    pub fn traits_exported_for<'b>(&self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    pub fn traits_exported_for(&self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
         crate::names::traits_exported_for::<&'a str, _>(self, target, caller)
     }
 
@@ -1928,7 +1928,7 @@ pub(crate) struct AlignedBuf {
     pad: usize,
 }
 
-impl<'a> AlignedBuf {
+impl AlignedBuf {
     pub(crate) fn copy_from(bytes: &[u8]) -> AlignedBuf {
         Self::copy_in(bytes)
     }
@@ -3896,7 +3896,7 @@ fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a>, low: &Lowering<'a>, r
 }
 
 /// How many macros each module's own text defines, by the lowered macro table.
-fn macros_by_module<'a, 'b>(macros: &HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::FixedState>) -> Map<ItemKey, usize, foldhash::fast::FixedState> {
+fn macros_by_module<'a>(macros: &HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::FixedState>) -> Map<ItemKey, usize, foldhash::fast::FixedState> {
     let mut defined = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for m in macros.values() {
         *defined.entry(m.module).or_insert(0) += 1;
@@ -4494,7 +4494,7 @@ struct ShardedLog<T> {
     shards: Vec<CachePadded<Mutex<Vec<T>>>>,
 }
 
-impl<'a, T> ShardedLog<T> {
+impl<T> ShardedLog<T> {
     fn new_in() -> Self {
         let mut shards = Vec::with_capacity(SHARDS);
         for _ in 0..SHARDS {
@@ -4713,7 +4713,7 @@ impl<'a> RunTables<'a> {
         }
     }
 
-    fn add<'s>(&self, owner: ItemKey, at: At, dir: Option<&'a str>, part: Lowered<'a>) -> Vec<LowerNote<'a>> {
+    fn add(&self, owner: ItemKey, at: At, dir: Option<&'a str>, part: Lowered<'a>) -> Vec<LowerNote<'a>> {
         let Lowered { macros, calls, enums, impls, langs, use_locs, texts, members, ctors, notes, values, proc_harness, .. } = part;
         for (k, v) in macros {
             self.macros.insert(shard_of_item_key(k), k, v);
@@ -5256,7 +5256,7 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for ParHost<'_, '_, 'a, S> {
         self.file.place(what, self.module_path, self.crate_env, &self.shown)
     }
 
-    fn run_proc_macro<'b>(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let Some(Ok(produced)) = self.sources.par_proc_macro(self.krate, def, call) else {
             self.needs_serial.set(true);
             return Err(REFUSED);
@@ -6278,7 +6278,7 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for Host<'_, 'a, S> {
     ///
     /// [`SeenRoot::left_package`]: blaze_expand::seen::SeenRoot::left_package
     /// [`served_tree`]: crate::include_place::served_tree
-    fn run_proc_macro<'b>(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let produced = self.sources.run_proc_macro(self.krate, def, call)?;
         // D111 through the one filing every host uses (left_reads.rs; the body host's too).
         let at = crate::left_reads::CallAt { from: self.file.path, at: self.file.at, call: self.call_name, shape: self.call_shape };

@@ -7841,7 +7841,7 @@ impl<'f> BodiesStage<'f> {
     /// ([`BodiesStage::run_phase`]); the `Ready` driver after its drive over the runs its
     /// `BodyCheck` kind sank ([`Prepared::join_ready`]).
     #[expect(clippy::too_many_arguments, reason = "the join's edge: each argument one handle of it")]
-    fn join_runs<'a, 'r>(
+    fn join_runs<'r>(
         &mut self,
         store: &mut dyn crate::store::Store<'r>,
         buffer: &mut Buffer,
@@ -9708,7 +9708,7 @@ struct ItemDone<'f> {
     span: (u64, u64),
 }
 
-impl<'a, 'f> ItemDone<'f> {
+impl<'f> ItemDone<'f> {
     fn new(at: usize, len: usize, clock: &Clock, ) -> Self {
         // Filing a refusal must work even when the allocation for the successful row failed.
         // Each body consumes at most one slot in each of these four lists.
@@ -9740,7 +9740,7 @@ struct WorkerOut<'f> {
 
 }
 
-impl<'a, 'f> WorkerOut<'f> {
+impl<'f> WorkerOut<'f> {
     fn new() -> Self {
         WorkerOut {
             items: SVec::new(),
