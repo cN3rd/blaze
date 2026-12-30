@@ -2241,9 +2241,6 @@ impl<'id> AnalyzeInstSoa<'id> {
     fn columns(&self) -> (&[u32], &[u8]) {
         (&self.ref_stamp[..], &self.flags[..])
     }
-    fn columns_mut(&mut self) -> (&mut [u32], &mut [u8]) {
-        (&mut self.ref_stamp[..], &mut self.flags[..])
-    }
 }
 
 const BLK_COMPUTED: u8 = 1 << 0;
@@ -2314,9 +2311,6 @@ impl<'id> AnalyzeBlockSoa<'id> {
     }
     fn flags(&self) -> &[u8] {
         &self.flags
-    }
-    fn flags_mut(&mut self) -> &mut [u8] {
-        &mut self.flags
     }
     fn assume_spans(&self) -> &[(u32, u32)] {
         &self.assume_span

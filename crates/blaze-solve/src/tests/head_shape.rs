@@ -99,8 +99,7 @@ enum Side {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Head {
     Real,
-    /// The impl's own parameters read as rigid, like the goal's, not as ANY.
-    ParamRigid,
+
 }
 
 fn mutbl(t: &Tape) -> Mutbl {
@@ -392,18 +391,6 @@ fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
     for (header, &l) in impl_ops.iter().zip(lists.iter()) {
         let fp = match head {
             Head::Real => prefilter::fingerprint_impl(Portable { nodes: &port.nodes, lists: &port.lists }, l),
-            Head::ParamRigid => {
-                // The planted bug: the impl's parameters get the byte of a rigid parameter.
-                let mut args: Vec<Ty> = Vec::new();
-                {
-                    let mut m = TysMk::new(&mut tys, true);
-                    for ops in header {
-                        args.push(build(&mut m, ops)?);
-                    }
-                }
-                let rl = tys.mk_list(&args).map_err(solve_err)?;
-                prefilter::fingerprint_goal(&tys, rl)
-            }
         };
         fps.push(fp);
     }

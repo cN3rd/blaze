@@ -438,9 +438,6 @@ impl<'id> FuncInstSoa<'id> {
     fn is_empty(&self) -> bool {
         self.use_block.is_empty()
     }
-    fn use_blocks(&self) -> &[u32] {
-        &self.use_block
-    }
     fn same_block_val_uses(&self) -> &[u32] {
         &self.same_block_val_uses
     }
@@ -470,9 +467,6 @@ impl<'id> FuncInstSoa<'id> {
     }
     fn flags(&self) -> &[u8] {
         &self.flags
-    }
-    fn flags_mut(&mut self) -> &mut [u8] {
-        &mut self.flags
     }
     fn columns(
         &self,
@@ -610,12 +604,6 @@ impl<'id> SegInstSoa<'id> {
     }
     fn pred_rems_mut(&mut self) -> &mut [u32] {
         &mut self.pred_rem
-    }
-    fn lats(&self) -> &[u32] {
-        &self.lat
-    }
-    fn intra_val_uses(&self) -> &[u32] {
-        &self.intra_val_uses
     }
     fn heights(&self) -> &[u32] {
         &self.height

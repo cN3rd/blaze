@@ -9,13 +9,7 @@ fn hint(hint: ValueHint) -> clap::ValueHint {
         ValueHint::Any => clap::ValueHint::Unknown,
         ValueHint::FilePath => clap::ValueHint::FilePath,
         ValueHint::DirPath => clap::ValueHint::DirPath,
-        ValueHint::AnyPath => clap::ValueHint::AnyPath,
-        ValueHint::ExecutablePath => clap::ValueHint::ExecutablePath,
-        ValueHint::CommandName => clap::ValueHint::CommandName,
-        ValueHint::Url => clap::ValueHint::Url,
-        ValueHint::Email => clap::ValueHint::EmailAddress,
         ValueHint::Host => clap::ValueHint::Hostname,
-        ValueHint::Username => clap::ValueHint::Username,
     }
 }
 

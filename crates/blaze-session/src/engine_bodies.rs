@@ -6460,7 +6460,7 @@ pub(crate) struct BodyRunner<'v, 'f, 'r> {
     stage: StageReads<'v>,
     seeds: Option<&'v crate::engine_seeds::RequestTable<'v>>,
     board: &'v crate::engine_status::Board<'v>,
-    keep_scratch: bool,
+
     has_unread_outlines: bool,
     unread_digests: Option<&'v [(String, ContentId)]>,
     plants: RowPlants,
@@ -6574,7 +6574,6 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
             stage,
             seeds: self.seeds,
             board: self.board,
-            keep_scratch: self.keep_scratch,
             has_unread_outlines: self.has_unread_outlines,
             unread_digests: self.unread_digests.as_deref().map(std::vec::Vec::as_slice),
             plants: self.plants,
@@ -9000,11 +8999,6 @@ impl<'v, 'f, 'r, R: ?Sized + CellDigests> core::ops::Deref for Shared<'_, 'v, 'f
 }
 
 impl<R: ?Sized + CellDigests> Shared<'_, '_, '_, '_, R> {
-    fn missing_data(&self, label: &str, path: &str, id: CellId) -> Option<&'static str> {
-        (self.reads.row_failed(id.of) != Some(false)).then(|| {
-            leak(format_args!("body `{label}` read `{path}` without an available FileItems record"))
-        })
-    }
 
     /// A recorder that filled, or a fact with no cell, cannot certify its prefix. Names
     /// records alone miss edits inside an existing item (FileItems::SURFACE did not move).

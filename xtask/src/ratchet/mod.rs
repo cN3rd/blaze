@@ -73,11 +73,6 @@ impl Tests {
         Tests::make(script, true)
     }
 
-    /// As [`Tests::new`], without matching `#[test]` / `#[*::test]` attributes (only
-    /// `#[cfg(test)]`, `#[cfg(all(test, ...))]` and `#![cfg(test)]`).
-    pub(crate) fn cfg_test_only(script: &str) -> Tests {
-        Tests::make(script, false)
-    }
 
     fn make(script: &str, test_fns: bool) -> Tests {
         let re = |pattern: &str| Regex::new(pattern).unwrap_or_else(|e| fail(script, &e.to_string()));
@@ -775,21 +770,6 @@ pub(crate) fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> 
     failed
 }
 
-/// What `base` says of the list `list`: its rows (none when it has no list, before the ratchet
-/// began), and the tree against it under crates/ ([`Since`]).
-pub(crate) fn at_base(root: &Path, base: &str, list: &str) -> Result<(Option<BTreeMap<String, usize>>, Since), BaseError> {
-    let id = commit_id(root, base)?;
-    let failed = |what: &'static str| move |why: String| BaseError::Git { base: base.to_owned(), what, why };
-    let listed = git(root, &["--literal-pathspecs", "ls-tree", "--name-only", &id, "--", list]).map_err(failed("list its tree"))?;
-    let rows = if listed.trim().is_empty() {
-        None
-    } else {
-        let spec = format!("{id}:{list}");
-        let text = git(root, &["cat-file", "blob", spec.as_str()]).map_err(failed("show the list"))?;
-        Some(parse_rows(list, &text).map_err(|error| BaseError::List { base: base.to_owned(), error })?)
-    };
-    Ok((rows, since(root, &id)?))
-}
 
 /// How a ratchet's list is held: the list's path, what a site is (plural, for a message), what
 /// to write instead and the rule, and the crates held at 0 whatever the list says.

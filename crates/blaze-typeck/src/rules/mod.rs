@@ -93,7 +93,7 @@ enum AdtMarker {
 enum HeaderPolicy {
     Promotion,
     Exact,
-    Pod,
+
 }
 
 /// A by-value capture must keep the receiver of either destructor intact. Use

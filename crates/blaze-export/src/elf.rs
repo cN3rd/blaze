@@ -172,7 +172,6 @@ pub(crate) const PT_TLS: u32 = 7;
 /// this executable's own indexed-TLS table pointer; slot 1 (`+8..+16`) is the hosted JIT run's
 /// table pointer (`blaze-launcher` / `blaze-ladder`).
 pub(crate) const TLS_ROOT_ALIGN: u64 = 16;
-pub(crate) const TLS_ROOT_OFFSET: u64 = 16;
 pub(crate) const TLS_ROOT_MEMSZ: u64 = blaze_code::tls::ELF_TLS_ROOT_MEMSZ;
 /// `.eh_frame_hdr`, which glibc's and libgcc's unwinders find through `dl_iterate_phdr`.
 pub(crate) const PT_GNU_EH_FRAME: u32 = 0x6474_E550;

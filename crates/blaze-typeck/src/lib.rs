@@ -374,13 +374,7 @@ impl CallBindings {
         Self(indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::with_seed(0)))
     }
 
-    fn source_to_param(&self, call: ExprId, source: usize) -> usize {
-        ArgBindingPlan::source_to_param(self.0.get(&call), source)
-    }
 
-    fn param_to_source(&self, call: ExprId, param: usize) -> usize {
-        ArgBindingPlan::param_to_source(self.0.get(&call), param)
-    }
 
     fn rollback(&mut self, len: usize) {
         while self.0.len() > len && let Some((_, plan)) = self.0.pop() {

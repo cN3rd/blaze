@@ -937,7 +937,7 @@ fn match_expr<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
     assert!(p.at(MATCH_KW));
     let m = p.start();
     p.bump(MATCH_KW);
-    let r = Restrictions { forbid_structs: true, match_scrutinee: true, ..Restrictions::EXPR };
+    let r = Restrictions { forbid_structs: true, ..Restrictions::EXPR };
     expr_bp(p, None, r, 1);
     finish_match(p, m)
 }

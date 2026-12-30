@@ -179,8 +179,7 @@ pub(super) struct RawTarget {
     pub name: Option<String>,
     pub path: Option<String>,
     pub proc_macro: bool,
-    /// A positive underscored declaration hidden by Cargo's hyphenated spelling.
-    pub shadowed_proc_macro: bool,
+
     /// `doctest` on `[lib]`; `None` when not written (Cargo defaults to `true` for `[lib]`).
     pub doctest: Option<bool>,
     /// `required-features`; empty when not written (the Cargo Book, "Cargo Targets", "The
@@ -966,7 +965,6 @@ impl<'s> Reader<'s> {
             name: self.target_name(table)?,
             path: self.opt_text(table, "path")?,
             proc_macro,
-            shadowed_proc_macro,
             doctest: self.opt_bool(table, "doctest")?,
             required_features,
             span: self.line(table),

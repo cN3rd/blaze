@@ -827,7 +827,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             self.ret_sites.push(f.a);
             self.closure_stack.push(e);
             self.async_sites.push(false);
-            self.record_closure(PendingClosure { expr: e, return_site: Some(f.a), sig_from, expected_kind });
+            self.record_closure(PendingClosure { expr: e, sig_from, expected_kind });
             f.l = match hinted_output {
                 Some(hint) => self.mk_list(&[hint])?,
                 None => self.common.empty,
@@ -935,7 +935,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         f.b = u32::from(self.diverges);
         self.ret_sites.push(f.a);
         self.closure_stack.push(e);
-        self.record_closure(PendingClosure { expr: e, return_site: Some(f.a), sig_from, expected_kind });
+        self.record_closure(PendingClosure { expr: e, sig_from, expected_kind });
         self.resume(f, 1)?;
         self.push_expr(body, Expectation::HasType(body_out), Then::CoerceMany(f.a))?;
         for (&p, &input) in pats.iter().zip(inputs.iter()).rev() {

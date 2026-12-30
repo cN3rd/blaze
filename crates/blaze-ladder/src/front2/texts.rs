@@ -58,7 +58,7 @@ fn at_key(krate: usize, at: At) -> AtKey {
 /// Every text, by index; and the index of each `(crate, At)`, sorted by [`AtKey`].
 pub struct Texts<'n> {
     pub(crate) rows: Vec<Row<'n>>,
-    by_at: Vec<(AtKey, u32)>,
+
 }
 
 /// A path with its leading `/` and `./` taken off, as the caller and the library each write
@@ -73,7 +73,7 @@ impl<'n> Texts<'n> {
     /// outline, which no crate record holds (the file's own `FileItems` record does): filling
     /// this on demand over records is owed with that record's reader.
     pub(crate) fn empty() -> Texts<'n> {
-        Texts { rows: Vec::new(), by_at: Vec::new() }
+        Texts { rows: Vec::new() }
     }
 
     /// The table: `user` (the program's files, as the caller gave them) first, then every other
@@ -110,7 +110,7 @@ impl<'n> Texts<'n> {
         // Each `(crate, At)` is one text of the library, so the keys are unique.
         let mut by_at: Vec<_> = (0..count).zip(&out).map(|(i, r)| (at_key(r.krate, r.at), i)).collect();
         by_at.sort_unstable_by_key(|(k, _)| *k);
-        Ok(Texts { rows: out, by_at })
+        Ok(Texts { rows: out })
     }
 
     #[cfg(test)]

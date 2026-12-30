@@ -32,7 +32,6 @@ pub(crate) const RULE: Module = Module {
 const BARE: u8 = 0;
 const QUALIFIED: u8 = 1;
 
-const MACROS: [&str; 4] = ["assert_eq", "assert_ne", "debug_assert_eq", "debug_assert_ne"];
 
 /// Fused single-pass entry point called from `Pass::on_word` for `WC_MOD_CORE_ASSERT`.
 #[inline]

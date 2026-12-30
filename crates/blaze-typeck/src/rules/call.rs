@@ -575,7 +575,6 @@ mod tests {
         let mut m = Machine::new_in(body.view(ItemKey(42), expr), reads, &mut cx, Plant::None)?;
         m.record_closure(PendingClosure {
             expr,
-            return_site: None,
             sig_from: SigFrom::Inferred,
             expected_kind: Some(ClosureKind::FnOnce),
         });

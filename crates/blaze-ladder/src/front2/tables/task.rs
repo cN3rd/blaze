@@ -1271,11 +1271,7 @@ pub struct BodyReads {
     /// borrows.rs `check_borrows_in` encodes it): the caller puts it as it is, under the body's
     /// check name.
     pub typed: Option<crate::front2::project::CheckedBytes>,
-    /// The root's types are clean but it has no checked record because its check left stalled
-    /// goals, decided after the record (front2 stalled_goals.rs): the run meets a `TypedGap`
-    /// for it. The run's census sums this flag over its bodies (the engine's Bodies stage, which
-    /// reads `BodyReads`), so a tempo run says how many such gaps it has.
-    pub(crate) typed_stalled: bool,
+
     bytes: CapVec<u8>,
     held: CapVec<(TableRead, u128)>,
     goal_hits: CapVec<blaze_solve::share::GoalHit>,
@@ -1496,7 +1492,6 @@ pub fn compare_asks<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'
         const_texts: CapVec::new(),
         locals: CapVec::new(),
         typed: None,
-        typed_stalled: false,
         bytes: CapVec::new(),
         held: CapVec::new(),
         goal_hits: CapVec::new(),
@@ -2022,7 +2017,6 @@ fn record_body_as<'n, 'w>(
         const_texts: done.const_texts,
         locals: done.locals,
         typed: done.typed,
-        typed_stalled: done.typed_stalled,
         held: done.held,
         said: done.said,
         goal_hits,

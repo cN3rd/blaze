@@ -1677,11 +1677,6 @@ impl LinearMarks {
         self.0 & Self::LINEAR != 0
     }
 
-    /// `#[blaze::must_handle]`: an error that is propagated, matched by variant or moved, never
-    /// dropped.
-    pub(crate) fn must_handle(self) -> bool {
-        self.0 & Self::MUST_HANDLE != 0
-    }
 
     /// `#[blaze::holds]`: a value of it holds a value of each of its type arguments although
     /// no field does (linear.md rule 7).
@@ -1921,10 +1916,6 @@ impl FnQualifiers {
         };
     }
 
-    /// Marked ``: its by-value parameters are not linear in its body.
-    pub(crate) fn consumes(self) -> bool {
-        self.0 & Self::CONSUMES != 0
-    }
 
     #[cfg(test)]
     /// Marked `#[blaze::pure]`.

@@ -112,7 +112,7 @@ impl Extent {
 pub(crate) enum Prefix {
     Item,
     Expr,
-    Meta,
+
 }
 
 impl Prefix {
@@ -120,7 +120,6 @@ impl Prefix {
         match self {
             Prefix::Item => PrefixEntryPoint::Item,
             Prefix::Expr => PrefixEntryPoint::Expr,
-            Prefix::Meta => PrefixEntryPoint::MetaItem,
         }
     }
 
@@ -128,7 +127,6 @@ impl Prefix {
         match self {
             Prefix::Item => Extent::Item,
             Prefix::Expr => Extent::Expr,
-            Prefix::Meta => Extent::Meta,
         }
     }
 }

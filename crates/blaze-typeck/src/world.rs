@@ -2913,9 +2913,6 @@ impl<'w, W: World> Reads<'w, W> {
         Ok(self.fn_facts(item)?.names)
     }
 
-    pub(crate) fn fn_param_defaults(&mut self, item: ItemKey) -> Result<&'w [bool], Stop> {
-        Ok(self.fn_facts(item)?.defaults)
-    }
 
     pub fn fn_param_positional_opt_out(&mut self, item: ItemKey) -> Result<Option<&'w [bool]>, Stop> {
         Ok(self.fn_facts(item)?.positional_opt_out)
@@ -2925,9 +2922,6 @@ impl<'w, W: World> Reads<'w, W> {
         self.world.tracks_using_caps(Self::seal())
     }
 
-    pub(crate) fn fn_param_callables(&mut self, item: ItemKey) -> Result<&'w [Option<blaze_ty::CallableCapture>], Stop> {
-        Ok(self.fn_facts(item)?.callables)
-    }
 
     pub fn fn_using_caps(&mut self, item: ItemKey) -> Result<Option<ConstUsingCaps>, Stop> {
         Ok(self.fn_facts(item)?.using_caps)

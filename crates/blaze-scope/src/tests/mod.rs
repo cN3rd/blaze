@@ -35,7 +35,7 @@ mod block_cfg;
 mod crate_cfg_off;
 mod macro_blocks;
 mod macro_gen_dollar_crate;
-mod entry;
+#[cfg(test)] mod entry;
 mod extern_crate_shadow;
 mod failed_record;
 mod failures_kept;

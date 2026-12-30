@@ -3623,13 +3623,6 @@ impl InstLowerSoa {
         }
     }
 
-    fn columns_mut(&mut self) -> (&mut [u32], &mut [(u32, u32)], &mut [u32]) {
-        (
-            self.val_vreg.as_mut_slice(),
-            self.result_pair.as_mut_slice(),
-            self.site_index.as_mut_slice(),
-        )
-    }
 
     fn val_vregs(&self) -> &[u32] {
         &self.val_vreg
@@ -3680,12 +3673,6 @@ impl BlockSelSoa {
         }
     }
 
-    fn columns_mut(&mut self) -> (&mut [MBlock], &mut [bool]) {
-        (
-            self.mblock.as_mut_slice(),
-            self.is_cleanup.as_mut_slice(),
-        )
-    }
 
     fn mblocks(&self) -> &[MBlock] {
         &self.mblock
@@ -11372,9 +11359,6 @@ impl PatternScratchSoa {
 
 
 
-    fn ptr_uses(&self) -> &[[u32; MAX_ADDR_FOLD_USES]] {
-        &self.ptr_uses
-    }
 
 }
 

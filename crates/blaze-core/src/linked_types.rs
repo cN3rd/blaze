@@ -307,10 +307,6 @@ impl Streams {
     /// A child whose output the caller reads (`blaze test`, the test zygote): no input, both
     /// outputs piped.
     pub const PIPED: Streams = Streams { stdin: Input::Null, stdout: Output::Pipe, stderr: Output::Pipe };
-    /// Attaches all three standard streams to a PTY slave descriptor.
-    pub(crate) const fn pty(slave: RawFd) -> Streams {
-        Streams { stdin: Input::Fd(slave), stdout: Output::Fd(slave), stderr: Output::Fd(slave) }
-    }
 }
 
 /// What ends a linked child when its parent dies without running the child's drop (killed by

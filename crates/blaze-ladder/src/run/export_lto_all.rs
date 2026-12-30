@@ -356,8 +356,7 @@ pub struct ExportAllLtoOut {
     pub hot_symbols: CapVec<Symbol>,
     /// Deterministic BLAKE3 digest for `blaze_export::Profile::digest`.
     pub profile_digest: [u8; 32],
-    /// Total eligible functions inspected across all crates.
-    pub(crate) total_eligible: usize,
+
     /// Total non-skipped functions emitted through LTO.
     pub optimized_bodies: usize,
     /// Total non-root, non-address-taken helpers dead-stripped before machine-code emission after
@@ -8024,7 +8023,6 @@ where
             extra_walk_tls: Vec::new(),
             hot_symbols: CapVec::new(),
             profile_digest: [0u8; 32],
-            total_eligible: 0,
             optimized_bodies: 0,
             skipped_dead_emit: 0,
             total_inlined: 0,
@@ -8972,7 +8970,6 @@ where
         extra_walk_tls,
         hot_symbols,
         profile_digest,
-        total_eligible: num_nodes,
         optimized_bodies,
         skipped_dead_emit,
         total_inlined,

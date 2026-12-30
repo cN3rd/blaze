@@ -307,9 +307,6 @@ fn opt_self_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Result<(), Marke
 
 
 
-fn at_view_component<S: Sink>(p: &Parser<'_, S>, offset: usize) -> bool {
-    matches!(p.nth(offset), IDENT | INT_NUMBER)
-}
 
 
 fn self_as_name<S: Sink>(p: &mut Parser<'_, S>) {

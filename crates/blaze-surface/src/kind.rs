@@ -974,14 +974,6 @@ pub enum VisibilityClass {
 }
 
 impl VisibilityClass {
-    /// Its byte and module as a record holds them (zeros unless restricted).
-    pub(crate) fn to_record(self) -> (VisibilityTag, ContentId) {
-        match self {
-            VisibilityClass::Public => (VisibilityTag::Public, ContentId([0; 32])),
-            VisibilityClass::Crate => (VisibilityTag::Crate, ContentId([0; 32])),
-            VisibilityClass::Restricted(module) => (VisibilityTag::Restricted, module.0),
-        }
-    }
 
     /// What [`VisibilityClass::to_record`] wrote.
     pub(crate) fn from_record(tag: VisibilityTag, key: ContentId) -> VisibilityClass {

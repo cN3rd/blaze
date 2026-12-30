@@ -108,8 +108,7 @@ pub(crate) enum Grain {
     /// One, whatever it declares: what the lowering counts today. Two different lifetimes
     /// written on one ADT are refused ([`LifeRefusal::TwoLifetimesOneOrigin`]).
     OnePerAdt,
-    /// One per lifetime parameter: the end state.
-    PerParam,
+
 }
 
 /// The grain every record here is made in. One home: the lowering's count and this move together.
@@ -504,7 +503,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let n = self.lifetimes_of(lib)?;
         Ok(match GRAIN {
             Grain::OnePerAdt => u32::from(n > 0),
-            Grain::PerParam => n,
         })
     }
 
@@ -1084,12 +1082,6 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         }
         let mut off = pair.base;
         match GRAIN {
-            Grain::PerParam => {
-                for &r in per.iter() {
-                    *regions.get_mut(usize::try_from(off).map_err(|_| LifeRefusal::Bound)?).ok_or(unaligned)? = r;
-                    off += 1;
-                }
-            }
             Grain::OnePerAdt => {
                 if let Some(&one) = per.first() {
                     if per.iter().any(|r| *r != one) {
@@ -2487,7 +2479,6 @@ fn read_adt<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_
     // `Self` in a field is the ADT over its own parameters.
     let mut own = CapVec::<Region>::new();
     let identity = match GRAIN {
-        Grain::PerParam => lifetimes,
         Grain::OnePerAdt => lifetimes.min(1),
     };
     for i in 0..identity {

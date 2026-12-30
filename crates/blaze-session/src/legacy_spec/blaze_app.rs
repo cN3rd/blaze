@@ -8,13 +8,13 @@ pub(crate) enum ValueHint {
     Any,
     FilePath,
     DirPath,
-    AnyPath,
-    ExecutablePath,
-    CommandName,
-    Url,
-    Email,
+
+
+
+
+
     Host,
-    Username,
+
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

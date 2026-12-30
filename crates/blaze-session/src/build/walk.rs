@@ -909,7 +909,7 @@ struct ExportWalkHost<'h, 'n, 'c, 'i, 'l> {
         &'h mut Vec<crate::engine_body_record::WorkerTypedBatch>,
     pending_body_ir_puts: &'h mut Vec<DepBodyIrRecord>,
     dep_typed_program: &'h mut std::vec::Vec<blaze_cas::Key>,
-    dep_typed_toolchain: &'h mut std::vec::Vec<blaze_cas::Key>,
+
     maker: &'h mut SerialMaker<
         'n,
         crate::run_ids::Runnable,
@@ -2299,7 +2299,6 @@ pub(super) fn walk_remaining_parallel<'n>(
         pending_typed_batches,
         pending_body_ir_puts,
         dep_typed_program,
-        dep_typed_toolchain,
         maker,
         verified,
         edge_recorder,

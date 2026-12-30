@@ -603,14 +603,8 @@ impl X64InstTable {
         )
     }
 
-    fn inst_block(&self) -> &[u32] {
-        &self.inst_block
-    }
 
 
-    fn use_count(&self) -> &[u32] {
-        &self.use_count
-    }
 
 
     fn const_u64(&self) -> &[Option<u64>] {
@@ -627,18 +621,9 @@ impl X64InstTable {
         &self.flags
     }
 
-    fn flags_mut(&mut self) -> &mut [u8] {
-        &mut self.flags
-    }
-
-    fn slot_folded(&self) -> &[u32] {
-        &self.slot_folded
-    }
 
 
-    fn imm_uses(&self) -> &[u32] {
-        &self.imm_uses
-    }
+
 
 
     fn last_use(&self) -> &[usize] {
@@ -646,9 +631,6 @@ impl X64InstTable {
     }
 
 
-    fn use_weight(&self) -> &[u32] {
-        &self.use_weight
-    }
 
 
     fn loc_of(&self) -> &[X64Loc] {
@@ -661,9 +643,6 @@ impl X64InstTable {
     }
 
 
-    fn phi_partner(&self) -> &[u32] {
-        &self.phi_partner
-    }
 
 }
 
@@ -703,9 +682,6 @@ impl X64BlockTable {
     }
 
 
-    fn is_loop_header(&self) -> &[bool] {
-        &self.is_loop_header
-    }
 
 
     fn byte_off(&self) -> &[usize] {

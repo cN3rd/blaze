@@ -100,17 +100,6 @@ pub(crate) enum BuildPhase {
 
 impl BuildPhase {
 
-    #[inline]
-    pub(crate) const fn from_u8(raw: u8) -> Self {
-        match raw {
-            1 => Self::Check,
-            2 => Self::Opt,
-            3 => Self::Codegen,
-            4 => Self::Commit,
-            5 => Self::Link,
-            _ => Self::Idle,
-        }
-    }
 
     #[inline]
     const fn byte(self) -> u8 {

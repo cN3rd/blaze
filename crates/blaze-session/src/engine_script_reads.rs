@@ -650,7 +650,6 @@ pub(crate) fn now(
         return Ok((0, None, NONE));
     }
     let stamp = meta.as_ref().and_then(|meta| match plant {
-        Plant::RacyTrusted => stamps.stamp(path, meta),
         Plant::None | Plant::AbsentForgotten => stamps
             .stamp(path, meta)
             .filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
@@ -703,7 +702,6 @@ pub(crate) fn settled_path_stamp(
     }
     let meta = crate::sweep::stat_checkout_entry(root, path).ok()??;
     match plant {
-        Plant::RacyTrusted => stamps.stamp(path, &meta),
         Plant::None | Plant::AbsentForgotten => stamps
             .stamp(path, &meta)
             .filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
@@ -747,7 +745,6 @@ pub(crate) fn settled_meta_stamp(
         return None;
     }
     match plant {
-        Plant::RacyTrusted => stamps.stamp(path, &meta),
         Plant::None | Plant::AbsentForgotten => stamps
             .stamp(path, &meta)
             .filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),

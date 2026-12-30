@@ -536,8 +536,7 @@ impl Leaf {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Plant {
     None,
-    /// A racy stamp is trusted: a change in the tick of the last sweep is missed.
-    RacyTrusted,
+
     /// A probe that came back absent is taken as still absent, unstatted: a file created at a
     /// probed path is missed.
     AbsentForgotten,
@@ -787,7 +786,6 @@ fn look_at(
     let _ = checkout_path(root, path)?;
     let seen = stamps.stamp(path, meta);
     let stamp = match plant {
-        Plant::RacyTrusted => seen,
         Plant::None | Plant::AbsentForgotten => seen.filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
     };
     if let (Some(now), Some((was, id))) = (stamp, old) {
@@ -1093,7 +1091,6 @@ pub(crate) fn dir_stamp(root: &Path, stamps: &impl Stamps, plant: Plant, dir: &s
     };
     Ok(match meta {
         Some(meta) if meta.dir => Some(match plant {
-            Plant::RacyTrusted => stamps.stamp(dir, &meta),
             Plant::None | Plant::AbsentForgotten => {
                 stamps.stamp(dir, &meta).filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns()))
             }

@@ -347,9 +347,6 @@ impl<'t, S: Sink> Parser<'t, S> {
         self.flags.set(ParserFlags::UNWIND_REPORTED, reported);
     }
 
-    pub(crate) fn in_cast(&self) -> bool {
-        self.flags.has(ParserFlags::IN_CAST)
-    }
 
     pub(crate) fn with_cast_type(&mut self, parse: impl FnOnce(&mut Parser<'t, S>)) {
         self.with_flag(ParserFlags::IN_CAST, true, parse);
@@ -547,17 +544,6 @@ impl<'t, S: Sink> Parser<'t, S> {
     }
 
 
-    /// Reuse a read-only grammar predicate at a later token with its own extension marks.
-    pub(crate) fn test_at(&mut self, offset: usize, predicate: impl FnOnce(&Self) -> bool) -> bool {
-        let pos = self.pos.saturating_add(offset);
-        if pos >= self.inp.len() {
-            return false;
-        }
-        let saved = core::mem::replace(&mut self.pos, pos);
-        let result = predicate(self);
-        self.pos = saved;
-        result
-    }
 
     /// Bounded token kind lookup at `self.pos + offset` (returns `EOF` past input end).
     pub(crate) fn peek_kind(&self, offset: usize) -> SyntaxKind {

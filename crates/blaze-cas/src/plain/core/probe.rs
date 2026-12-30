@@ -730,10 +730,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         Ok(true)
     }
 
-    /// [`Then::All`]'s end: every parked row checked, whole from now on.
-    pub(super) fn all_mapped(&mut self) {
-        self.all_mapped_par(&Serial);
-    }
 
     /// Parallel twin of [`Plain::all_mapped`]: checks every parked row through `par`.
     pub(super) fn all_mapped_par<P: Par>(&mut self, par: &P) {

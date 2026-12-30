@@ -82,8 +82,7 @@ pub struct ImplTables {
     /// crate's dependencies' names records as the reads.
     pub named: CapVec<CrateItemKey>,
     pub counts: FileCounts,
-    /// Impls on a self type the checker has no type for (blaze's `i80`): in no bucket.
-    pub(crate) no_checker_type: u32,
+
     /// The cells the tables define (drive cells.rs: a 128-bit key and its digest), sorted by
     /// key: one per bucket ([`bucket_cell`]: the bucket's hash, its record's content id) and one
     /// per known trait ([`trait_cell`], [`TRAIT_HELD`]). A crate with any unread trait or
@@ -431,7 +430,7 @@ pub fn finish_impl_tables(crate_key: CrateItemKey, chunks: &[ImplChunk]) -> Resu
     dedup_sorted(&mut named);
     let records = surface::build_impl_index(crate_key, &out).map_err(TablesError::Index)?;
     let defines = defines_of(&records);
-    Ok(ImplTables { krate: crate_key, key, records, named, counts, no_checker_type, defines })
+    Ok(ImplTables { krate: crate_key, key, records, named, counts, defines })
 }
 
 /// Crate `krate`'s impl tables from its impl rows `rows` (its items record's, in any order)
@@ -717,7 +716,6 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
         records,
         named,
         counts,
-        no_checker_type,
         defines,
     };
     Ok((tables, final_row_index))

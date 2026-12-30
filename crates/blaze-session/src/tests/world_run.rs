@@ -251,11 +251,7 @@ pub(super) enum Gap {
     /// references by symbol, filled only in a test build; then this file's [`LirSource`] is
     /// the run parent's `Lazy` (its gate, its walk, its make) with that sink.
     MakeKeepsNoLir,
-    /// G2. The simulated world's toolchain is blaze-world fixture.rs's: its bstd is
-    /// `#![no_std] pub mod prelude {}`, so a blaze-edition program's `Cx`, `Out` and
-    /// `bstd::main` resolve to nothing. The real shelf would have to be written into the
-    /// world's home (read once from the pinned toolchain).
-    NoBstdInTheWorld,
+
     /// G3. A hosted program's every effect is an indirect call through bstd's `HostTable`
     /// (wire.rs; guest.rs `Guest::write`), and the evaluator refuses every function the run's
     /// bodies do not give (eval/data.rs `OUTSIDE`): there is no seam for a host function
@@ -263,31 +259,22 @@ pub(super) enum Gap {
     /// over the evaluator's memory), and no way to place the table itself in the run's memory
     /// before the entry is called (`run_calls_in` takes only `Val`s).
     NoHostCalls,
-    /// G4. The evaluator refuses `invoke` (a call with a landing pad: any call past a value
-    /// with drop glue under `panic = unwind`), atomics, and any outside function (`malloc`,
-    /// `write`, `pthread_*`): eval.rs module doc, eval/calls.rs. A Rust-edition `println!`
-    /// reaches all three.
-    NoUnwindNoAtomicsNoLibc,
+
     /// G5. Native code of the real path runs only in a launcher process. blaze-launch-rt
     /// run_mode.rs `run` RETURNS the entry's status under `End::Return` (D175), but a refused
     /// first call still `_exit`s (`stop_with`), and its signal and fault handlers, its slot
     /// table and its thread-local root are the process's: the run needs a process of its own,
     /// so a World's program cannot run native in this test's process.
     LauncherOwnsTheProcess,
-    /// G6. No plant turns the gate off (run_ids.rs `Checked::runs`, run_parent.rs `clear`):
-    /// the control that runs an erroring fn has nothing to flip.
-    NoGatePlant,
+
 }
 
 impl fmt::Display for Gap {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Gap::MakeKeepsNoLir => "G1: the make path keeps no LIR (blaze-ladder run/make_one.rs `build_one` emits it at once)",
-            Gap::NoBstdInTheWorld => "G2: the simulated world's bstd is the fixture's stub (blaze-world fixture.rs)",
             Gap::NoHostCalls => "G3: the evaluator has no host-function seam and cannot place a HostTable (blaze-lir eval/data.rs `OUTSIDE`)",
-            Gap::NoUnwindNoAtomicsNoLibc => "G4: the evaluator refuses `invoke`, atomics and outside functions (blaze-lir eval.rs)",
             Gap::LauncherOwnsTheProcess => "G5: native code runs only in a launcher process: `run` returns under End::Return, but its stops, handlers, slot table and thread-local root are the process's (blaze-launch-rt run_mode.rs `run`)",
-            Gap::NoGatePlant => "G6: no plant turns the gate off (run_ids.rs `Checked::runs`)",
         })
     }
 }

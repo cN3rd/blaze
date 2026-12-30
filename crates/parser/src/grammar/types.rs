@@ -416,11 +416,6 @@ fn array_or_slice_type<S: Sink>(p: &mut Parser<'_, S>) {
     m.complete(p, kind);
 }
 
-fn at_out_type<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.at_contextual_kw(OUT_KW)
-        && !matches!(p.nth(1), L_ANGLE | COLON | BANG | LIFETIME_IDENT)
-        && TYPE_FIRST.contains(p.nth(1))
-}
 
 // test reference_type
 // type A = &();

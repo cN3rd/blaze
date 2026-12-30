@@ -168,17 +168,6 @@ impl Tape {
         }
         items
     }
-    pub(crate) fn try_list<T, E>(&self, sizes: RangeInclusive<usize>, label: &'static str,
-        mut element: impl FnMut(&Tape) -> T, mut emit: impl FnMut(T) -> Result<(), E>) -> Result<(), E> {
-        let (min, max) = sizes.into_inner();
-        assert!(min <= max, "the list `{label}` has an empty size range");
-        let stop = ((max - min) / 2 + 1).clamp(2, 16) as u64;
-        for len in 0..max {
-            if len >= min && !self.more(stop, label) { break; }
-            emit(element(self))?;
-        }
-        Ok(())
-    }
     pub fn int<T: Int>(&self, label: &'static str) -> T { T::draw_int(self, label) }
     pub fn int_in<T: Int>(&self, range: RangeInclusive<T>, label: &'static str) -> T {
         let (lo, hi) = (range.start().to_ordered(), range.end().to_ordered());

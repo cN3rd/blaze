@@ -318,7 +318,7 @@ pub(crate) fn negative() -> (World, Negative) {
 
 pub(crate) struct FailedImport {
     pub(crate) a: ItemKey,
-    pub(crate) a_child: ItemKey,
+
 }
 
 /// The edit property's least failing case (tape `1`):
@@ -335,7 +335,7 @@ pub(crate) fn failed_import(fresh: bool) -> (World, FailedImport) {
     if fresh {
         w.fun(a, "fresh", V::Priv);
     }
-    (w, FailedImport { a, a_child })
+    (w, FailedImport { a })
 }
 
 /// Every fixture's world: what the determinism property permutes.

@@ -435,7 +435,7 @@ pub(crate) struct CastCheck {
 /// A closure whose captures are analysed after selection (`closure_analyze`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PendingClosure {
-    pub return_site: Option<u32>,
+
     pub expr: ExprId,
     /// Where its signature's expectation came from (D148; rules/closure.rs `sig_from`).
     pub sig_from: crate::columns::SigFrom,
@@ -831,9 +831,7 @@ pub(crate) struct Machine<'b, 'w, 'c, W: World, C: TypeCtx> {
     /// Resolved implicit `using` arguments at call/method sites `(call, ordinal, binding, pass, target_ty)`.
     /// Written back sorted as `Checked::call_using_args`.
     pub call_using_args: Vec<(ExprId, u32, PatId, crate::columns::UsingPassMode, Ty)>,
-    /// Call/method sites whose callee declared trailing `using` parameters, keyed by call.
-    /// Resolved in `rules/using_regions.rs` after `select_all()`.
-    pub pending_using_calls: HashMap<ExprId, (ItemKey, TyList), foldhash::fast::FixedState>,
+
     /// Local binding -> owning region/allocator binding `(value_pat, region_pat)` from explicit
     /// `T in r` annotations and unique-region inference. Written back sorted as
     /// `Checked::local_region_owners`.
@@ -1080,7 +1078,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             default_fields: Vec::new(),
             index_mut: Vec::new(),
             call_using_args: Vec::new(),
-            pending_using_calls: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             local_region_owners: Vec::new(),
             typed_findings: Vec::new(),
             union_fields: Vec::new(),
@@ -2965,13 +2962,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         Ok(t)
     }
 
-    pub(crate) fn source_to_param(&self, call: ExprId, source: usize) -> usize {
-        self.bindings.source_to_param(call, source)
-    }
 
-    pub(crate) fn param_to_source(&self, call: ExprId, param: usize) -> usize {
-        self.bindings.param_to_source(call, param)
-    }
 
     // Snapshots: `DropGuard`s, so any early return rolls back.
 
