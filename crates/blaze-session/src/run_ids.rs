@@ -5905,7 +5905,6 @@ use super::{
     #[test]
     fn sync_parallel_walk_and_sharding_are_byte_identical_to_serial() {
         let storage = RunIdsStorage::default();
-        const PAR_ALLOC: std::alloc::Global = std::alloc::Global;
 
         struct SyncTreeEntry {
             name: Name,

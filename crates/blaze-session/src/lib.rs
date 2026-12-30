@@ -1392,7 +1392,6 @@ mod tests {
     use std::path::Path;
 
     const MANIFEST: &str = "[package]\nname = \"wide\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-    const MODULES: usize = 40;
 
     pub(crate) fn try_encode_fixture(
         kept: &blaze_engine::pages::Kept<'_>,
