@@ -382,12 +382,6 @@ impl Shared {
         self.ring();
     }
 
-    /// Puts `event` on the queue without ringing: for a run of events one [`Shared::ring`]
-    /// follows (the frames of one read of the daemon's socket: a launcher's start is some
-    /// two hundred frames, and a wake of the control thread for each was most of its time).
-    pub(crate) fn push(&self, event: Event) {
-        self.queue.push(event);
-    }
 
     /// Rings the control thread's bell: for what [`Shared::push`] queued, and for a row a stub
     /// pushed onto the waiters' ring. An atomic add and a kernel wake: what a stub in a signal

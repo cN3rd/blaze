@@ -84,11 +84,6 @@ pub unsafe fn deregister(at: usize, fde: usize) {
 #[cfg(test)]
 pub(crate) fn code_area() -> crate::sys::Code {
     use crate::sys::Code;
-    fn release(area: Code) {
-        // SAFETY: all test calls have returned or unwound and the later-declared run guards
-        // have deregistered the entries before this mapping is released.
-        unsafe { area.release() };
-    }
     let page = crate::sys::page().expect("page size");
     Code::map(page).expect("a code area")
 }

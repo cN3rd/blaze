@@ -240,11 +240,6 @@ pub(crate) struct DeferredCode(Code);
 
 impl DeferredCode {
     fn retiring(code: Code) -> Self {
-        fn release(code: Code) {
-            // SAFETY: either construction failed before publication or
-            // Driver::release required quiescence and Shared has no readers.
-            unsafe { code.release() };
-        }
         Self(code)
     }
 
@@ -460,10 +455,6 @@ impl Driver {
         Arc::clone(&self.shared)
     }
 
-    /// The rows stubs wait in: what the control thread answers through.
-    pub(crate) fn waiters(&self) -> &Waiters {
-        &self.shared.waiters
-    }
 
     /// The address of the code area's offset 0.
     pub fn base(&self) -> usize {
