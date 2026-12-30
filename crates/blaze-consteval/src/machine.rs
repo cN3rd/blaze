@@ -9,7 +9,6 @@ mod late;
 #[cfg(test)]
 mod late_tests;
 
-use core::alloc::Allocator;
 
 use blaze_air::const_eval_seam::{ConstTryFailure, ConstTryPayload};
 use blaze_build::code_hash::{self, FnCode, FnCodeHashError};

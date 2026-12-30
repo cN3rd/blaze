@@ -9,7 +9,6 @@
 //! while one is not made, blaze-build's layout refuses with `Missing` and caches nothing, and
 //! the evaluation returns it as a need ([`Stop::Need`]): nothing here checks it again.
 
-use core::alloc::Allocator;
 
 pub use blaze_build::layout::{IntRepr, LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, ValidRange};
 pub use blaze_ty::{PtrBytes, TargetLayout};

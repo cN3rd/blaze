@@ -24,7 +24,6 @@ use alloc::collections::TryReserveError;
 use alloc::string::String;
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::native::{Archive, TreePin};
-use core::fmt::Write as _;
 
 use alloc::string::ToString as _;
 use std::io::{Cursor, Read as _};

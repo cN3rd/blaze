@@ -11,7 +11,6 @@
 //! ([`crate::fetch`]).
 
 use core::fmt;
-use core::fmt::Write as _;
 
 use arrayvec::ArrayString;
 use sha2::Digest as _;

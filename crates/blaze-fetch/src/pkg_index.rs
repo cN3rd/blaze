@@ -33,7 +33,6 @@
 
 use core::cmp::Ordering;
 use core::fmt;
-use core::fmt::Write as _;
 
 use alloc::vec::Vec as OwnVec;
 

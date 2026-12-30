@@ -23,7 +23,6 @@
 use alloc::collections::TryReserveError;
 use alloc::string::ToString;
 use alloc::vec::Vec as CapVec;
-use core::fmt::Write as _;
 
 use super::record::{
     DRow, DepKind, FLAG_ARTIFACT, FLAG_DEFAULT_FEATURES, FLAG_OPTIONAL, FLAG_PUBLIC, FRow, Run,

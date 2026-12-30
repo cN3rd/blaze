@@ -24,7 +24,6 @@
 
 use alloc::string::String;
 use alloc::vec::Vec as CapVec;
-use core::fmt::Write as _;
 
 use super::line::{Bad, FIELDS, Field};
 

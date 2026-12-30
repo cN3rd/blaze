@@ -22,7 +22,6 @@
 
 
 use alloc::vec::Vec;
-use core::fmt::Write as _;
 
 use crate::pack::Sink;
 use crate::plan::Unit;

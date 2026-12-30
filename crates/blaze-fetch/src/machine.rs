@@ -17,7 +17,6 @@
 #![forbid(unsafe_code)]
 
 use core::fmt;
-use core::fmt::Write as _;
 
 use arrayvec::ArrayString;
 use blaze_machine::{

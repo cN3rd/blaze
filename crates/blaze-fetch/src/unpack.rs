@@ -15,7 +15,6 @@
 use alloc::collections::TryReserveError;
 use alloc::string::ToString as _;
 use alloc::{string::String as CapString, vec::Vec as CapVec};
-use core::fmt::Write as _;
 use std::io::Read as _;
 
 use alloc::vec::Vec;

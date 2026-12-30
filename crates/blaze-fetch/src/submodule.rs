@@ -16,7 +16,6 @@
 use crate::Oid;
 use alloc::vec::Vec as CapVec;
 use arrayvec::ArrayString;
-use core::fmt::Write as _;
 
 use crate::pack::{Mode, PackRefused, PackView};
 use crate::plan::{Unit, repo_url};

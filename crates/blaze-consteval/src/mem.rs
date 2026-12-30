@@ -8,7 +8,6 @@
 //!
 //! The machine sets the target pointer width before allocating any memory.
 
-use core::alloc::Allocator;
 
 use blaze_build::InstanceKey;
 use blaze_ids::bits::words_for;

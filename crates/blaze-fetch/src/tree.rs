@@ -16,7 +16,6 @@
 
 use alloc::{collections::TryReserveError, string::String, vec::Vec};
 use core::fmt;
-use core::fmt::Write as _;
 
 use alloc::vec::Vec as CapVec;
 pub use blaze_pack::tree::Kind;
