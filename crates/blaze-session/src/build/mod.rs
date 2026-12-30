@@ -638,9 +638,9 @@ pub(crate) fn validate_splits(
 /// [`crate::engine_check::CheckDemand::ReachableFromEntry`] (default for `blaze build`), Lane A
 /// already checks every body reachable from `run_roots` (`main`, `#[start]`, `#[no_mangle]`,
 /// `#[export_name]`, `#[used]`, `#[global_allocator]`, `#[panic_handler]`), skipping dead bodies.
-fn run_walk_and_completeness<'r, 'f, 'n, 's, 'a, 'm, D: blaze_core::Driver>(
+fn run_walk_and_completeness<'r, 'f, 'n, 's, 'a, 'm>(
     walk_inputs: &mut WalkInputs<'r, 'f, 'n>,
-    walk_state: &mut WalkState<'m, 'n, D>,
+    walk_state: &mut WalkState<'m, 'n>,
     package: &'r str,
     defer_target_bodies: bool,
     demand: crate::engine_check::CheckDemand<'r>,

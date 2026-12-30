@@ -787,8 +787,8 @@ fn body_ids_anchor_key(anchor: &[u8; DELTA_ANCHOR_BYTES]) -> blaze_cas::Key {
 
 /// The record `key` names, read in place: `None` when the store holds none (a miss). Any
 /// refusal of the store is `what`'s error (rule 3: never read as a miss).
-fn held_record<'m, D: blaze_core::Driver>(
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn held_record<'m>(
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     key: &blaze_cas::Key,
     what: &'static str,
 ) -> Result<Option<blaze_cas::plain::Lend<'m>>, StartError> {
@@ -801,8 +801,8 @@ fn held_record<'m, D: blaze_core::Driver>(
 /// The record the cache pointer `ptr` names, read in place: `None` when no pointer is kept or
 /// its target was let go (compaction over the cap, `LentError::TargetGone`: a miss, never a
 /// guess at another). Any other refusal of the store is `what`'s error.
-fn pointed_record<'m, D: blaze_core::Driver>(
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn pointed_record<'m>(
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     ptr: &blaze_cas::Key,
     what: &'static str,
 ) -> Result<Option<blaze_cas::plain::Lend<'m>>, StartError> {
@@ -817,8 +817,8 @@ fn pointed_record<'m, D: blaze_core::Driver>(
 
 /// `bytes` kept under `key` and the cache pointer `ptr` moved to it, unless it names `key`
 /// already. A refusal of the store is `what`'s error.
-fn point_record<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn point_record(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     ptr: &blaze_cas::Key,
     key: &blaze_cas::Key,
     bytes: &[u8],
@@ -839,8 +839,8 @@ fn point_record<D: blaze_core::Driver>(
     Ok(())
 }
 
-fn save_last_body_ids_if_moved<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn save_last_body_ids_if_moved(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     ptr: &blaze_cas::Key,
     root: ContentId,
     table: Key,
@@ -852,8 +852,8 @@ fn save_last_body_ids_if_moved<D: blaze_core::Driver>(
 
 /// The body ids the anchor `ptr` names: the engine root they were made for and their record.
 /// `None` on a miss (no anchor, a target let go, an anchor of another shape).
-fn load_last_body_ids<'m, D: blaze_core::Driver>(
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn load_last_body_ids<'m>(
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     ptr: &blaze_cas::Key,
 ) -> Result<Option<(ContentId, &'m [u8])>, StartError> {
     let Some(anchor) = pointed_record(lent, ptr, "reading the body ids' anchor")? else { return Ok(None) };
@@ -1423,8 +1423,8 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
     let ws_ptr = ws_anchor.map(|ws| body_ids_workspace_ptr(ws, standing.scope, toolchain, &tools));
     // Both anchors moved and rooted via `keep_run_ids_anchor` so reused `BZRC` shards survive
     // `Liveness::Reached` GC; each refusal is the command's error (rule 3; was dropped).
-    fn save_anchors<D: blaze_core::Driver>(
-        lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+    fn save_anchors(
+        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
         last_ptr: &blaze_cas::Key,
         ws_ptr: Option<&blaze_cas::Key>,
         root: ContentId,
@@ -1740,8 +1740,8 @@ struct DecodedNativeMemo<'w> {
     )>,
 }
 
-fn load_native_image_memo<'w, D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn load_native_image_memo<'w>(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     memo_key: &blaze_cas::Key,
     require_record: bool,
     replies: &'w crate::engine_native::NativeReplies,
@@ -1804,8 +1804,8 @@ fn load_native_image_memo<'w, D: blaze_core::Driver>(
     }
 }
 
-fn save_native_image_memo<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn save_native_image_memo(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     memo_key: &blaze_cas::Key,
     image_key: Key,
     send: Option<(
@@ -1864,8 +1864,8 @@ enum ScriptCKind {
 
 /// Classifies the build script whose run is `script_at` without touching any C toolchain or disk
 /// files (in-memory CAS lookup only).
-fn script_c_kind<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn script_c_kind(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     script_at: Key,
 ) -> Result<ScriptCKind, StartError> {
     let Some(lend) = held_record(lent, &blaze_cas::Key(script_at.0), "reading a build script's outputs for the native image memo")? else {
@@ -2850,8 +2850,8 @@ fn test_inventory_ptr(graph_out: ContentId) -> blaze_cas::Key {
     blaze_cas::Key(h.finish())
 }
 
-fn load_test_inventory_cache<'a, D: blaze_core::Driver>(
-    lent: &'a blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn load_test_inventory_cache<'a>(
+    lent: &'a blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     graph_out: ContentId,
     storage: &'a blaze_scope::resolve::ScopeStorage<'_>,
 ) -> Result<Option<&'a [u8]>, StartError> {
@@ -2860,8 +2860,8 @@ fn load_test_inventory_cache<'a, D: blaze_core::Driver>(
     Ok(Some(blaze_scope::resolve::aligned_ref(lend.bytes, storage)))
 }
 
-fn save_test_inventory_cache<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn save_test_inventory_cache(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     graph_out: ContentId,
     bytes: &[u8],
 ) -> Result<(), StartError> {
@@ -3514,7 +3514,7 @@ mod tests {
     fn workspace_body_ids_anchor_shares_across_worktrees() {
         use blaze_cas::plain::{Namespace, Settings as StoreSettings};
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = std::alloc::Global;
@@ -3524,7 +3524,7 @@ mod tests {
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open sim lent {nonce}") };
             lent
         };
-        let lent1 = open_lent(Sim::new(72, Faults::default()), 201);
+        let lent1 = open_lent(Sim::simulated(72), 201);
         let tools: [blaze_drive::Tool; blaze_drive::key::KINDS] =
             core::array::from_fn(|at| blaze_drive::Tool(blaze_ids::ContentId([u8::try_from(at).unwrap_or(u8::MAX); 32])));
         let tc = blaze_toolchain::ToolchainId([0x66; 32]);
@@ -3558,7 +3558,7 @@ mod tests {
     fn last_body_ids_anchor_round_trips_and_skips_redundant_writes() {
         use blaze_cas::plain::{Namespace, Settings as StoreSettings};
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = std::alloc::Global;
@@ -3568,7 +3568,7 @@ mod tests {
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open sim lent {nonce}") };
             lent
         };
-        let lent1 = open_lent(Sim::new(71, Faults::default()), 101);
+        let lent1 = open_lent(Sim::simulated(71), 101);
 
         let tools: [blaze_drive::Tool; blaze_drive::key::KINDS] =
             core::array::from_fn(|at| blaze_drive::Tool(blaze_ids::ContentId([u8::try_from(at).unwrap_or(u8::MAX); 32])));
@@ -3605,7 +3605,7 @@ mod tests {
     fn native_image_memo_covers_every_input_and_round_trips() {
         use blaze_cas::plain::{Namespace, Settings as StoreSettings};
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_drive::{Key, Kind, Name};
         use blaze_ids::ContentId;
         use crate::engine_native::{NativeLoadMode, StubFreePlatform as Platform};
@@ -3659,7 +3659,7 @@ mod tests {
         assert_ne!(with_script_a, with_script_b, "changing script out must move key");
         assert_ne!(with_script_a, with_c_moved, "changing checkout C package digest must move key");
 
-        let lent1 = open_lent(Sim::new(79, Faults::default()), 301);
+        let lent1 = open_lent(Sim::simulated(79), 301);
         let img_key = Key(ContentId([0x77; 32]));
         assert_eq!(super::load_native_image_memo(&lent1, &base, false, &replies).expect("an empty store's memo read"), None);
         super::save_native_image_memo(&lent1, &base, img_key, None).expect("the empty memo kept");
@@ -3734,7 +3734,7 @@ mod tests {
     fn test_inventory_delta_cache_persists_across_store_reopen() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_ids::ContentId;
         use crate::store::plain_place::{Facts, after_answer, config, open};
 
@@ -3749,7 +3749,7 @@ mod tests {
 
         let graph_out = ContentId::of("test inventory graph", b"g1");
         let payload = crate::run_names::TestsDeltaCache::encode(&[]).expect("encode empty BZTI");
-        let lent1 = open_lent(Sim::new(83, Faults::default()), 401);
+        let lent1 = open_lent(Sim::simulated(83), 401);
         assert!(super::load_test_inventory_cache(&lent1, graph_out, &inventory_cache).expect("an empty store's inventory").is_none());
         super::save_test_inventory_cache(&lent1, graph_out, payload.as_slice()).expect("the inventory kept");
         assert_eq!(super::load_test_inventory_cache(&lent1, graph_out, &inventory_cache).expect("the inventory read"), Some(payload.as_slice()));

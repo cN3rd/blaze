@@ -8,7 +8,7 @@ use std::os::fd::FromRawFd as _;
 
 use super::{
     BodyIds, Bounds, Builder, ByHash, CapVec, CasKey, Chosen, CodeStore, CodeSymbol, CompileDone,
-    CompileMade, CompileResult, ContentId, Deadline, Driver, Duration, EntryError, EntryForm,
+    CompileMade, CompileResult, ContentId, Deadline, Duration, EntryError, EntryForm,
     ExportLtoMachine, Form, Front, ItemKey, JitWorkerId, Lazy, LoopError, ParentError, Publication,
     TierUpDispatch, TierUpFront, TierUpOutcome, TierUpWorkerId, TieredPool, Vec, WireOut, WireSymbol,
     run_parent, tiered_jit_error, wire_out,
@@ -357,7 +357,7 @@ pub(super) struct SimPool<'t> {
     pub(super) fail_dispatch_symbol: Option<[u8; 32]>,
 }
 
-impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD> for SimPool<'t> {
+impl<'r, 'a, 'm, 't> TieredPool<'r, 'a, 'm, 't, SimFront> for SimPool<'t> {
     fn serve_procs(&mut self) -> Result<(), LoopError> {
         Ok(())
     }
@@ -366,7 +366,7 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
         &mut self,
         worker: JitWorkerId,
         job: run_parent::PooledJob,
-        _lazy: &mut Lazy<'r, TierUpFront<'m, SimFront, StoreD>, Chosen<'r>>,
+        _lazy: &mut Lazy<'r, TierUpFront<'m, SimFront>, Chosen<'r>>,
     ) -> Result<(), LoopError> {
         if self.fail_dispatch_symbol == Some(job.symbol) {
             return Err(tiered_jit_error(
@@ -418,7 +418,7 @@ impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD
         &mut self,
         worker: TierUpWorkerId,
         job: TierUpDispatch<'t>,
-        _lazy: &mut Lazy<'r, TierUpFront<'m, SimFront, StoreD>, Chosen<'r>>,
+        _lazy: &mut Lazy<'r, TierUpFront<'m, SimFront>, Chosen<'r>>,
     ) -> Result<bool, LoopError> {
         self.tier_up_dispatches += 1;
         {  self.in_flight_tier_ups.push((worker, job)); }

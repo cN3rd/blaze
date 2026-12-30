@@ -25,7 +25,51 @@
 use core::fmt;
 
 
-use blaze_core::{Done, Effect, FileName, IoError, MappingWrite, Tag};
+use blaze_core::FileName;
+use blaze_cas::storage::{MapWrite, Storage};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tag(pub u64);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IoError(pub String);
+
+impl fmt::Display for IoError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }
+}
+
+#[derive(Debug)]
+pub enum Effect {
+    MapWrite { file: FileName, len: u64, tag: Tag },
+    TruncateExisting { file: FileName, len: u64, tag: Tag },
+    SyncExisting { file: FileName, tag: Tag },
+    Rename { from: FileName, to: FileName, tag: Tag },
+    Remove { file: FileName, tag: Tag },
+}
+
+impl Effect {
+    pub fn run(&self, storage: &dyn Storage) -> Done {
+        fn path(file: &FileName) -> &std::path::Path { std::path::Path::new(file.as_str()) }
+        let result = match self {
+            Self::MapWrite { file, len, .. } => storage.map_write(path(file), *len).map(Done::MappedWrite),
+            Self::TruncateExisting { file, len, .. } => storage.truncate_existing(path(file), *len).map(|()| Done::Truncated),
+            Self::SyncExisting { file, .. } => storage.sync_existing(path(file)).map(|()| Done::Synced),
+            Self::Rename { from, to, .. } => storage.rename(path(from), path(to)).map(|()| Done::Renamed),
+            Self::Remove { file, .. } => storage.remove(path(file)).map(|()| Done::Removed),
+        };
+        result.unwrap_or_else(|error| Done::Failed(IoError(error.to_string())))
+    }
+}
+
+#[derive(Debug)]
+pub enum Done {
+    MappedWrite(MapWrite),
+    Truncated,
+    Synced,
+    Renamed,
+    Removed,
+    Failed(IoError),
+}
 
 /// What a reservation's scratch name adds to its key's: `<key>.part-<tag>`.
 pub(crate) const PART: &str = ".part-";
@@ -78,7 +122,7 @@ pub enum Next {
     /// Submit this effect, then answer it.
     Ask(Effect),
     /// The file's bytes: write the record into them, then finish or abandon.
-    Write(MappingWrite),
+    Write(MapWrite),
     /// The record is under its key, durable.
     Stored,
     /// The reservation is undone.
@@ -241,7 +285,7 @@ impl Reserve {
 
     /// The record is the first `len` bytes of `mapping`: it is dropped (unmapped, its bytes in
     /// the page cache), and the effect that begins making them the key's is handed back.
-    pub fn finish(&mut self, mapping: MappingWrite, len: u64) -> Result<Effect, ReserveError> {
+    pub fn finish(&mut self, mapping: MapWrite, len: u64) -> Result<Effect, ReserveError> {
         if self.step != Step::Mapped {
             return Err(self.error(Why::NotNow));
         }
@@ -257,7 +301,7 @@ impl Reserve {
     /// Undo the reservation, at any step before the record is stored: the mapping (if the
     /// caller holds it) is dropped and the scratch file removed. `None` once stored or
     /// abandoned, or while an effect is in flight (answer it first).
-    pub fn abandon(&mut self, mapping: Option<MappingWrite>) -> Option<Effect> {
+    pub fn abandon(&mut self, mapping: Option<MapWrite>) -> Option<Effect> {
         drop(mapping);
         match self.step {
             Step::Stored | Step::Abandoned | Step::Removing => None,
@@ -274,10 +318,7 @@ impl Reserve {
 #[cfg(test)]
 mod tests {
     use super::{Done, Effect, FileName, Next, Plant, Reserve, Tag, Why};
-    use blaze_core::{
-        Completion, run_until_idle,
-        sim::{Faults, Sim},
-    };
+    use blaze_cas::storage::{FaultStorage, StdStorage, Storage};
 
     fn ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
         result.expect("reservation test fixture")
@@ -292,13 +333,8 @@ mod tests {
     }
 
     /// One effect run to its completion in `driver`.
-    fn ask(driver: &mut impl blaze_core::Driver, effect: Effect) -> Done {
-        let mut effects = vec![effect];
-        let mut got = None;
-        ok(run_until_idle(driver, &mut effects, |Completion { done, .. }, _| {
-            got = Some(done);
-        }));
-        some(got)
+    fn ask(driver: &dyn Storage, effect: Effect) -> Done {
+        effect.run(driver)
     }
 
     /// The whole protocol on this machine's driver: the record is under its key, the
@@ -311,19 +347,19 @@ mod tests {
             .tempdir_in(".")
             .expect("reservation test root");
         ok(std::fs::create_dir_all(root.path().join("records")));
-        let mut driver = ok(blaze_core::native(root.path(), 2));
+        let driver = StdStorage::new(root.path());
         let record: Vec<u8> = (0..300_000u32).map(|i| ok(u8::try_from(i % 251))).collect();
         let (mut reserve, first) = Reserve::new(name("records/k9"), 1 << 20, Tag(3));
-        let mut next = ask(&mut driver, first);
+        let mut next = ask(&driver, first);
         loop {
             next = match reserve.answer(next) {
                 Ok(Next::Write(mut mapping)) => {
                     mapping.bytes_mut()[..record.len()].copy_from_slice(&record);
                     let len = ok(u64::try_from(record.len()));
                     let effect = ok(reserve.finish(mapping, len));
-                    ask(&mut driver, effect)
+                    ask(&driver, effect)
                 }
-                Ok(Next::Ask(effect)) => ask(&mut driver, effect),
+                Ok(Next::Ask(effect)) => ask(&driver, effect),
                 Ok(Next::Stored) => break,
                 Ok(Next::Abandoned) => panic!("abandoned"),
                 Err(error) => panic!("{error}"),
@@ -348,8 +384,8 @@ mod tests {
         use rand::{RngExt as _, SeedableRng as _};
 
         let fail_one_in = if seed % 3 == 0 { 0 } else { 6 };
-        let mut sim = Sim::new(seed, Faults { fail_one_in, ..Faults::default() });
-        let mut rng = blaze_core::sim::Rng::seed_from_u64(seed);
+        let sim = FaultStorage::seeded(seed);
+        let mut rng = rand_xoshiro::SplitMix64::seed_from_u64(seed);
         let key = name("records/k");
         // Rooms around a sector and a page, and up to a few of them.
         let room = rng.random_range(1u64..=40_000);
@@ -369,7 +405,9 @@ mod tests {
                 break;
             }
             asked += 1;
-            let done = ask(&mut sim, effect);
+            let done = if fail_one_in != 0 && rng.random_range(0..fail_one_in) == 0 {
+                Done::Failed(super::IoError("injected fault".into()))
+            } else { ask(&sim, effect) };
             next = match reserve.answer(done) {
                 Ok(Next::Ask(effect)) => Some(effect),
                 Ok(Next::Write(mut mapping)) => {
@@ -388,7 +426,8 @@ mod tests {
             };
         }
         sim.crash();
-        let left = sim.exists(&key).then(|| sim.contents(&key));
+        let path = std::path::Path::new(key.as_str());
+        let left = sim.exists(path).then(|| sim.contents(path));
         Ran { stored, record, left }
     }
 
@@ -423,9 +462,9 @@ mod tests {
 
     #[test]
     fn a_record_longer_than_its_room_is_refused() {
-        let mut sim = Sim::new(1, Faults::default());
+        let sim = FaultStorage::seeded(1);
         let (mut reserve, first) = Reserve::new(name("records/k2"), 10, Tag(1));
-        let done = ask(&mut sim, first);
+        let done = ask(&sim, first);
         let Ok(Next::Write(mapping)) = reserve.answer(done) else { panic!("no mapping") };
         let refused = reserve.finish(mapping, 11).expect_err("too long");
         assert_eq!(refused.why, Why::TooLong { len: 11, room: 10 });
@@ -433,15 +472,15 @@ mod tests {
 
     #[test]
     fn an_abandoned_reservation_leaves_nothing() {
-        let mut sim = Sim::new(2, Faults::default());
+        let sim = FaultStorage::seeded(2);
         let tmp = name("records/k3.part-1");
         let (mut reserve, first) = Reserve::new(name("records/k3"), 4096, Tag(1));
-        let done = ask(&mut sim, first);
+        let done = ask(&sim, first);
         let Ok(Next::Write(mut mapping)) = reserve.answer(done) else { panic!("no mapping") };
         mapping.bytes_mut().fill(9);
         let remove = some(reserve.abandon(Some(mapping)));
-        let done = ask(&mut sim, remove);
+        let done = ask(&sim, remove);
         assert!(matches!(reserve.answer(done), Ok(Next::Abandoned)));
-        assert!(!sim.exists(&tmp) && !sim.exists(&name("records/k3")));
+        assert!(!sim.exists(std::path::Path::new(tmp.as_str())) && !sim.exists(std::path::Path::new("records/k3")));
     }
 }

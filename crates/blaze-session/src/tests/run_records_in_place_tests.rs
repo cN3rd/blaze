@@ -9,7 +9,7 @@
 
 use blaze_cas::plain::{Lent, NotInPlace, Settings as StoreSettings};
 use blaze_core::FileName;
-use blaze_core::sim::{Faults, Sim};
+use blaze_cas::storage::StoreDriver as Sim;
 use blaze_drive::{Input, Key, Name};
 use blaze_fetch::Mode;
 use blaze_fetch::pack::{Builder, Kind as PackKind, Limits as PackLimits, PackView};
@@ -141,7 +141,7 @@ fn process(sim: Sim, n: u64) -> Lent<Sim, StoreAlloc> {
 
 /// The command's store over the simulation, counting its gets.
 struct Placed<'m> {
-    place: PlainPlace<'m, Sim>,
+    place: PlainPlace<'m>,
     gets: u32,
 }
 
@@ -192,7 +192,7 @@ impl<'m> Store<'m> for Placed<'m> {
 #[test]
 fn the_runs_reader_reads_each_crates_sections_in_place() {
     let crates = stored();
-    let lent = process(Sim::new(41, Faults::default()), 1);
+    let lent = process(Sim::simulated(41), 1);
     let mut store = Placed { place: PlainPlace::new(&lent, false), gets: 0 };
     for one in crates.iter() {
         if let Err(e) = store.put(one.input.at, &one.whole) {
@@ -261,7 +261,7 @@ fn a_record_still_in_the_arena_is_refused_by_name() {
     let g: std::alloc::Global = std::alloc::Global;
     let crates = stored();
     let cfg = config(FileName::new("store").expect("a name"), &StoreSettings::default(), Facts { boot: Some(1), nonce: 9101 }, g);
-    let driven = blaze_cas::plain::Driven::with(Sim::new(43, Faults::default()), std::path::Path::new("/"), cfg, g).expect("the store opens");
+    let driven = blaze_cas::plain::Driven::with(Sim::simulated(43), std::path::Path::new("/"), cfg, g).expect("the store opens");
     let lent = Lent::with_visibility(driven, g, blaze_cas::plain::Visibility::AfterCommit);
     let mut store = Placed { place: PlainPlace::new(&lent, false), gets: 0 };
     let one = &crates[2];
@@ -282,7 +282,7 @@ fn a_record_still_in_the_arena_is_refused_by_name() {
 
     // Companion check under the live `Visibility::InArena` default: the uncommitted put is read
     // directly from the 16-byte-aligned shared arena with zero copies.
-    let live = process(Sim::new(43, Faults::default()), 2);
+    let live = process(Sim::simulated(43), 2);
     let mut live_store = Placed { place: PlainPlace::new(&live, false), gets: 0 };
     if let Err(e) = live_store.put(one.input.at, &one.whole) {
         panic!("the put: {e}");
@@ -380,7 +380,7 @@ fn a_tree_opens_at_the_first_read_of_a_text_from_it() {
 #[test]
 fn exports_cache_serves_repeat_reads_without_store_gets() {
     let crates = stored();
-    let lent = process(Sim::new(47, Faults::default()), 1);
+    let lent = process(Sim::simulated(47), 1);
     let mut store = Placed { place: PlainPlace::new(&lent, false), gets: 0 };
     for one in crates.iter() {
         if let Err(e) = store.put(one.input.at, &one.whole) {

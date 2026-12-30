@@ -19,7 +19,7 @@ pub(super) type List<T> = std::vec::Vec<T>;
 
 /// The command's store on the checkout `ws`, opened as `blaze why` opens it (engine_why.rs
 /// `explain`), handed to `f`, then committed: what `f` put and pinned is visible to the next.
-pub(super) fn with_store<R>(io: &TestWorld, f: impl for<'m, 'r, 's> FnOnce(&'s mut crate::store::CommandStore<'m, 'r, blaze_core::Native>, &engine_check::Opts<'_>, &'m crate::store::CommandLent) -> R) -> R {
+pub(super) fn with_store<R>(io: &TestWorld, f: impl for<'m, 'r, 's> FnOnce(&'s mut crate::store::CommandStore<'m, 'r>, &engine_check::Opts<'_>, &'m crate::store::CommandLent) -> R) -> R {
     let opts = super::engine_check_tests::opts(io, 2, false);
     let frame = opts.frame;
     let mut err = std::vec::Vec::new();

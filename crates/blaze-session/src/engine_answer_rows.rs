@@ -3,7 +3,7 @@
 
 use core::fmt;
 
-use blaze_core::Driver;
+
 use blaze_drive::{Key, Name};
 use std::vec::Vec;
 
@@ -135,8 +135,8 @@ fn scope_owned_keys_into(name: Name, record: Key, bytes: &[u8], out: &mut Vec<bl
 /// Enforces strict bottom-up Merkle visibility: no answer page, `beside` index, or reach root may
 /// ever reference a `CrateScope` record unless both the record itself and 100% of its owned child
 /// records are already present in `lent`.
-fn verify_scope_record_owned<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn verify_scope_record_owned(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: Name,
     record: Key,
     out: &mut Vec<blaze_cas::Key>,
@@ -163,8 +163,8 @@ fn verify_scope_record_owned<D: Driver>(
 /// Append every indirect record the row needs and verify it in this store generation.
 /// Return the scope side-index prefix length and whether this is a shared signature.
 /// The page publisher flattens this list because GC follows only one index.
-pub(crate) fn verify_page_record<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn verify_page_record(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: Name,
     record: Key,
     out: &mut Vec<blaze_cas::Key>,

@@ -129,11 +129,11 @@ fn datum_input<'a>(symbol: Symbol, datum: &blaze_code::datum::DatumView<'a>) -> 
     clippy::too_many_arguments,
     reason = "assembles a BZEX01 boot image plus optional embedded BNL2 native library into BZBA01"
 )]
-pub(super) fn boot_image<D: blaze_core::Driver>(
+pub(super) fn boot_image(
     native_ask: &NativeAsk<'_>,
     target: TargetTriple,
     native_send: Option<NativeSend<'_>>,
-    state: &WalkState<'_, '_, D>,
+    state: &WalkState<'_, '_>,
     roots: &Roots,
     builder: &Builder,
     names: NamesRecords<'_>,

@@ -697,13 +697,13 @@ pub(crate) trait Refuse {
 /// Bridges `TestCache` with the command-thread `entered_sink` and `read_sink` so newly resolved
 /// function metadata and checkout-relative reads are flushed into `TestCache` before
 /// `Answers::answer` computes the run's address.
-struct CacheAnswers<'a, 'c, 'm, D: blaze_core::Driver> {
-    cache: &'c mut crate::test_cache::TestCache<'a, 'm, D>,
+struct CacheAnswers<'a, 'c, 'm> {
+    cache: &'c mut crate::test_cache::TestCache<'a, 'm>,
     sink: &'c RefCell<Vec<(SuiteId, crate::test_cache::EnteredFn)>>,
     read_sink: &'c RefCell<Vec<(SuiteId, crate::test_cache::RecordedRead)>>,
 }
 
-impl<'a, D: blaze_core::Driver> CacheAnswers<'a, '_, '_, D> {
+impl<'a> CacheAnswers<'a, '_, '_> {
     fn drain_sink(&mut self) {
         let mut drained = self.sink.borrow_mut();
         for (suite, entry) in drained.iter() {
@@ -718,7 +718,7 @@ impl<'a, D: blaze_core::Driver> CacheAnswers<'a, '_, '_, D> {
     }
 }
 
-impl<D: blaze_core::Driver> Answers for CacheAnswers<'_, '_, '_, D> {
+impl Answers for CacheAnswers<'_, '_, '_> {
     fn answer<'s>(&'s mut self, suite: SuiteId, test: TestId, entered: &[FnName], reads: &[ReadName], digests: &mut std::vec::Vec<(ReadName, ReadDigest)>) -> Result<(Address, AtAddress<'s>), RunError> {
         self.drain_sink();
         self.cache.answer(suite, test, entered, reads, digests)
@@ -786,17 +786,17 @@ impl<'w> TestTuiBridge<'w> {
 /// Continue driving an already-begun [`TestLoop`] whose initial `Effect::Look`s have been
 /// resolved and whose pending `Effect::Run`s are in `out`.
 #[expect(clippy::too_many_arguments, reason = "the driver's edge: each argument one seam of it")]
-fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes, D: blaze_core::Driver>(
+fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes>(
     machine: &mut TestLoop<'a, 'r>,
     mut out: Vec<Effect>,
     steps_left: usize,
     most: usize,
     runner: &mut Runner<Z>,
     refuse: &mut dyn Refuse,
-    cache: &mut crate::test_cache::TestCache<'a, 'm, D>,
+    cache: &mut crate::test_cache::TestCache<'a, 'm>,
     entered_sink: &RefCell<Vec<(SuiteId, crate::test_cache::EnteredFn)>>,
     read_sink: &RefCell<Vec<(SuiteId, crate::test_cache::RecordedRead)>>,
-    on_run: &mut dyn FnMut(u32, &mut crate::test_cache::TestCache<'a, 'm, D>) -> Result<(), DriveError>,
+    on_run: &mut dyn FnMut(u32, &mut crate::test_cache::TestCache<'a, 'm>) -> Result<(), DriveError>,
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
     mut tui: Option<&mut TestTuiBridge<'_>>,
 ) -> Result<Status, DriveError> {
@@ -885,9 +885,9 @@ fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes, D: blaze_core::Driver>(
     Err(DriveError::Steps { most })
 }
 
-fn look_test_pass<D: blaze_core::Driver>(
+fn look_test_pass(
     machine: &TestLoop<'_, '_>,
-    cache: &crate::test_cache::TestCache<'_, '_, D>,
+    cache: &crate::test_cache::TestCache<'_, '_>,
     suite: SuiteId,
     test: TestId,
     row: u32,
@@ -2454,7 +2454,7 @@ fn multi_suite_drive_error(err: MultiSuiteError) -> DriveError {
 type TestPool<'p, 's, 'n> = (&'p MultiSuitePool<'s, 'n>, u32, usize, usize, usize);
 
 struct FlushCodes<'m, 's, 'h> {
-    codes: Option<HomeCodeStore<'m, blaze_core::Native>>,
+    codes: Option<HomeCodeStore<'m>>,
     suite_cache: &'s RefCell<suite_cache::SuiteCache<'h>>,
     symbol: [u8; 32],
 }
@@ -4615,19 +4615,19 @@ pub(crate) struct SuiteSpec<'s> {
 }
 
 /// Outcome of the pure `TestCache` + `TestLoop` planning pass ([`prepare_suites`]).
-pub(crate) enum PreparedSuites<'a, 'm, D: blaze_core::Driver> {
+pub(crate) enum PreparedSuites<'a, 'm> {
     /// Every targeted test hit `TestCache` (or was ignored/filtered/empty): `TestCache` has
     /// already committed and printed the closing line with zero code workers, zero launcher
     /// spawns, zero `$TMPDIR` syscalls, and zero native-image / names-record setup.
     Done(Status),
     /// At least one test requires execution; only suites where [`DirtySuites::is_suite_dirty`] is
     /// `true` need `Suite` materialization (`image_for`, `crates_of`, `names_in`, `package_run`).
-    Dirty(DirtySuites<'a, 'm, D>),
+    Dirty(DirtySuites<'a, 'm>),
 }
 
 /// State carried from the pure `TestCache` pass into dirty-test execution ([`DirtySuites::run`]).
-pub(crate) struct DirtySuites<'a, 'm, D: blaze_core::Driver> {
-    cache: crate::test_cache::TestCache<'a, 'm, D>,
+pub(crate) struct DirtySuites<'a, 'm> {
+    cache: crate::test_cache::TestCache<'a, 'm>,
     machine: TestLoop<'a, 'a>,
     pending_runs: Vec<Effect>,
     locations: Vec<Location>,
@@ -4642,7 +4642,7 @@ pub(crate) struct DirtySuites<'a, 'm, D: blaze_core::Driver> {
     explicit_process_mode: bool,
 }
 
-impl<'a, 'm, D: blaze_core::Driver> DirtySuites<'a, 'm, D> {
+impl<'a, 'm> DirtySuites<'a, 'm> {
     /// Attaches check's standing frozen `BZFZ` dependency head store so every suite's
     /// [`SharedLazyFront`] and workspace binary server serves pre-frozen dependency heads directly
     /// from CAS without re-lowering `core`/`alloc`/`std`/dep signatures.
@@ -4709,7 +4709,7 @@ fn moved_postings<'a>(
 }
 
 #[expect(clippy::too_many_arguments, reason = "sans-IO test-cache preparation core with OpenOpts")]
-pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
+pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
     specs: &[SuiteSpec<'a>],
     ids: &RunIds<'_>,
     certificate: &crate::start_list::Certificate,
@@ -4717,12 +4717,12 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     config: LoopConfig<'a>,
     check_errors: u32,
     args: &[&str],
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     opts: crate::test_cache::OpenOpts<'a, '_>,
     now: &dyn Fn() -> Nanos,
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
     storage: &'a SuitePrepStorage<'a>,
-) -> Result<PreparedSuites<'a, 'm, D>, DriveError> {
+) -> Result<PreparedSuites<'a, 'm>, DriveError> {
     #[cfg(test)]
     let ignore_grants = opts.plant == crate::test_cache::TestCachePlant::IgnoreGrantsDigest;
     let (mut cache, heads_vec, postings_list, moved) =
@@ -4901,7 +4901,7 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     }))
 }
 
-impl<'a, 'm> DirtySuites<'a, 'm, blaze_core::Native> {
+impl<'a, 'm> DirtySuites<'a, 'm> {
     /// Executes the remaining dirty tests across the materialized dirty suites (`Some(Suite)` for
     /// every suite where [`Self::is_suite_dirty`] is `true`, `None` for clean cached suites),
     /// spawning code workers only when `CODES == Pooled` and more than one dirty test runs in
@@ -5089,9 +5089,9 @@ fn pooled<'h, 'id: 'h, 'p>(
 /// its suite cache, once per suite (`loaded`), on a host with a sandbox. A row or suite outside
 /// the selection and a refused or malformed verified record are returned, never read as nothing
 /// verified (rule 3); a suite with no suite cache (`None`: none was built for it) loads nothing.
-fn load_suite_verified_once<D: blaze_core::Driver>(
+fn load_suite_verified_once(
     flat: u32,
-    active_cache: &mut crate::test_cache::TestCache<'_, '_, D>,
+    active_cache: &mut crate::test_cache::TestCache<'_, '_>,
     locations: &[Location],
     loaded: &mut [bool],
     suite_caches: &[Option<RefCell<suite_cache::SuiteCache<'_>>>],
@@ -5297,7 +5297,7 @@ impl crate::jit_test_runner::RowSfiProbe for LiveRowSfiProbe<'_, '_, '_> {
 }
 
 #[expect(clippy::too_many_arguments, reason = "the command supplies the dirty test loop, records, and specific runtime capabilities")]
-fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
+fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
     err: &Mutex<&mut (dyn std::io::Write + Send)>,
     suites: &[Option<Suite<'_, 'h>>],
     fronts: &[SuiteFront],
@@ -5305,7 +5305,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     bins: &[crate::test_bins::BinSuite<'a, 'h>], ids: &ReadableRunIds<'id>, typed: crate::engine_body_record::TypedFrom<'h>, certificate: crate::start_list::Certificate, config: LoopConfig<'r>,
     args: &[&str], grants_wire: Option<&str>, lent: &CommandLent, watch: &dyn Watch, make_watch: blaze_ladder::run::make_one::MakeWatch<'static>,
     pool: Option<TestPool<'p, 's, 'n>>, machine: &mut TestLoop<'a, 'r>, pending_runs: Vec<Effect>,
-    steps_left: usize, most: usize, locations: &[Location], prior_not_kept: &[bool], suite_meta: &[SuiteTuiMeta], nocapture: bool, explicit_process_mode: bool, cache: &mut crate::test_cache::TestCache<'a, 'm, D>,
+    steps_left: usize, most: usize, locations: &[Location], prior_not_kept: &[bool], suite_meta: &[SuiteTuiMeta], nocapture: bool, explicit_process_mode: bool, cache: &mut crate::test_cache::TestCache<'a, 'm>,
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
 ) -> Result<Status, DriveError> {
 
@@ -5486,7 +5486,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         loaded.resize(suites.len(), false);
         loaded
     };
-    let mut on_run = |flat: u32, active_cache: &mut crate::test_cache::TestCache<'a, 'm, D>| {
+    let mut on_run = |flat: u32, active_cache: &mut crate::test_cache::TestCache<'a, 'm>| {
         load_suite_verified_once(flat, active_cache, locations, verified_loaded.as_mut_slice(), suite_caches.as_slice())
     };
     let mut tui_bridge = if watch.paths()

@@ -4444,7 +4444,7 @@ use super::{
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), Facts { boot: Some(1), nonce: 37 }, alloc).expect("store");
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
 
-        let make_unopened = |idx: usize, store: &mut CommandStore<'_, '_, blaze_core::Native>| -> Unopened {
+        let make_unopened = |idx: usize, store: &mut CommandStore<'_, '_>| -> Unopened {
             let krate = keys[idx];
             let name = scope_name(krate);
             let out = ContentId::of("front_load advance_snapshot test out", &krate.0.0);

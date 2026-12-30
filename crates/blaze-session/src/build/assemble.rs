@@ -757,8 +757,8 @@ pub(super) struct AssembledProgram<'p> {
 }
 
 /// Emits the `Special::Getter` and `Special::Ender` TLS runtime records into `codes`.
-fn emit_tls_specials_into_codes<D: blaze_core::Driver>(
-    codes: &mut HomeCodeStore<'_, D>,
+fn emit_tls_specials_into_codes(
+    codes: &mut HomeCodeStore<'_>,
     builder: &blaze_ladder::code_records::Builder,
 ) -> Result<(CodeKey, CodeKey), CliError> {
     let getter = make_special(Special::Getter, builder, codes).map_err(|why| {
@@ -785,10 +785,10 @@ fn emit_tls_specials_into_codes<D: blaze_core::Driver>(
 /// `RowKind::ThreadLocal` row exists, skips any serial full-program CAS scan and defers
 /// `code_touches_tls` detection into the parallel `assemble_export_rows` pass (Rule 100).
 #[inline(never)]
-pub(super) fn emit_tls_specials_if_row_present<D: blaze_core::Driver>(
+pub(super) fn emit_tls_specials_if_row_present(
     walk: &Walk,
     outcomes_len: usize,
-    codes: &mut HomeCodeStore<'_, D>,
+    codes: &mut HomeCodeStore<'_>,
     builder: &blaze_ladder::code_records::Builder,
 ) -> Result<Option<(CodeKey, CodeKey)>, CliError> {
     if (0..outcomes_len).any(|row| walk.kind(row) == RowKind::ThreadLocal) {
@@ -1400,7 +1400,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
     clippy::too_many_arguments,
     reason = "export assemble phase pre-resolves store slices and delegates to parallel or serial row assembly"
 )]
-pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
+pub(super) fn assemble_export_rows<'p, 'n>(
     workers: core::num::NonZeroU32,
     root: &Path,
     crates: run_names::RunCrates<'_>,
@@ -1413,8 +1413,8 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
         SharedTyping<crate::engine_body_record::StoreTyped<'n>>,
     >,
     records: &'n blaze_ladder::front2::source::Records<'n>,
-    lent: &'p blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    codes: &'p HomeCodeStore<'_, D>,
+    lent: &'p blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    codes: &'p HomeCodeStore<'_>,
     builder: &blaze_ladder::code_records::Builder,
     outcomes: &'p [RowOutcome],
     tls_keys: Option<(CodeKey, CodeKey)>,

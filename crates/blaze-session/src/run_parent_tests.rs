@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use blaze_cas::plain::{Liveness, Settings as StoreSettings};
 use blaze_code::record::{Space, Target};
 use blaze_core::FileName;
-use blaze_core::sim::{Faults, Sim};
+use blaze_cas::storage::StoreDriver as Sim;
 use blaze_ladder::body_ids::{BodyId, DeclaredList, EntryBuffer, Make, Read, RowKind};
 use blaze_ladder::code_records::MemoryStore;
 use blaze_ladder::run::special::EntryForm as LineForm;
@@ -2475,7 +2475,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     let settings = StoreSettings { trusted_writer: crate::store::TRUSTED_BUILDER, ..StoreSettings::default() };
     let mut cfg = config(FileName::new("store").expect("dir"), &settings, Facts { boot: Some(1), nonce: 19 }, alloc);
     cfg.liveness = Liveness::Reached;
-    let lent = open(Sim::new(52, Faults::default()), cfg, alloc).expect("open opt store");
+    let lent = open(Sim::simulated(52), cfg, alloc).expect("open opt store");
     let isa = builder().isa;
     let machine = portable_opt_machine(isa);
     let producer = crate::producers::lto_producer_id(&builder()).expect("LTO producer");

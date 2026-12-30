@@ -26,7 +26,7 @@ use blaze_cas::plain::{INDEX_KEYS_MOST, Lent, LentError, Namespace, ROOT_LIFE_NS
 use blaze_code::datum::DatumView;
 use blaze_code::record::{Space, Symbol as CodeSymbol};
 use blaze_tier::record::{RecordView, RelocKind, read as read_record};
-use blaze_core::Driver;
+
 use foldhash::fast::FixedState as BuildKeyHasher;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -662,9 +662,9 @@ impl VerifiedCache {
     /// Loads `closed` (if `closed_crates_digest` matches) and `workspace` (if `cert` also matches)
     /// from the store under `id`. Returns `Ok((0, 0))` on genuine cold miss or digest mismatch;
     /// corrupt payloads or store I/O failures return `Err(CacheError)`.
-    pub(crate) fn load_split<D: Driver>(
+    pub(crate) fn load_split(
         &mut self,
-        lent: &Lent<D, StoreAlloc>,
+        lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
         id: ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
@@ -675,9 +675,9 @@ impl VerifiedCache {
 
     /// Persists and pins `closed` + `workspace` under `(id, cert, closed_crates_digest)` when
     /// `self.dirty` is set and at least one pair is present.
-    pub(crate) fn save_split<D: Driver>(
+    pub(crate) fn save_split(
         &self,
-        lent: &Lent<D, StoreAlloc>,
+        lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
         id: ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
@@ -901,8 +901,8 @@ pub(crate) fn bin_cache_id(package: &str, bin_name: &str, key: blaze_ids::id::Cr
 /// Returns `Ok((0, 0))` only on a genuine cold miss (no pointer or certificate mismatch); store
 /// I/O errors, dangling pointers, wrong tags, and corrupt `BZTV` payloads are returned as typed
 /// errors.
-pub(crate) fn load_verified_by_id<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn load_verified_by_id(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     id: ContentId,
     certificate: &crate::start_list::Certificate,
     into_closed: &mut Set<([u8; 32], [u8; 32]), FixedState>,
@@ -927,8 +927,8 @@ struct VerifiedRead {
 /// genuine miss (no pointer, or the record was written under another `closed_crates_digest`);
 /// a store refusal, a pointer naming a missing record, a record of another tag and a payload
 /// that does not decode are typed errors (rule 3), never read as a miss.
-fn read_verified<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn read_verified(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     id: ContentId,
     cert: [u8; 32],
     closed_crates_digest: [u8; 32],
@@ -957,7 +957,7 @@ fn read_verified<D: Driver>(
 /// record), without copying or lending its bytes. Prevents pinning absent/pre-swept keys in a root
 /// index (`Driven::root_names_held`).
 /// Any other refusal of the probe is returned, never read as "not held" (rule 3).
-fn cas_key_held<D: Driver>(lent: &Lent<D, StoreAlloc>, key: &CasKey) -> Result<bool, LentError> {
+fn cas_key_held(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, key: &CasKey) -> Result<bool, LentError> {
     match lent.tag_of(key) {
         Ok(Some(_)) => Ok(true),
         Ok(None) => Ok(false),
@@ -968,7 +968,7 @@ fn cas_key_held<D: Driver>(lent: &Lent<D, StoreAlloc>, key: &CasKey) -> Result<b
 
 /// Keeps in `pairs` (in order) the pairs whose both keys [`cas_key_held`] says are held; the
 /// first refused probe is returned with `pairs` partly kept.
-fn keep_held_pairs<D: Driver>(lent: &Lent<D, StoreAlloc>, pairs: &mut Vec<([u8; 32], [u8; 32])>) -> Result<(), LentError> {
+fn keep_held_pairs(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, pairs: &mut Vec<([u8; 32], [u8; 32])>) -> Result<(), LentError> {
     let mut kept = 0;
     for at in 0..pairs.len() {
         let (ik, ck) = pairs[at];
@@ -984,8 +984,8 @@ fn keep_held_pairs<D: Driver>(lent: &Lent<D, StoreAlloc>, pairs: &mut Vec<([u8; 
 /// Persists verified `(instance_key, content_key)` pairs (`BZTV`) for an arbitrary standalone cache
 /// `id` under today's exact `certificate`, pinning both the `BZTV` metadata and every held code
 /// pointer/content record under `test.<id>` so background GC never sweeps warm compiled code.
-pub(crate) fn save_verified_by_id<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn save_verified_by_id(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     id: ContentId,
     certificate: &crate::start_list::Certificate,
     closed_pairs: impl Iterator<Item = ([u8; 32], [u8; 32])>,
@@ -1186,7 +1186,7 @@ pub(crate) fn result_slot_key(address: Address, slot: Slot) -> CasKey {
 
 /// Both the pre-run lookup and the post-run filing decision require a reusable pass.
 /// Only an absent slot is a miss. A pass rejected by `result::file` cannot attest a hit.
-fn read_pass<D: Driver>(lent: &Lent<D, StoreAlloc>, test: TestId, address: Address) -> Result<Option<result::Passed>, RunError> {
+fn read_pass(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, test: TestId, address: Address) -> Result<Option<result::Passed>, RunError> {
     let slot = Slot::Pass;
     let Some(record) = lent.get(&result_slot_key(address, slot))
         .map_err(|why| RunError::ResultStore { test, slot, why })? else {
@@ -2244,8 +2244,8 @@ impl SuiteSlot<'_> {
 }
 
 /// CAS-backed incremental cache for all suites in one `blaze test` invocation.
-pub(crate) struct TestCache<'a, 'm, D: Driver> {
-    lent: &'m Lent<D, StoreAlloc>,
+pub(crate) struct TestCache<'a, 'm> {
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     checkout: CheckoutHash,
     cert: [u8; 32],
     tools_digest: [u8; 32],
@@ -2263,19 +2263,19 @@ pub(crate) struct TestCache<'a, 'm, D: Driver> {
 
 }
 
-impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
+impl<'a, 'm> TestCache<'a, 'm> {
 
     /// Opens previously persisted heads, postings, read catalogs, and `item_to_fns` CSR maps for
     /// each suite under `opts.checkout`, evaluates `Head::moved_reads` against `opts.reads`, and
     /// computes moved functions in `O(edited_items)` whenever `opts.changed_items` is supplied.
     pub(crate) fn open_with(
-        lent: &'m Lent<D, StoreAlloc>,
+        lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
         suite_specs: &[crate::test_drive::SuiteSpec<'_>],
         ids: &RunIds<'_>,
         certificate: &crate::start_list::Certificate,
         tools_digest: [u8; 32],
         opts: OpenOpts<'a, '_>,
-    ) -> Result<(TestCache<'a, 'm, D>, Vec<Head<'m>>, Vec<Postings<'m>>, Vec<Ask>), DriveError> {
+    ) -> Result<(TestCache<'a, 'm>, Vec<Head<'m>>, Vec<Postings<'m>>, Vec<Ask>), DriveError> {
 
         let store_err = |e: LentError| DriveError::CacheStore { what: "reading test suite cache", why: CacheError::Store(e) };
         let cert = *certificate.bytes();
@@ -2969,7 +2969,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
     }
 }
 
-impl<D: Driver> Answers for TestCache<'_, '_, D> {
+impl Answers for TestCache<'_, '_> {
     fn answer<'s>(
         &'s mut self,
         suite: SuiteId,
@@ -3044,7 +3044,7 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
     }
 }
 
-impl<D: Driver> Filed for TestCache<'_, '_, D> {
+impl Filed for TestCache<'_, '_> {
     fn file(&mut self, suite: SuiteId, test: TestId, address: Address, slot: Slot, bytes: &[u8]) -> Result<(), DriveError> {
         let suite = self.resolve_suite(suite, test);
         let s = SuiteSlot::active(&mut self.suites, suite)?;
@@ -3702,8 +3702,8 @@ pub(crate) fn decode_verified_status(
 /// let go (`LentError::TargetGone`, compaction over the cap), an absent record, a record of
 /// another tag, or a payload that does not decode. Any other refusal of the store is returned
 /// (rule 3), never read as a miss.
-fn suite_state_bytes<'m, D: Driver>(
-    lent: &'m Lent<D, StoreAlloc>,
+fn suite_state_bytes<'m>(
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     ptr_key: &CasKey,
 ) -> Result<Option<(CasKey, &'m [u8])>, LentError> {
     let key = match lent.pointed(TestIndex::TAG, ptr_key) {
@@ -3715,8 +3715,8 @@ fn suite_state_bytes<'m, D: Driver>(
 }
 
 /// Read only the identity header. The full suite state is opened once during preparation.
-pub(crate) fn prior_suite_certificate<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn prior_suite_certificate(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     checkout: CheckoutHash,
     spec: &crate::test_drive::SuiteSpec<'_>,
     current: [u8; 32],
@@ -3736,8 +3736,8 @@ pub(crate) fn prior_suite_certificate<D: Driver>(
     Ok(prior.filter(|prior| *prior != current))
 }
 
-fn load_suite_state<'a, 'm, D: Driver>(
-    lent: &'m Lent<D, StoreAlloc>,
+fn load_suite_state<'a, 'm>(
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     checkout: CheckoutHash,
     suite: ContentId,
 ) -> Result<Option<LoadedState<'m>>, LentError> {
@@ -4422,13 +4422,13 @@ mod tests {
     fn only_an_absent_pass_slot_is_a_miss() {
         use blaze_cas::plain::Settings;
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_run::result::Passed;
         use crate::store::plain_place::{Facts, config, open};
 
         let alloc = std::alloc::Global;
         let cfg = config(FileName::new("store").expect("a store name"), &Settings::default(), Facts { boot: Some(1), nonce: 1 }, alloc);
-        let lent = open(Sim::new(42, Faults::default()), cfg, alloc).unwrap();
+        let lent = open(Sim::simulated(42), cfg, alloc).unwrap();
         let test = TestId([7; 32]);
         let address = Address([1; 32]);
         assert_eq!(read_pass(&lent, test, address).unwrap(), None);
@@ -4470,12 +4470,12 @@ mod tests {
     fn a_verified_record_that_does_not_decode_is_refused_not_a_miss() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use crate::store::plain_place::{Facts, config, open};
 
         let alloc = std::alloc::Global;
         let cfg = config(FileName::new("store").expect("a store name"), &StoreSettings::default(), Facts { boot: Some(1), nonce: 1 }, alloc);
-        let lent = open(Sim::new(41, Faults::default()), cfg, alloc).unwrap();
+        let lent = open(Sim::simulated(41), cfg, alloc).unwrap();
         let id = ContentId([0x5a; 32]);
         let cert = [0xa1; 32];
         let mut closed = Set::with_hasher(FixedState::default());
@@ -4677,7 +4677,7 @@ mod tests {
         use core::time::Duration;
         use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_ladder::code_records::{CodeClass, CodeStore, entry_of};
         use blaze_cli_store_ops::code_store::HomeCodeStore;
         use crate::store::plain_place::{Facts, after_answer, config, open};
@@ -4700,7 +4700,7 @@ mod tests {
             };
             let content_key = |bytes: &[u8]| CodeKey(ContentId::of("test gc code content", bytes));
 
-            let sim = Sim::new(91, Faults::default());
+            let sim = Sim::simulated(91);
             let lent = open_proc(sim, 1);
 
             let mut codes = HomeCodeStore::new(&lent);
@@ -4908,7 +4908,7 @@ mod tests {
     fn two_worktrees_share_empty_capture_pass_without_two_values_or_head_clobber() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_run::CheckoutKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
@@ -4922,7 +4922,7 @@ mod tests {
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open store") };
             lent
         };
-        let lent = open_store(Sim::new(201, Faults::default()), 1);
+        let lent = open_store(Sim::simulated(201), 1);
 
         let wt_a = CheckoutHash::of_path("/Users/dev/wt-a");
         let wt_b = CheckoutHash::of_path("/Users/dev/wt-b");
@@ -5042,7 +5042,7 @@ mod tests {
     fn read_catalog_invalidates_only_reading_test_catches_planted_bug_and_clock_is_not_kept() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::{FileError, Passed};
@@ -5073,7 +5073,7 @@ mod tests {
             "len change must move FileStat digest",
         );
 
-        let lent = open_store(Sim::new(202, Faults::default()), 1);
+        let lent = open_store(Sim::simulated(202), 1);
         let builder = test_builder_for_cache();
         let unit = TestUnit {
             at: 0,
@@ -5276,7 +5276,7 @@ mod tests {
     fn suite_certificate_delta_rehashes_only_touched_fns() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_drive::{Cell as DriveCell, Kind, Name, Tool};
         use blaze_ids::id::CrateItemKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
@@ -5408,7 +5408,7 @@ mod tests {
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open") };
             lent
         };
-        let lent1 = open_store(Sim::new(203, Faults::default()), 1);
+        let lent1 = open_store(Sim::simulated(203), 1);
 
         let unit = TestUnit {
             at: 0,
@@ -5550,7 +5550,7 @@ mod tests {
     fn reboot_proof_changed_items_edit_and_revert_hits_bztr() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_drive::{Cell as DriveCell, Kind, Name, Tool};
         use blaze_ids::id::CrateItemKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
@@ -5686,7 +5686,7 @@ mod tests {
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open") };
             lent
         };
-        let lent1 = open_store(Sim::new(301, Faults::default()), 1, 1);
+        let lent1 = open_store(Sim::simulated(301), 1, 1);
 
         let unit = TestUnit {
             at: 0,
@@ -5807,7 +5807,7 @@ mod tests {
     fn workspace_bin_read_invalidation_and_revert_hit() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
@@ -5821,7 +5821,7 @@ mod tests {
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open") };
             lent
         };
-        let lent1 = open_store(Sim::new(302, Faults::default()), 1, 1);
+        let lent1 = open_store(Sim::simulated(302), 1, 1);
 
         let builder = test_builder_for_cache();
         let unit = TestUnit {
@@ -5959,7 +5959,7 @@ mod tests {
     fn grants_digest_invalidates_suite_and_test_with_planted_control() {
         use blaze_cas::plain::Settings as StoreSettings;
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
@@ -5998,7 +5998,7 @@ mod tests {
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open") };
             lent
         };
-        let lent1 = open_store(Sim::new(303, Faults::default()), 1, 1);
+        let lent1 = open_store(Sim::simulated(303), 1, 1);
 
         let digests = SuiteDigests { suite_cert: [0x51; 32], closed_crates_digest: [0x52; 32] };
         let specs_none = [crate::test_drive::SuiteSpec { unit, builder, digests: Some(digests), grants_digest: g_none }];

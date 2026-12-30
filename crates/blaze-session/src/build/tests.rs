@@ -12,7 +12,7 @@ use blaze_code::record::{
     PositionField, PositionPart, PositionRow, Space, Symbol as CodeSymbol, Target,
 };
 use blaze_core::FileName;
-use blaze_core::sim::{Faults, Sim};
+use blaze_cas::storage::StoreDriver as Sim;
 use blaze_export::{
     DataPlace, DataWord, Entry, ExportLinkTimes, Panic, Platform, RecordDeclare,
     RecordDeclaredKind, RecordDeclares, RecordFunction, RecordsProgramIn, Tier, TierEmitted,
@@ -495,7 +495,7 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag};
     use blaze_ladder::code_records::{CodeClass, CodeStore};
@@ -536,7 +536,7 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
             tables: [ids_table, ids_table],
         };
 
-        let sim = Sim::new(77, Faults::default());
+        let sim = Sim::simulated(77);
         let lent = open_proc(sim, 1);
         must_ok(
             lent.put(
@@ -662,14 +662,14 @@ fn lir_only_code_store_intercepts_stubs_and_forwards_real_entries() {
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::Settings as StoreSettings;
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use blaze_emit::{Isa, Os};
     use blaze_ids::ContentId;
     use blaze_ladder::body_ids::Read;
     use blaze_ladder::code_records::{CodeClass, CodeStore};
 
     let alloc = std::alloc::Global;
-    let sim = Sim::new(91, Faults::default());
+    let sim = Sim::simulated(91);
     let cfg = config(
         must_some(FileName::new("store"), "dir"),
         &StoreSettings::default(),
@@ -1845,7 +1845,7 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag};
     use blaze_ladder::code_records::{CodeClass, CodeStore};
@@ -1886,7 +1886,7 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
             tables: [ids_table, ids_table],
         };
 
-        let sim = Sim::new(91, Faults::default());
+        let sim = Sim::simulated(91);
         let lent = open_proc(sim, 1);
         must_ok(
             lent.put(&ids_table, Namespace::LOCAL, ReservedTag::Drive.tag(), b"run-ids-table"),
@@ -2261,7 +2261,7 @@ fn run_lir_stub_write_before_publish_dst() {
         GRACE_NS, LEASE_NS, Lent, Liveness, Namespace, Settings as StoreSettings,
     };
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use blaze_emit::{Isa, Os};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
@@ -2328,7 +2328,7 @@ fn run_lir_stub_write_before_publish_dst() {
     let run_schedule = |seed: u64,
                         plant_split_brain: bool|
      -> Result<(), super::error::ErrorText> {
-        let mut sim = Sim::new(seed, Faults::default());
+        let mut sim = Sim::simulated(seed);
         let mut boot = 1u64;
         let mut nonce = 1u64;
 
@@ -2681,7 +2681,7 @@ fn run_lir_stub_write_before_publish_dst() {
 #[test]
 fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt() {
 
-    let sim = Sim::new(7, Faults::default());
+    let sim = Sim::simulated(7);
     let mut cfg = config(
         must_some(FileName::new("store"), "dir"),
         &StoreSettings::default(),
@@ -2909,7 +2909,7 @@ fn export_put_flusher_commits_at_batch_threshold_and_flushes_remainder() {
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{Liveness, Namespace, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
 
@@ -2927,7 +2927,7 @@ fn export_put_flusher_commits_at_batch_threshold_and_flushes_remainder() {
         must_ok(open(sim, cfg, alloc), "open store")
     };
 
-    let sim = Sim::new(404, Faults::default());
+    let sim = Sim::simulated(404);
     let lent = open_proc(sim, 1);
     let mut codes = HomeCodeStore::new(&lent);
     let mut flusher = ExportPutFlusher::new(EXPORT_PUT_FLUSH_BATCH);
@@ -3011,7 +3011,7 @@ fn jit_root_budget_commits_boot_tables_once() {
         let pgo_rec = CasKey(ContentId::of("jit budget test pgo rec", b"rec"));
         let canary = CasKey(ContentId::of("jit budget test canary", b"unrooted"));
 
-        let sim = Sim::new(505, Faults::default());
+        let sim = Sim::simulated(505);
         let lent = open_proc(sim, 1);
         let tag = ReservedTag::Drive.tag();
 
@@ -3102,41 +3102,13 @@ fn run_export_walk_concurrent_gc_dst() {
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Lent, Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use blaze_emit::{Isa, Os};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
     use blaze_ladder::body_ids::Read;
     use blaze_ladder::code_records::{CodeClass, CodeStore};
     use core::time::Duration;
-
-    #[derive(Clone)]
-    struct SharedSim(std::rc::Rc<core::cell::RefCell<Sim>>);
-
-    impl blaze_core::Driver for SharedSim {
-        fn submit(&mut self, effects: &mut std::vec::Vec<blaze_core::Effect>) {
-            self.0.borrow_mut().submit(effects);
-        }
-        fn poll(
-            &mut self,
-            out: &mut std::vec::Vec<blaze_core::Completion>,
-            until: blaze_core::wait::Deadline,
-        ) -> usize {
-            self.0.borrow_mut().poll(out, until)
-        }
-        fn in_flight(&self) -> usize {
-            self.0.borrow().in_flight()
-        }
-        fn now(&self) -> Duration {
-            self.0.borrow().now()
-        }
-        fn wall_ns(&self) -> u64 {
-            self.0.borrow().wall_ns()
-        }
-        fn boot(&self) -> Result<blaze_core::Boot, blaze_core::NoBoot> {
-            self.0.borrow().boot()
-        }
-    }
 
     let machine =
         export_lto_machine(Isa { arch: blaze_emit::Arch::Arm64, os: Os::MacOs, lse: true });
@@ -3148,7 +3120,7 @@ fn run_export_walk_concurrent_gc_dst() {
     let open_reached = |sim: &std::rc::Rc<core::cell::RefCell<Sim>>,
                         boot: u64,
                         nonce: u64|
-     -> Result<Lent<SharedSim, StoreAlloc>, super::error::ErrorText> {
+     -> Result<Lent<Sim, StoreAlloc>, super::error::ErrorText> {
         let mut settings = StoreSettings::default();
         settings.durable = true;
         let mut cfg = config(
@@ -3158,7 +3130,7 @@ fn run_export_walk_concurrent_gc_dst() {
             alloc,
         );
         cfg.liveness = Liveness::Reached;
-        dst_result(open(SharedSim(std::rc::Rc::clone(sim)), cfg, alloc), "open store")
+        dst_result(open(sim.borrow().clone_shared(), cfg, alloc), "open store")
     };
 
     let stub_for = |id: u32| -> std::vec::Vec<u8> {
@@ -3191,7 +3163,7 @@ fn run_export_walk_concurrent_gc_dst() {
     let run_scenario = |seed: u64,
                         plant_skip_lir_pinning: bool|
      -> Result<(), super::error::ErrorText> {
-        let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::new(seed, Faults::default())));
+        let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::simulated(seed)));
         let boot = 1u64;
         let mut nonce = 1u64;
 
@@ -3447,7 +3419,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
     // 4. End-to-end persistence through `persist_public_toolchain_opt_record` into a simulated
     //    `Lent` store under `Namespace::PUBLIC` + `ReservedTag::Code`.
-    let sim = Sim::new(404, Faults::default());
+    let sim = Sim::simulated(404);
     let settings = StoreSettings { trusted_writer: true, ..StoreSettings::default() };
     let cfg = config(
         must_some(FileName::new("store"), "dir"),
@@ -3771,7 +3743,7 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
 fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() {
     use blaze_cas::plain::Settings as StoreSettings;
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use blaze_export::seal_x86_64_record;
     use blaze_ladder::body_ids::Walk;
     use blaze_ladder::code_records::Builder;
@@ -3783,7 +3755,7 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     // 1. With no `RowKind::ThreadLocal` rows in `Walk`, `emit_tls_specials_if_row_present`
     //    must perform ZERO CAS reads (old `detect_and_emit_tls_specials` scanned every function
     //    record serially from the store).
-    let sim = Sim::new(606, Faults::default());
+    let sim = Sim::simulated(606);
     let cfg = config(
         must_some(FileName::new("store"), "dir"),
         &StoreSettings::default(),

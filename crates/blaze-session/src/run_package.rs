@@ -2744,7 +2744,12 @@ mod tests {
     }
 
     /// A native start folder holding `files`, with the folders `above` it, read by `read`.
-    fn started<T>(files: &[(&str, &str)], above: std::vec::Vec<blaze_core::sim::SimAbove>, read: impl FnOnce(&Path, &Path) -> T) -> T {
+    struct Above {
+        toward: std::sync::Arc<str>,
+        files: std::vec::Vec<(blaze_core::FileName, std::vec::Vec<u8>)>,
+    }
+
+    fn started<T>(files: &[(&str, &str)], above: std::vec::Vec<Above>, read: impl FnOnce(&Path, &Path) -> T) -> T {
         let sandbox = tempfile::Builder::new().prefix("pkg-start-").tempdir_in(".").expect("tempdir");
         for (idx, ancestor) in above.iter().enumerate() {
             let mut dir = sandbox.path().to_path_buf();
@@ -2776,9 +2781,9 @@ mod tests {
 
     /// One folder above the start folder, holding a `Cargo.toml` of `manifest`; the start
     /// folder is `toward` in it.
-    fn above_with(toward: &str, manifest: &str) -> std::vec::Vec<blaze_core::sim::SimAbove> {
+    fn above_with(toward: &str, manifest: &str) -> std::vec::Vec<Above> {
         let name = blaze_core::FileName::new("Cargo.toml").expect("a name");
-        std::vec![blaze_core::sim::SimAbove { toward: toward.into(), files: std::vec![(name, manifest.as_bytes().to_vec())] }]
+        std::vec![Above { toward: toward.into(), files: std::vec![(name, manifest.as_bytes().to_vec())] }]
     }
 
     /// A member's manifest that inherits its edition from the root.
@@ -3356,8 +3361,8 @@ inner = { path = \"../../../libs/inner\" }
         assert_eq!(m11 - m10, 1);
     }
 
-    fn sim_above(toward: &str, files: &[(&str, &str)]) -> blaze_core::sim::SimAbove {
-        blaze_core::sim::SimAbove {
+    fn sim_above(toward: &str, files: &[(&str, &str)]) -> Above {
+        Above {
             toward: toward.into(),
             files: files
                 .iter()

@@ -1099,9 +1099,9 @@ impl ExportLtoSyncReader for HomeLtoSyncReader {
 /// worker reads, batching writes via `Lent::put_batch_with_crc` + coarse
 /// parallel commits (`EXPORT_LTO_COMMIT_BYTES`), and tracking every read/written key so
 /// `checkpoint_export_roots` roots them against GC (Rule 16, Rule 21, Rule 51).
-pub(super) struct HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g, D: blaze_core::Driver> {
+pub(super) struct HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> {
     workers: core::num::NonZeroU32,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     sync_reader: Option<HomeLtoSyncReader>,
     walk: &'w Walk,
     outcomes: &'o [RowOutcome],
@@ -1117,8 +1117,8 @@ pub(super) struct HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g, D: blaze_core::D
     io_error: core::cell::RefCell<Option<LtoCacheFault>>,
 }
 
-impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g, D: blaze_core::Driver>
-    HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g, D>
+impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g>
+    HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g>
 {
     #[expect(
         clippy::too_many_arguments,
@@ -1126,7 +1126,7 @@ impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g, D: blaze_core::Driver>
     )]
     pub(super) fn new(
         workers: core::num::NonZeroU32,
-        lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+        lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
         walk: &'w Walk,
         outcomes: &'o [RowOutcome],
         ids: &'i crate::run_ids::RunIds<'id>,
@@ -1221,7 +1221,7 @@ impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g, D: blaze_core::Driver>
     }
 }
 
-impl<D: blaze_core::Driver> ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, '_, '_, '_, D> {
+impl ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, '_, '_, '_> {
     fn lir_key(&self, row: usize, machine: ExportLtoMachine) -> Option<[u8; 32]> {
         if machine == self.row_lir_machine {
             if let Some(Some(precomputed)) = self.row_lir_keys.get(row).copied() {
@@ -1478,8 +1478,8 @@ pub(super) fn is_positionless_opt_record(bytes: &[u8]) -> bool {
 /// `Namespace::PUBLIC` CAS at `opt_key` and records the saved key in `dep_typed_toolchain` for
 /// GC rooting. Returns `Ok(true)` when the key was persisted or confirmed already present under
 /// `ReservedTag::Code`, and `Ok(false)` for unresolved position slots. Invalid code is an error.
-pub(super) fn persist_public_toolchain_opt_record<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+pub(super) fn persist_public_toolchain_opt_record(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     opt_key: blaze_cas::Key,
     record: &[u8],
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
@@ -1586,7 +1586,7 @@ fn direct_call_source<'r>(
     clippy::too_many_arguments,
     reason = "export LTO phase borrows command-scoped build tables and consumes walk-only state before assembly"
 )]
-pub(super) fn run_export_lto_phase<'a, 'n, D: blaze_core::Driver>(
+pub(super) fn run_export_lto_phase<'a, 'n>(
     workers: core::num::NonZeroU32,
     root: &std::path::Path,
     crates: run_names::RunCrates<'_>,
@@ -1616,8 +1616,8 @@ pub(super) fn run_export_lto_phase<'a, 'n, D: blaze_core::Driver>(
     lto_began: std::time::Instant,
     walk: &mut Walk,
     next_row: &mut usize,
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    codes: &mut HomeCodeStore<'_, D>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    codes: &mut HomeCodeStore<'_>,
     row_lir_keys: std::vec::Vec<Option<[u8; 32]>>,
     mut pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch>,
     mut pending_body_ir_puts: Vec<DepBodyIrRecord>,
@@ -2041,7 +2041,7 @@ pub(super) fn run_export_lto_phase<'a, 'n, D: blaze_core::Driver>(
 mod tests {
     use blaze_cas::plain::{Liveness, Namespace, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
 
@@ -2107,7 +2107,7 @@ mod tests {
             Facts { boot: Some(1), nonce: 7 },
             alloc,
         );
-        open(Sim::new(79, Faults::default()), cfg, alloc).expect("open simulated LTO store")
+        open(Sim::simulated(79), cfg, alloc).expect("open simulated LTO store")
     }
 
     #[test]

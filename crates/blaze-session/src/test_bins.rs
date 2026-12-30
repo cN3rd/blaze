@@ -450,7 +450,7 @@ struct BinRuntime<'a, 'h, 'm> {
     /// pointers pinned across frames/spawns and flushes `ensure_persisted()` + `record_code_keys()`
     /// ONCE in [`BinServer::save_verified`] instead of per `Up::Need` frame (avoids O(frames)
     /// `stat`+`pread` head generation probes).
-    codes: RefCell<HomeCodeStore<'m, blaze_core::Native>>,
+    codes: RefCell<HomeCodeStore<'m>>,
     boot_key: Option<crate::boot_image::ImageKey>,
     boot_geom: Option<crate::boot_image::Geometry>,
     boot_images: RefCell<Vec<BinBootImage>>,

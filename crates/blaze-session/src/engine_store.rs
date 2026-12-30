@@ -191,7 +191,7 @@ pub(crate) fn children(
 
 /// Puts every record in key order, borrowing a prepared header or building one in `alloc`.
 /// Counts each put in `ledger` under `stage` and returns the number of records.
-pub(crate) fn put_all(store: &mut CommandStore<'_, '_, impl blaze_core::Driver>, puts: &mut [Put<'_>], stage: Stage, ledger: &mut Ledger) -> Result<u32, CliError> {
+pub(crate) fn put_all(store: &mut CommandStore<'_, '_>, puts: &mut [Put<'_>], stage: Stage, ledger: &mut Ledger) -> Result<u32, CliError> {
 
     puts.sort_unstable_by_key(|put| put.key);
     let mut workspace = if stage == Stage::Units {

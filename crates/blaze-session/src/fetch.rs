@@ -758,8 +758,8 @@ mod net {
     use std::collections::HashMap;
     use std::{path::Path, process, time::{Duration, Instant}};
 
-    use crate::reserve::{Next, Reserve, Step as Reserving};
-    use blaze_core::{Done, FileName, Tag};
+    use crate::reserve::{Done, Next, Reserve, Step as Reserving, Tag};
+    use blaze_core::FileName;
     use blaze_drive::fetch_task;
     use blaze_drive::{Kind as TaskKind, Name};
     use blaze_fetch::fetch::{Ask, Outcome};
@@ -1000,7 +1000,7 @@ mod net {
         /// Answers kept for a reservation, by unit, until it is made.
         kept: HashMap<u32, std::vec::Vec<u8>>,
         /// The records' driver for reservations, made at the first.
-        disk: Option<blaze_core::Native>,
+        disk: Option<std::path::PathBuf>,
         /// The sources store's folder as the machine names it (`<home>/.blaze/sources`).
         sources: std::string::String,
         /// For each unit whose `lookup` found it on no place of this machine: the places tried
@@ -1226,8 +1226,8 @@ mod net {
                 None if self.io.sources.is_empty() => Err(()),
                 none @ None => {
                     let folder = std::path::Path::new(self.io.sources.as_str());
-                    match std::fs::create_dir_all(folder).and_then(|()| blaze_core::native(folder, 2)) {
-                        Ok(disk) => Ok(none.insert(disk)),
+                    match std::fs::create_dir_all(folder) {
+                        Ok(()) => Ok(none.insert(folder.to_owned())),
                         Err(_) => Err(()),
                     }
                 }
@@ -1400,11 +1400,8 @@ mod net {
 
     /// One effect of a reservation run to its completion on the records' driver; `None` when
     /// the driver stalled or gave none.
-    fn ask_disk(disk: &mut blaze_core::Native, effect: blaze_core::Effect) -> Option<Done> {
-        let mut effects = vec![effect];
-        let mut got = None;
-        blaze_core::run_until_idle(disk, &mut effects, |completion, _| got = Some(completion.done)).ok()?;
-        got
+    fn ask_disk(disk: &mut std::path::PathBuf, effect: crate::reserve::Effect) -> Option<Done> {
+        Some(effect.run(&blaze_cas::storage::StdStorage::new(disk.as_path())))
     }
 
     fn hex(key: &ContentId) -> std::string::String {

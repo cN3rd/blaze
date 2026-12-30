@@ -105,7 +105,7 @@ pub(crate) enum PlaceError {
     Snapshot(SnapshotError),
     /// The calling thread could not be held at the after-answer class ([`after_answer`]).
     #[cfg(target_os = "macos")]
-    Qos(blaze_core::threads::qos::QosError),
+    Qos(crate::qos::QosError),
 }
 
 impl fmt::Display for PlaceError {
@@ -166,7 +166,7 @@ pub(crate) fn config(dir: FileName, settings: &Settings, facts: Facts, alloc: St
 #[cfg(test)]
 /// The store opened lazily over `driver` (nothing mapped: a segment is mapped at its first
 /// probe), owned by a [`Lent`] whose arena is in `alloc`, the caller's (rule 75).
-pub(crate) fn open<D: Driver>(driver: D, cfg: PlainConfig<StoreAlloc>, alloc: StoreAlloc) -> Result<Lent<D, StoreAlloc>, PlaceError> {
+pub(crate) fn open(driver: blaze_cas::storage::StoreDriver, cfg: PlainConfig<StoreAlloc>, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, PlaceError> {
     open_par(driver, cfg, alloc, &Serial)
 }
 
@@ -176,7 +176,7 @@ pub(crate) fn open<D: Driver>(driver: D, cfg: PlainConfig<StoreAlloc>, alloc: St
 pub(crate) fn exclude_store_from_backup(store_root: &std::path::Path) -> Result<(), PlaceError> {
     #[cfg(target_os = "macos")]
     {
-        Driven::<blaze_core::Native, StoreAlloc>::exclude_from_backup(store_root)
+        Driven::<blaze_cas::storage::StoreDriver, StoreAlloc>::exclude_from_backup(store_root)
             .map_err(|why| PlaceError::Open { why })?;
     }
     #[cfg(not(target_os = "macos"))]
@@ -186,25 +186,25 @@ pub(crate) fn exclude_store_from_backup(store_root: &std::path::Path) -> Result<
 
 #[cfg(test)]
 /// Parallel twin of [`open`]: verifies large earlier-boot segments through `par`.
-pub(crate) fn open_par<D: Driver, P: Par>(
-    driver: D,
+pub(crate) fn open_par<P: Par>(
+    driver: blaze_cas::storage::StoreDriver,
     cfg: PlainConfig<StoreAlloc>,
     alloc: StoreAlloc,
     par: &P,
-) -> Result<Lent<D, StoreAlloc>, PlaceError> {
+) -> Result<Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, PlaceError> {
     open_par_at(driver, None, cfg, alloc, par)
 }
 
 /// Opens the plain store through `driver`, and on macOS marks `host_store_root` (when given for
 /// a real native store directory, e.g. `<HOME>/.blaze/store`) excluded from Time Machine and
 /// Spotlight after the store's folder exists.
-pub(crate) fn open_par_at<D: Driver, P: Par>(
-    driver: D,
+pub(crate) fn open_par_at<P: Par>(
+    driver: blaze_cas::storage::StoreDriver,
     host_store_root: Option<&std::path::Path>,
     cfg: PlainConfig<StoreAlloc>,
     alloc: StoreAlloc,
     par: &P,
-) -> Result<Lent<D, StoreAlloc>, PlaceError> {
+) -> Result<Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, PlaceError> {
     // The root path is read only by the native pread path, which this module never takes.
     let store = Driven::with_par(driver, std::path::Path::new("/"), cfg, alloc, par).map_err(|why| PlaceError::Open { why })?;
     if let Some(store_root) = host_store_root {
@@ -256,8 +256,8 @@ pub(crate) fn snapshot_get<'s>(snapshot: &'s Snapshot<::std::alloc::Global>, key
 /// Reads `key`'s bytes with the store's proof inside `f` without lending them past the call
 /// (never pins an uncommitted shared arena, and hands `Checked` to readers that skip re-hashing
 /// bytes the store already proved, rule 74).
-pub(crate) fn lent_with_checked<D: Driver, R>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn lent_with_checked<R>(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: Key,
     f: impl FnOnce(&[u8], Checked<'_>) -> R,
 ) -> Result<Option<R>, PlaceError> {
@@ -301,8 +301,8 @@ pub(crate) struct Counts {
 
 /// The store handle the command's `Store` seam is implemented on: the namespace a record goes
 /// to is decided here (drive.md). The live index only participates in reads.
-pub(crate) struct PlainPlace<'m, D: Driver> {
-    lent: &'m Lent<D, StoreAlloc>,
+pub(crate) struct PlainPlace<'m> {
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     live: hashbrown::HashMap<Key, &'m [u8], foldhash::fast::FixedState, StoreAlloc>,
     /// Whether this machine may write [`Namespace::PUBLIC`] (a trusted builder).
     public_writer: bool,
@@ -316,7 +316,7 @@ pub(crate) struct PlainPlace<'m, D: Driver> {
     aging_since: Option<u64>,
 }
 
-impl<'m, D: Driver, S: super::Sharing> super::CommandStore<'m, '_, D, S> {
+impl<'m, S: super::Sharing> super::CommandStore<'m, '_, S> {
     /// Lend only this request's locally produced bytes. Fetched bytes must go through
     /// the store's verification path. A live entry never counts as a durable put.
     pub(crate) fn live_record(&mut self, key: Key, bytes: &'m [u8]) -> Result<(), crate::CliError> {
@@ -336,7 +336,7 @@ impl<'m, D: Driver, S: super::Sharing> super::CommandStore<'m, '_, D, S> {
     }
 }
 
-impl<'m, D: Driver> PlainPlace<'m, D> {
+impl<'m> PlainPlace<'m> {
     /// A phase boundary under `Visibility::InArena`: stages the arena when it
     /// is past [`COMMIT_BYTES`], or has waited [`CHECKPOINT_AGE_NS`] since the first boundary
     /// that saw it; else nothing (the phase's records are read from the shared arena). Whether
@@ -364,11 +364,11 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         Ok(false)
     }
     /// `public_writer`: whether the settings name this machine a trusted writer.
-    pub(crate) fn new(lent: &'m Lent<D, StoreAlloc>, public_writer: bool) -> PlainPlace<'m, D> {
+    pub(crate) fn new(lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, public_writer: bool) -> PlainPlace<'m> {
         PlainPlace::planted(lent, public_writer, PlacePlant::None)
     }
 
-    pub(crate) fn planted(lent: &'m Lent<D, StoreAlloc>, public_writer: bool, plant: PlacePlant) -> PlainPlace<'m, D> {
+    pub(crate) fn planted(lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, public_writer: bool, plant: PlacePlant) -> PlainPlace<'m> {
         PlainPlace {
             lent, public_writer, plant, commits: 0, segments_written: 0,
             live: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), *lent.alloc()),
@@ -409,7 +409,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         if let Some(held) = self.live_held(key) {
             return Ok(Some(held));
         }
-        let lent: &'m Lent<D, StoreAlloc> = self.lent;
+        let lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc> = self.lent;
         Ok(lent.get(&CasKey(key.0))?.map(|lend| Held { bytes: lend.bytes, proof: Checked { _private: PhantomData }, place: lend.in_place() }))
     }
 
@@ -420,7 +420,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         if let Some(held) = self.live_held(key) {
             return Ok(super::Committed::Found(held));
         }
-        let lent: &'m Lent<D, StoreAlloc> = self.lent;
+        let lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc> = self.lent;
         Ok(match lent.get_committed(&CasKey(key.0))? {
             blaze_cas::plain::CommittedLend::Found(lend) => {
                 super::Committed::Found(Held { bytes: lend.bytes, proof: Checked { _private: PhantomData }, place: lend.in_place() })
@@ -531,7 +531,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// overhead. Returns the number of items written, or `(failed_index, error)` on failure so
     /// callers can render a rich `TwoValues` clash diagnostic for the exact failing key.
     pub(crate) fn put_local_batch_par<P: Par>(
-        lent: &Lent<D, StoreAlloc>,
+        lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
         items: &[(Key, &[u8])],
         par: &P,
     ) -> Result<usize, (usize, PlaceError)> {
@@ -572,7 +572,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// `par`. Splits even an oversized input batch at the arena watermark, preserving record
     /// order, exact `TwoValues` checks, and the original index of a failed put.
     pub(crate) fn put_local_batch_with_crc_par<P: Par>(
-        lent: &Lent<D, StoreAlloc>,
+        lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
         items: &[(CasKey, Tag, &[u8], u32)],
         par: &P,
     ) -> Result<usize, (usize, PlaceError)> {
@@ -580,7 +580,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     }
 
     fn put_local_batch_with_watermark<P: Par>(
-        lent: &Lent<D, StoreAlloc>,
+        lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
         items: &[(CasKey, Tag, &[u8], u32)],
         watermark: u64,
         par: &P,
@@ -635,7 +635,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     /// root of that name. Uses the root's creation generation as a segment-locality hint so warm
     /// reads avoid mapping older/larger segments.
     pub(crate) fn root(&self, name: &str) -> Result<Option<Held<'m>>, PlaceError> {
-        let lent: &'m Lent<D, StoreAlloc> = self.lent;
+        let lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc> = self.lent;
         Ok(lent.get_root(name)?.map(|lend| Held { bytes: lend.bytes, proof: Checked { _private: PhantomData }, place: lend.in_place() }))
     }
 
@@ -708,7 +708,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     #[cfg(not(test))]
     /// Batch [`PlainPlace::index_beside`] for pre-sorted, pre-hashed inputs with known CRCs.
     pub(crate) fn index_beside_presorted_batch_par<P: Par>(
-        lent: &Lent<D, StoreAlloc>,
+        lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
         items: &[(CasKey, &[u8], u32)],
         par: &P,
     ) -> Result<(), PlaceError> {
@@ -724,7 +724,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
 
     /// The store's owner, for a class root of store/roots.rs written beside the engine's
     /// (the toolchain's, [`super::roots::keep_toolchain`]).
-    pub(crate) fn lent(&self) -> &'m Lent<D, StoreAlloc> {
+    pub(crate) fn lent(&self) -> &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc> {
         self.lent
     }
 
@@ -773,7 +773,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
         Ok(())
     }
 
-    fn commit_intermediate<P: Par>(lent: &Lent<D, StoreAlloc>, par: &P) -> Result<Committed<StoreAlloc>, LentError> {
+    fn commit_intermediate<P: Par>(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, par: &P) -> Result<Committed<StoreAlloc>, LentError> {
         let cap = lent.cap_bytes();
         if cap != u64::MAX
             && lent.staged_bytes().saturating_add(lent.uncommitted_bytes()) > cap / 2
@@ -833,11 +833,11 @@ pub(crate) struct AfterAnswer {
 /// The seam (rule 78) of the class the work after the answer runs at (thoughts.md 2.5).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum AfterAnswerQos {
-    /// The whole stretch held at most at `blaze_core::threads::qos::AFTER_ANSWER` (`utility`),
+    /// The whole stretch held at most at `crate::qos::AFTER_ANSWER` (`utility`),
     /// the caller's class given back after on every way out, a panic's included
-    /// (`blaze_core::threads::qos::Lowered`). macOS only: Linux has no class, and its lowering
+    /// (`crate::qos::Lowered`). macOS only: Linux has no class, and its lowering
     /// (nice 19, the idle IO class) cannot be given back by an unprivileged thread, so there it
-    /// is `AsCalled` (blaze_core::threads::qos's module doc).
+    /// is `AsCalled` (crate::qos's module doc).
     Scoped,
 }
 
@@ -856,7 +856,7 @@ pub(crate) struct QosSeen {
 /// The calling thread's class, as [`QosSeen`] holds it.
 fn qos_now() -> Result<u32, PlaceError> {
     #[cfg(target_os = "macos")]
-    return Ok(blaze_core::threads::qos::this_thread().map_err(PlaceError::Qos)?.0.raw());
+    return Ok(crate::qos::this_thread().map_err(PlaceError::Qos)?.0.raw());
     #[cfg(not(target_os = "macos"))]
     return Ok(0);
 }
@@ -896,7 +896,7 @@ fn qos_now() -> Result<u32, PlaceError> {
 ///   segment of this boot awaiting a seal (`Plain::seal`), then one flip.
 ///
 /// At [`AFTER_ANSWER_QOS`]: the class it ran at and the caller's are in [`AfterAnswer::qos`].
-pub(crate) fn after_answer<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32) -> Result<AfterAnswer, PlaceError> {
+pub(crate) fn after_answer(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, slices: u32) -> Result<AfterAnswer, PlaceError> {
     after_answer_at(lent, slices, AFTER_ANSWER_QOS)
 }
 
@@ -908,7 +908,7 @@ pub(crate) fn after_answer<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32) -
 /// commit flip with ZERO redundant `F_BARRIERFSYNC` / second flip. When `slices > 0` (inline
 /// compaction + seal), `qos` scopes the lowering to `AFTER_ANSWER` (`utility`) and restores the
 /// caller's class on every exit.
-pub(crate) fn after_answer_at<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32, qos: AfterAnswerQos) -> Result<AfterAnswer, PlaceError> {
+pub(crate) fn after_answer_at(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, slices: u32, qos: AfterAnswerQos) -> Result<AfterAnswer, PlaceError> {
     let called_at = qos_now()?;
     let lower_scoped = slices > 0 && qos == AfterAnswerQos::Scoped;
     let (mut done, ran_at) = after_answer_steps(lent, slices, lower_scoped)?;
@@ -919,7 +919,7 @@ pub(crate) fn after_answer_at<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32
 /// [`after_answer`]'s steps: keeps `lent.commit()` at caller QoS (P-cores), while scoping
 /// inline cleanup (`fold_slice`, `clean_on`) and exit-tail sealing (`seal`) to `AFTER_ANSWER`
 /// when `lower_scoped` is true.
-fn after_answer_steps<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32, lower_scoped: bool) -> Result<(AfterAnswer, u32), PlaceError> {
+fn after_answer_steps(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, slices: u32, lower_scoped: bool) -> Result<(AfterAnswer, u32), PlaceError> {
     #[cfg(not(target_os = "macos"))]
     let _ = lower_scoped;
     // The put path's tally up to here includes the phases' staging writes.
@@ -927,7 +927,7 @@ fn after_answer_steps<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32, lower_
     if slices > 0 {
         #[cfg(target_os = "macos")]
         let _fold_qos = if lower_scoped {
-            Some(blaze_core::threads::qos::Lowered::at_most(blaze_core::threads::qos::AFTER_ANSWER).map_err(PlaceError::Qos)?)
+            Some(crate::qos::Lowered::at_most(crate::qos::AFTER_ANSWER).map_err(PlaceError::Qos)?)
         } else {
             None
         };
@@ -952,7 +952,7 @@ fn after_answer_steps<D: Driver>(lent: &Lent<D, StoreAlloc>, slices: u32, lower_
     let first = lent.take_sliced();
     #[cfg(target_os = "macos")]
     let _tail_qos = if lower_scoped {
-        Some(blaze_core::threads::qos::Lowered::at_most(blaze_core::threads::qos::AFTER_ANSWER).map_err(PlaceError::Qos)?)
+        Some(crate::qos::Lowered::at_most(crate::qos::AFTER_ANSWER).map_err(PlaceError::Qos)?)
     } else {
         None
     };

@@ -51,7 +51,7 @@ use core::fmt::Write as _;
 use std::sync::OnceLock;
 
 use blaze_cas::plain::Snapshot;
-use blaze_core::Driver;
+
 use blaze_drive::{Key, Name};
 use blaze_engine::{StoredPages, Tools};
 use blaze_engine::pages::{self, Header, HeaderPages, Headers, HeadersPlant, IndexedHeaders, Kept, PagesError, Root, Sealed, VerifiedPage, Writer};
@@ -217,8 +217,8 @@ pub(crate) fn scoped_root_name_for_target(
 /// scripts, view) belonging to `checkout` from `lent`, and removes any pointer owned by this
 /// checkout from [`BASES_ROOT`] / [`BASES_KEPT_ROOT`] so a subsequent check does not immediately
 /// reload the just-discarded answer as a workspace base. Returns the number of roots unrooted.
-pub(crate) fn unroot_checkout<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn unroot_checkout(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     checkout: &str,
 ) -> Result<u32, CliError> {
     let prefix = root_name(checkout);
@@ -920,8 +920,8 @@ fn word(bytes: &[u8], at: usize) -> u32 {
 /// Only the directory the pointer names. The certificate does not need even this read.
 /// For 2-level radix roots (`bits > RADIX_FLAT_MAX_BITS`), reads only the top root and its
 /// directory sub-records — ZERO page leaf shards are read upfront.
-pub(crate) fn open_root<D: Driver, S: Sharing>(
-    store: &mut CommandStore<'_, '_, D, S>, key: Key
+pub(crate) fn open_root<S: Sharing>(
+    store: &mut CommandStore<'_, '_, S>, key: Key
 ) -> Result<Result<Root, Unreadable>, CliError> {
     let Some(held) = store.get(key)? else { return Ok(Err(Unreadable::Missing { key })) };
     let mut store_err: Option<CliError> = None;
@@ -1647,9 +1647,9 @@ impl<'a> Stored<'a> {
     /// Verifies that every carried (unchanged) `CrateScope` record sharing a dirty content page
     /// with `dirty_tasks` AND all of its owned expansion/D189 sidecar children are still held in
     /// `lent` (before printing findings or writing new pages).
-    pub(crate) fn verify_dirty_scope_records<D: Driver>(
+    pub(crate) fn verify_dirty_scope_records(
         &self,
-        lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
         dirty_tasks: impl Iterator<Item = Name>,
         is_changed: impl Fn(Name) -> bool,
     ) -> Result<(), CliError> {
@@ -1785,7 +1785,7 @@ impl StoredPages for Stored<'_> {
 
 #[cfg(test)]
 /// Exhaustive inspection for commands and tests which explicitly ask for all rows.
-pub(crate) fn load_answer<'m, 'a, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, root_key: Key) -> Result<Result<(Kept<'a>, Root), Unreadable>, CliError> {
+pub(crate) fn load_answer<'m, 'a, S: Sharing>(store: &mut CommandStore<'m, '_, S>, root_key: Key) -> Result<Result<(Kept<'a>, Root), Unreadable>, CliError> {
     // Each record through the store; a store's own error stops the command after the decode.
     let mut failed: Option<CliError> = None;
     let root = match open_root(store, root_key)? {
@@ -1814,8 +1814,8 @@ pub(crate) fn load_answer<'m, 'a, D: Driver, S: Sharing>(store: &mut CommandStor
 
 /// Opens an answer root directory directly from a lent store handle without creating a
 /// [`CommandStore`] (used by pre-check warm selection lookup in `engine_check.rs`).
-pub(crate) fn open_root_from_lent<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn open_root_from_lent(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     key: Key,
 ) -> Result<Result<Root, Unreadable>, CliError> {
     let Some(held) = lent.get(&blaze_cas::Key(key.0)).map_err(crate::store::PlaceError::from)? else {
@@ -1845,8 +1845,8 @@ pub(crate) fn open_root_from_lent<D: Driver>(
 
 /// The pointer the root `name` names, read directly from a lent store handle without creating a
 /// [`CommandStore`]: `None` when absent.
-pub(crate) fn load_pointer_from_lent<'m, D: Driver>(
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn load_pointer_from_lent<'m>(
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
 ) -> Result<Option<Result<Pointer<'m>, Unreadable>>, CliError> {
     let Some(root_key) = lent.root_named(name) else { return Ok(None) };
@@ -1862,7 +1862,7 @@ pub(crate) fn load_pointer_from_lent<'m, D: Driver>(
 }
 
 /// The pointer the root `name` names, read in place: `None` when there is none.
-pub(crate) fn load_pointer<'m, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, name: &str) -> Result<Option<Result<Pointer<'m>, Unreadable>>, CliError> {
+pub(crate) fn load_pointer<'m, S: Sharing>(store: &mut CommandStore<'m, '_, S>, name: &str) -> Result<Option<Result<Pointer<'m>, Unreadable>>, CliError> {
     let Some(keys) = store.named(name)? else { return Ok(None) };
     if keys.len() != 32 {
         return Ok(Some(Err(Unreadable::Names { bytes: keys.len() })));
@@ -1871,7 +1871,7 @@ pub(crate) fn load_pointer<'m, D: Driver, S: Sharing>(store: &mut CommandStore<'
 }
 
 /// The pointer record `first`, read in place (a root's one key, or a base's, [`load_base`]).
-fn pointer_at<'m, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>, first: Key) -> Result<Result<Pointer<'m>, Unreadable>, CliError> {
+fn pointer_at<'m, S: Sharing>(store: &mut CommandStore<'m, '_, S>, first: Key) -> Result<Result<Pointer<'m>, Unreadable>, CliError> {
     let Some(held) = store.get(first)? else { return Ok(Err(Unreadable::Missing { key: first })) };
     decode_pointer_bytes(first, held.bytes)
 }
@@ -1913,8 +1913,8 @@ pub(crate) fn decode_pointer_bytes<'m>(first: Key, sealed: &'m [u8]) -> Result<R
 }
 
 /// The printed lines' record the pointer names, every entry checked.
-pub(crate) fn load_lines<'m: 'b, 'b, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
+pub(crate) fn load_lines<'m: 'b, 'b, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
     key: Key,
     storage: &'b crate::engine_lines::LineStorage,
 ) -> Result<Result<crate::engine_lines::Last<'b>, Unreadable>, CliError> {
@@ -2091,8 +2091,8 @@ const BESIDE_DELTA_CAP: usize = 8;
 
 /// Carry only auxiliary indexes. The old pointer's direct index must never become
 /// a permanent auxiliary pin on all of its directory and header records.
-fn carried_beside_indexes<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn carried_beside_indexes(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     source: Option<(&str, Key)>,
 ) -> Result<std::vec::Vec<blaze_cas::Key>, CliError> {
     let mut indexes = std::vec::Vec::with_capacity(BESIDE_DELTA_CAP + 1);
@@ -2122,8 +2122,8 @@ fn carried_beside_indexes<D: Driver>(
 /// Edits can report keys that were read again. Probe the immutable sorted
 /// indexes in place and skip covered batches. Keep the largest index intact
 /// when folding small deltas into one index at the cap.
-fn extend_beside_indexes<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn extend_beside_indexes(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     owner: Key,
     indexes: &mut std::vec::Vec<blaze_cas::Key>,
     row_keys: &[Key],
@@ -2275,9 +2275,9 @@ fn encode_leaves_fast(
 
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
-pub(crate) fn save_edit<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn save_edit<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
@@ -2297,9 +2297,9 @@ pub(crate) fn save_edit<'m, D: Driver, S: Sharing>(
 /// [`save_edit`] keying every page into the reach root: the page edit test's planted control.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
-pub(crate) fn save_edit_rekeying_all<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn save_edit_rekeying_all<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
@@ -2321,9 +2321,9 @@ pub(crate) fn save_edit_rekeying_all<'m, D: Driver, S: Sharing>(
 /// commit that first left it so), and every later header lookup reads the row's page.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
-pub(crate) fn save_changes<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn save_changes<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
@@ -2365,9 +2365,9 @@ pub(crate) struct DeferredToolchainBase {
 }
 
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
-pub(crate) fn save_for_check<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn save_for_check<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
@@ -2442,9 +2442,9 @@ const SMALL_PHASES_HEADER_ABSENT_DIV: usize = 20;
 /// [`crate::store::plain_place::ANSWER_BATCH_COMMIT_BYTES`] (512 MiB) so `lines`, `pointer`, and
 /// `bases` do not trigger a premature 32 MiB mid-save commit right after the answer page batch;
 /// any `TwoValues` conflict delegates to `store.put_local` for the full `Clash` diagnostic.
-fn put_local_answer_one<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn put_local_answer_one<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     key: Key,
     bytes: &[u8],
     batch_par: &crate::store::CxPar,
@@ -2478,9 +2478,9 @@ impl<'a> VerifiedRecords {
         }
     }
 
-    fn verify<D: Driver>(
+    fn verify(
         &mut self,
-        lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
         name: Name,
         record: Key,
     ) -> Result<(&[blaze_cas::Key], usize), crate::engine_answer_rows::PublishError> {
@@ -2517,8 +2517,8 @@ impl<'a> VerifiedRecords {
 /// Enforces strict bottom-up Merkle visibility before writing any answer page, radix shard,
 /// header shard, lines record, or sealed pointer. Verify each encoded page's payloads
 /// using the same payload list that supplies the page's reach index.
-fn verify_encoded_records<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn verify_encoded_records(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     encoded: &pages::Encoded,
     verified: &mut VerifiedRecords,
 ) -> Result<(), CliError> {
@@ -2538,9 +2538,9 @@ std::thread_local! {
 /// Flatten verified dependencies before parallel packing. Every page, including
 /// scope pages, passes through the same membership check and batched index put.
 #[expect(clippy::too_many_arguments, reason = "parallel reach publisher: each handle is one store, pool, or allocator input")]
-fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn publish_page_reach_par<'a, 'm, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     encoded: &pages::Encoded,
     workers: core::num::NonZeroU32,
     span: &'static str,
@@ -2714,9 +2714,9 @@ fn check_encode_errors(mut snapshot: Option<CliError>, partition: Option<CliErro
 
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "the write's inputs, each one handle")]
-fn save<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn save<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
@@ -3224,8 +3224,8 @@ fn base_slot_prefix(workspace: ContentId, layout: ContentId) -> String {
 }
 
 /// Unroots every GC reach root owned by an evicted or pruned workspace base slot.
-fn unroot_base_slot<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn unroot_base_slot(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     workspace: ContentId,
     layout: ContentId,
 ) {
@@ -3252,8 +3252,8 @@ fn unroot_base_slot<D: Driver>(
 /// Renews an already-kept workspace base slot's answer, auxiliary (`.members`/`.grains`), and
 /// reach roots in O(1) so surviving entries in [`BASES_ROOT`] do not expire while another checkout
 /// keeps updating the list.
-fn renew_base_slot<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn renew_base_slot(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     workspace: ContentId,
     layout: ContentId,
 ) {
@@ -3287,8 +3287,8 @@ fn renew_base_slot<D: Driver>(
 /// Resolves the `Index` record to pin under [`BASES_KEPT_ROOT`] for `pointer`: uses the
 /// deterministic `beside_key(pointer)` index holding `[pointer, root, tree_keys..., lines,
 /// headers...]` when present in `lent`, else falls back to a single-key index `[pointer]`.
-fn kept_index_for_base<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn kept_index_for_base(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     pointer: Key,
 ) -> Result<blaze_cas::Key, CliError> {
     let cas_ptr = blaze_cas::Key(pointer.0);
@@ -3306,9 +3306,9 @@ fn kept_index_for_base<D: Driver>(
 /// alongside each base's answer root, lines, header shards, and page reach indexes so GC or
 /// `blaze clean` in another worktree cannot leave any base in [`BASES_ROOT`] dangling.
 #[expect(clippy::too_many_arguments, reason = "base publish edge: each argument one handle or reach input")]
-fn keep_base<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn keep_base<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     rows: &Rows,
     pointer: Key,
     base_direct_index: blaze_cas::Key,
@@ -3420,16 +3420,16 @@ fn keep_base<'m, D: Driver, S: Sharing>(
 }
 
 /// Reads a single 32-byte key from a named store root, or `None` if absent or another length.
-fn read_single_key<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
+fn read_single_key<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
     root_name: &str,
 ) -> Result<Option<Key>, CliError> {
     Ok(store.named(root_name)?.filter(|keys| keys.len() == 32).map(|keys| key_at(keys, 0)))
 }
 
 /// Reads the optional `<prefix>.members` and `<prefix>.grains` auxiliary keys for a base or root.
-fn read_base_aux<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
+fn read_base_aux<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
     prefix: &str,
 ) -> Result<BaseAux, CliError> {
     let members_root = format!("{prefix}.members");
@@ -3454,9 +3454,9 @@ fn read_base_aux<'m, D: Driver, S: Sharing>(
 /// Returns `Ok(Some(new_pointer_key))` when adopted, or `Ok(None)` if a legacy radix base lacks
 /// its `beside_key(pointer)` root-tree index (caller falls through to `Phases`).
 #[expect(clippy::too_many_arguments, reason = "cross-worktree adoption edge: each argument one handle")]
-pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn adopt_certified<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     pointer: &Pointer<'_>,
     root_dir: &Root,
@@ -3595,7 +3595,7 @@ pub(crate) fn adopt_certified<'m, D: Driver, S: Sharing>(
 
 /// The bases the home keeps: `None` with no [`BASES_ROOT`]; `Some(None)` for a root or record
 /// not of this form (written anew by the next save).
-fn read_bases<'m, D: Driver, S: Sharing>(store: &mut CommandStore<'m, '_, D, S>) -> Result<Option<Option<std::vec::Vec<Base>>>, CliError> {
+fn read_bases<'m, S: Sharing>(store: &mut CommandStore<'m, '_, S>) -> Result<Option<Option<std::vec::Vec<Base>>>, CliError> {
     let Some(keys) = store.named(BASES_ROOT)? else { return Ok(None) };
     // The record alone ([`BASES_ROOT`]); a root of more keys is the one-root form before
     // 2026-11-21, not this one.
@@ -3635,8 +3635,8 @@ pub(crate) enum ReachCheck<'a> {
 /// sharded reach roots `<prefix>.reach.00..` plus `<prefix>.reach.delta` are all unexpired in
 /// `lent`. Prevents falsely certifying an answer whose reach shards were partially LRU-evicted
 /// or unrooted after a crash.
-pub(crate) fn reach_roots_live_without_root<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn reach_roots_live_without_root(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     prefix: &str,
 ) -> bool {
     let answer_name = format!("{prefix}.{ANSWER_ROOT}");
@@ -3676,8 +3676,8 @@ pub(crate) fn reach_roots_live_without_root<D: Driver>(
 /// is missing or expired, it inspects the uncovered pages to surface the exact missing page or
 /// `beside_key` (`Unreadable::Pages(PagesError::Missing { .. })`) if GC already swept it, else
 /// `Unreadable::MissingReach { what }` naming the missing reach root.
-pub(crate) fn verify_reach_roots<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn verify_reach_roots(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     prefix: &str,
     root: &Root,
     sharded: bool,
@@ -3776,9 +3776,9 @@ pub(crate) fn verify_reach_roots<D: Driver>(
 /// if the root is absent, unreadable, missing reach roots, excluded, or (when
 /// `require_current_tools`) written under other tools.
 #[expect(clippy::too_many_arguments, reason = "base open helper: each argument one handle or constraint")]
-pub(crate) fn open_named_base<'m: 'b, 'b, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn open_named_base<'m: 'b, 'b, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     reach: ReachCheck<'_>,
     tools: &Tools,
@@ -3820,9 +3820,9 @@ pub(crate) fn open_named_base<'m: 'b, 'b, D: Driver, S: Sharing>(
 /// partially-evicted base, and preferring a base written under `tools` (`certifies_under(tools)`)
 /// before falling back to any readable base when `!require_current_tools`.
 #[expect(clippy::too_many_arguments, reason = "workspace base open helper: each argument one handle or constraint")]
-pub(crate) fn open_base_for_tools<'m: 'b, 'b, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn open_base_for_tools<'m: 'b, 'b, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     dir_root: &std::path::Path,
     tools: &Tools,
     exclude: Option<Key>,
@@ -3887,9 +3887,9 @@ pub(crate) fn open_base_for_tools<'m: 'b, 'b, D: Driver, S: Sharing>(
 /// verifying its pointer, lines, root directory, reach roots, and non-empty `root.files` (so a
 /// pre-fix `tool-base` written without `by_file` is never loaded to leak stale `CrateScope` rows).
 #[expect(clippy::too_many_arguments, reason = "toolchain base open edge: each argument one handle")]
-pub(crate) fn open_toolchain_base<'m: 'b, 'b, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn open_toolchain_base<'m: 'b, 'b, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
     tools: &Tools,
@@ -3940,8 +3940,8 @@ pub(crate) fn toolchain_base_root(
 /// base: loads the pre-warmed toolchain-only `Answer` pointer under
 /// `tool-base.<PINNED>.<target>.<tools>`.
 #[cfg(test)]
-pub(crate) fn load_toolchain_base<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
+pub(crate) fn load_toolchain_base<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
     tools: &Tools,
@@ -3969,8 +3969,8 @@ fn copy_row(row: &blaze_engine::Row) -> blaze_engine::Row {
 
 /// The check's store owns the trusted subject list. Select only its live rows,
 /// excluding carried rows outside a delta, before that store is dropped.
-fn toolchain_rows<'r, D: Driver, S: Sharing, R>(
-    store: &CommandStore<'_, '_, D, S>,
+fn toolchain_rows<'r, S: Sharing, R>(
+    store: &CommandStore<'_, '_, S>,
     kept: &'r Kept<'_>,
     take: impl Fn(&'r blaze_engine::Row) -> R,
 ) -> Vec<ToolchainRow<R>> {
@@ -3999,9 +3999,9 @@ fn toolchain_rows<'r, D: Driver, S: Sharing, R>(
 }
 
 /// Verification starts afresh after the check commit and any guest writes.
-pub(crate) fn publish_deferred_toolchain_base<'m, D: Driver, S: Sharing>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+pub(crate) fn publish_deferred_toolchain_base<'m, S: Sharing>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     deferred: DeferredToolchainBase,
 ) -> Result<(), CliError> {
 
@@ -4014,9 +4014,9 @@ pub(crate) fn publish_deferred_toolchain_base<'m, D: Driver, S: Sharing>(
 /// for the check's non-failed toolchain rows (`store.is_toolchain`). Unchanged bases
 /// perform no writes; new toolchain sets (e.g. `bstd` added after `std`) are merged cleanly.
 #[expect(clippy::too_many_arguments, reason = "toolchain base save edge: each argument one handle")]
-fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_engine::Row>>(
-    store: &mut CommandStore<'m, '_, D, S>,
-    lent: &'m blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn keep_toolchain_base<'m, S: Sharing, R: core::borrow::Borrow<blaze_engine::Row>>(
+    store: &mut CommandStore<'m, '_, S>,
+    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     toolchain: blaze_toolchain::ToolchainId,
     target: crate::graph::TargetTriple,
     tools: &Tools,
@@ -4377,7 +4377,7 @@ fn keep_toolchain_base<'m, D: Driver, S: Sharing, R: core::borrow::Borrow<blaze_
 }
 
 /// Reads the raw sorted key bytes of a named root record (`None` when absent/expired).
-fn held_root_bytes<'l, D: Driver>(lent: &'l blaze_cas::plain::Lent<D, crate::store::StoreAlloc>, name: &str) -> Result<Option<&'l [u8]>, CliError> {
+fn held_root_bytes<'l>(lent: &'l blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>, name: &str) -> Result<Option<&'l [u8]>, CliError> {
     let Some(key) = lent.root_named(name) else { return Ok(None) };
     let held = lent.get(&key).map_err(crate::store::PlaceError::from)?;
     let held = held.ok_or_else(|| page_error(PagesError::Reach { owner: Key(key.0), index: Key(key.0), what: "a named root's record is not held" }))?;
@@ -4398,8 +4398,8 @@ type BesideCache<'a> = hashbrown::HashMap<[u8; 32], blaze_cas::Key, foldhash::fa
 
 /// Decodes one radix leaf shard already stored (in arena or committed segment) in `lent` without
 /// lending its bytes (never pins an uncommitted shared arena) or re-hashing store-proved bytes.
-fn decode_lent_radix_shard<'a, D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn decode_lent_radix_shard<'a>(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     shard_key: Key,
     shard_idx: usize,
     bits: u8,
@@ -4410,8 +4410,8 @@ fn decode_lent_radix_shard<'a, D: Driver>(
 /// [`decode_lent_radix_shard`] with the shard's own refusal apart from the store's: `Ok(Err(..))`
 /// is a shard that is not there (`Missing`) or does not decode, an answer [`verify_reach_roots`]
 /// reads as unreadable; `Err` is the store failing to read it, which no caller reads as absent.
-fn read_lent_radix_shard<'a, D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn read_lent_radix_shard<'a>(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     shard_key: Key,
     shard_idx: usize,
     bits: u8,
@@ -4427,8 +4427,8 @@ fn read_lent_radix_shard<'a, D: Driver>(
 }
 
 #[cfg(test)]
-fn test_pages_digest<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn test_pages_digest(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     encoded: &pages::Encoded,
 ) -> Result<ContentId, CliError> {
     if !encoded.is_radix() {
@@ -4458,8 +4458,8 @@ fn test_pages_digest<D: Driver>(
 /// Proves that the previous commit's `{name}.answer` root names `last_root` and its paging matches
 /// `now_len`, returning `Ok(last_root)` or the exact [`WhyWhole`] reason to build the reach roots
 /// whole.
-fn prove_last_reach_root<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn prove_last_reach_root(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     answer_name: &str,
     last: Option<(usize, Key)>,
     now_len: usize,
@@ -4511,8 +4511,8 @@ fn prove_last_reach_root<D: Driver>(
 /// Proves that the previous commit's `{name}.answer` root names `last_root` and its paging matches
 /// `now_len`, returning either `Ok((old_pages, last_root))` or the exact [`WhyWhole`] reason to
 /// build the reach roots whole.
-fn prove_last_reach<'a, D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn prove_last_reach<'a>(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     answer_name: &str,
     last: Option<(&'a [Key], Key)>,
     now_len: usize,
@@ -4585,8 +4585,8 @@ fn merge_carried_indexes<'h>(
 /// blaze-cas `beside_key`), sorted, and what was keyed for them. Used for answers with at most
 /// [`REACH_SHARD_PAGES`] pages (single `{name}.reach` root); larger answers use
 /// [`publish_reach_shards`].
-fn page_indexes<'h, D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn page_indexes<'h>(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     names: (&str, &str),
     last: Option<(&[Key], Key)>,
     now: &[Key],
@@ -4660,8 +4660,8 @@ fn merge_sorted_keys<'h>(carried: &[u8], added: &[blaze_cas::Key]) -> std::vec::
 /// `StoreError::RootNamesUnheld` for a key NOT indexed by this command (`known_beside`), it came
 /// from an unchanged page carried from `last_owner` whose `beside_key` was evicted or expired:
 /// surface a typed [`PagesError::Reach`] instead of misreporting a writer bug.
-fn root_through_reach<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn root_through_reach(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     root_name: &str,
     indexes: &[blaze_cas::Key],
     known_beside: Option<&BesideCache<'_>>,
@@ -4714,8 +4714,8 @@ enum ReachSource<'a> {
 /// fold in place (unchanged shards still renew with 0 probes) and `{name}.reach.delta` resets to
 /// empty, reclaiming superseded pages.
 #[expect(clippy::too_many_arguments, reason = "reach shard publisher: each argument one handle")]
-fn publish_reach_shards_from<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn publish_reach_shards_from(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     answer_name: &str,
     source: ReachSource<'_>,
@@ -4880,8 +4880,8 @@ fn publish_reach_shards_from<D: Driver>(
 
 /// Unroots live reach shard roots `from_shard..REACH_SHARDS_MOST` (and `{name}.reach.delta` when
 /// `include_delta` is true) so shrinking an answer never leaves stale shard roots behind.
-fn unroot_reach_shards<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn unroot_reach_shards(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     from_shard: usize,
     include_delta: bool,
@@ -4904,8 +4904,8 @@ fn unroot_reach_shards<D: Driver>(
 
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "test helper for flat reach shard publishing")]
-fn publish_reach_shards<D: Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn publish_reach_shards(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     name: &str,
     answer_name: &str,
     last: Option<(&[Key], Key)>,
@@ -4919,8 +4919,8 @@ fn publish_reach_shards<D: Driver>(
 /// `{name}.reach.delta`) to `out` so a certified no-op check renews every live reach root in O(1)
 /// alongside the single `{name}.reach` root. Small answers (`<= 512` pages) check shard `00` once
 /// (a manifest miss, 0 reads) and add nothing.
-pub(crate) fn push_reach_shards<D: Driver, S: Sharing>(
-    store: &mut CommandStore<'_, '_, D, S>,
+pub(crate) fn push_reach_shards<S: Sharing>(
+    store: &mut CommandStore<'_, '_, S>,
     name: &str,
     out: &mut std::vec::Vec<String>,
 ) -> Result<(), CliError> {
@@ -6343,7 +6343,7 @@ mod reach_shard_tests {
     }
 
     fn put_test_body(
-        store: &mut CommandStore<'_, '_, blaze_core::Native>,
+        store: &mut CommandStore<'_, '_>,
         name: Name,
         source: ContentId,
     ) -> Key {

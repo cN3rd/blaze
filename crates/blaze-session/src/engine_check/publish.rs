@@ -140,7 +140,7 @@ pub(super) fn unchanged<'a>(
 }
 
 pub(super) fn publish<'a>(
-    store: &mut CommandStore<'_, '_, blaze_core::Native>,
+    store: &mut CommandStore<'_, '_>,
     records: &mut RecordKeys<'a>,
     answer: &Answer<'_>,
     world: &World<'_, &[u8]>,
@@ -271,7 +271,7 @@ pub(super) fn frame_index_key(root: Key) -> Key {
 /// answer or another checkout can have a different directory under the same name.
 /// The answer retains the frames independently, including when pinned by JIT.
 pub(super) fn reopen<'a, 'm>(
-    store: &mut CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut CommandStore<'m, '_>,
     directory: &str,
     base: Option<Key>,
 ) -> Result<(SVec<&'m [u8]>, SVec<Key>), CliError> {

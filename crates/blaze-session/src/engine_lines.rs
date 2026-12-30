@@ -2379,8 +2379,8 @@ impl<'m> ViewSlot<'m> {
     /// Entry point for the existing page-form certificate. A matching stream never
     /// opens the semantic lines record. A damaged semantic record takes the command's
     /// ordinary named Unreadable path before any bytes have been transferred.
-    pub(crate) fn standing<D: blaze_core::Driver, S: crate::store::Sharing>(
-        &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, D, S>,
+    pub(crate) fn standing<S: crate::store::Sharing>(
+        &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, S>,
         lines: Key, shown: &mut print::Shown<'_>, out: &Out<'_>,
     ) -> Result<Result<Tally, crate::engine_answer::Unreadable>, CliError> {
         if let Some(tally) = self.certified(lines, shown, out)? {
@@ -2395,8 +2395,8 @@ impl<'m> ViewSlot<'m> {
 
     /// A new view, a listing for fixes, and a legacy BEF3 record can all be served
     /// from semantics without planning a task. A BEF3 key alone cannot certify placement.
-    pub(crate) fn new_view<D: blaze_core::Driver, S: crate::store::Sharing>(
-        &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, D, S>,
+    pub(crate) fn new_view<S: crate::store::Sharing>(
+        &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, S>,
         lines: Key, last: &Last<'_>, shown: &mut print::Shown<'_>, out: &Out<'_>,
     ) -> Result<Tally, CliError> {
         let Some(placement) = last.placement.filter(|_| shown.ready_to_replay()) else {
@@ -2412,8 +2412,8 @@ impl<'m> ViewSlot<'m> {
 
     /// For an edit, prepare both records from the same semantic blocks and raw source
     /// witness. Publish the rendering before the answer's existing final store commit.
-    pub(crate) fn render<'a, D: blaze_core::Driver, S: crate::store::Sharing>(
-        &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, D, S>,
+    pub(crate) fn render<'a, S: crate::store::Sharing>(
+        &self, root: &Path, store: &mut crate::store::CommandStore<'m, '_, S>,
         lines: &Lines<'a>, rows: &mut crate::sweep::Rows, shown: &mut print::Shown<'_>, out: &Out<'_>,
     ) -> Result<(Tally, (Key, SVec<u8>)), CliError> {
         let lines = lines.validated()?;
@@ -2451,9 +2451,9 @@ impl<'m> ViewSlot<'m> {
     /// stdout in one bulk write and returning empty bytes so `engine_answer::save` reuses the
     /// already-stored `lines` key.
     #[expect(clippy::too_many_arguments, reason = "render's fast path takes the same handles as render")]
-    fn try_replay_standing<'a, D: blaze_core::Driver, S: crate::store::Sharing>(
+    fn try_replay_standing<'a, S: crate::store::Sharing>(
         &self,
-        store: &mut crate::store::CommandStore<'m, '_, D, S>,
+        store: &mut crate::store::CommandStore<'m, '_, S>,
         lines: &ValidatedLines<'_, 'a>,
         texts: &mut Option<Texts>,
         rows: &mut crate::sweep::Rows,
@@ -2568,8 +2568,8 @@ impl<'m> ViewSlot<'m> {
         Ok((tally, PendingRender { header, drawn, placement: sources.digest() }))
     }
 
-    fn publish<D: blaze_core::Driver, S: crate::store::Sharing>(
-        &self, store: &mut crate::store::CommandStore<'m, '_, D, S>, lines: PlacedLines, pending: PendingRender, out: &Out<'_>,
+    fn publish<S: crate::store::Sharing>(
+        &self, store: &mut crate::store::CommandStore<'m, '_, S>, lines: PlacedLines, pending: PendingRender, out: &Out<'_>,
     ) -> Result<(), CliError> {
         use crate::store::Store as _;
         pending.deliver(lines, |bytes| write_out(out, bytes), |effect| match effect {

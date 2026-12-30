@@ -62,7 +62,7 @@ use blaze_ids::ContentId;
 use blaze_proc_macro::script_sandbox;
 use std::path::Path;
 
-use blaze_core::Driver;
+
 
 use crate::CliError;
 use crate::engine_tasks::WHOLE;
@@ -1129,8 +1129,8 @@ pub(crate) enum CoveragePlant {
 
 /// The answers the last command kept ([`CheckoutSweep::keep`]), by question key, or why no
 /// answer can be reused. Only a store failure is returned as a command error.
-fn read_coverage<D: Driver, S: Sharing>(
-    store: &mut CommandStore<'_, '_, D, S>,
+fn read_coverage<S: Sharing>(
+    store: &mut CommandStore<'_, '_, S>,
     answer_root: &str,
 ) -> Result<Result<Vec<(ContentId, git::StatusAnswer)>, NoCoverage>, CliError> {
     let root = status_root(answer_root);
@@ -1198,8 +1198,8 @@ fn read_coverage<D: Driver, S: Sharing>(
 
 /// Names the coverage record alone under [`status_root`] and its answer records under
 /// [`answers_root`], unless the plant drops them.
-fn pin_coverage<D: Driver, S: Sharing>(
-    store: &mut CommandStore<'_, '_, D, S>,
+fn pin_coverage<S: Sharing>(
+    store: &mut CommandStore<'_, '_, S>,
     answer_root: &str,
     coverage: Key,
     answers: &[Key],
@@ -1248,9 +1248,9 @@ impl CheckoutSweep {
     /// since the stored answer's (journal_sweep.rs `checkout_place`, `checkout_changes`), and
     /// the answers the last command kept (`<answer root>.status`). Every command calls it, the
     /// first too: its answers are kept at its place, and the next starts from them.
-    pub(crate) fn prepare<D: Driver, S: Sharing>(
+    pub(crate) fn prepare<S: Sharing>(
         &mut self,
-        store: &mut CommandStore<'_, '_, D, S>,
+        store: &mut CommandStore<'_, '_, S>,
         answer_root: &str,
     ) -> Result<(), CliError> {
         self.previous = read_coverage(store, answer_root)?;
@@ -1284,9 +1284,9 @@ impl CheckoutSweep {
     /// `save_changes`, then this), and where a certificate stood, before it is renewed: the
     /// place moves with every command that answers, so a no-op between two edits does not leave
     /// the next one uncovered.
-    pub(crate) fn keep<D: Driver, S: Sharing>(
+    pub(crate) fn keep<S: Sharing>(
         &mut self,
-        store: &mut CommandStore<'_, '_, D, S>,
+        store: &mut CommandStore<'_, '_, S>,
         answer_root: &str,
         rows: &Rows,
     ) -> Result<(), CliError> {

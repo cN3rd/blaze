@@ -114,14 +114,15 @@ impl<S: Storage> StorageDriver<S> {
     fn listed(&self, dir: &DirName, result: &mut Vec<(FileName, Meta)>) -> io::Result<()> {
         let at = self.dir(dir);
         for path in self.storage.list(&at)? {
-            let rel = path
+            let full = if path.is_absolute() { path } else { self.root.join(path) };
+            let rel = full
                 .strip_prefix(&self.root)
                 .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
             let name = FileName::new(&rel.to_string_lossy())
                 .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
             let facts = self
                 .storage
-                .facts(&path)?
+                .facts(&full)?
                 .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
             result.push((
                 name.clone(),

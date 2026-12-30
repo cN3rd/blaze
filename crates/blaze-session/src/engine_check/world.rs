@@ -13,7 +13,7 @@ use super::{EngineCheckError, RecordKeys};
 use crate::{CliError, engine_heads::HeadsStage, engine_store::Ledger, store::CommandStore};
 
 
-type Store<'m, 'r> = CommandStore<'m, 'r, blaze_core::Native>;
+type Store<'m, 'r> = CommandStore<'m, 'r>;
 
 #[derive(Default)]
 pub(super) struct Buckets(elsa::FrozenVec<Vec<u8>>);

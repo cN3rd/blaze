@@ -1728,13 +1728,13 @@ impl ReuseOracle for ShardedTestOracle<'_> {
 }
 
 /// Counting `Store` wrapper over a real `CommandStore` so tests can count exact `put` calls on delta writes.
-struct CountingStore<'a, 'm, 'r, D: blaze_core::Driver, S: crate::store::Sharing> {
-    inner: &'a mut crate::store::CommandStore<'m, 'r, D, S>,
+struct CountingStore<'a, 'm, 'r, S: crate::store::Sharing> {
+    inner: &'a mut crate::store::CommandStore<'m, 'r, S>,
     puts: std::vec::Vec<Key>,
     beside_calls: std::vec::Vec<(Key, usize)>,
 }
 
-impl<'m, D: blaze_core::Driver, S: crate::store::Sharing> Store<'m> for CountingStore<'_, 'm, '_, D, S> {
+impl<'m, S: crate::store::Sharing> Store<'m> for CountingStore<'_, 'm, '_, S> {
     fn snapshot(&self) -> Result<Option<crate::store::SharedSnapshot>, CliError> {
         self.inner.snapshot()
     }
@@ -2152,13 +2152,13 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     let storage = RunIdsStorage::default();
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{Liveness, Settings};
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use crate::start_list::{Certificate, ListName, Today as ListToday};
     use crate::store::plain_place::{Facts, config, open};
     use crate::store::roots::{keep_program, keep_run_ids_anchor};
 
 
-    let sim = Sim::new(74, Faults::default());
+    let sim = Sim::simulated(74);
     let dir = blaze_core::FileName::new("gc_store").expect("dir");
     let mut cfg = config(dir, &Settings::default(), Facts { boot: Some(1), nonce: 7400 }, std::alloc::Global);
     cfg.liveness = Liveness::Reached;

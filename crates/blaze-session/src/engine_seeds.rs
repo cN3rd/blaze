@@ -51,7 +51,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
 
 use blaze_cas::plain::Snapshot;
-use blaze_core::Driver;
+
 use blaze_drive::cells::Cell;
 use blaze_drive::record::Stored;
 use blaze_drive::{Key, Kind, Name, Tool};
@@ -960,8 +960,8 @@ impl<'p> RequestTable<'p> {
     /// `crates`: [`crates_unasked`]'s; each crate's names record key read by need from `names`
     /// ([`CrateNames::ByNeed`]).
     #[expect(clippy::too_many_arguments, reason = "the stage's edge: each argument one handle of it")]
-    pub(crate) fn paged<'m, D: Driver, S: Sharing>(
-        store: &mut CommandStore<'m, '_, D, S>,
+    pub(crate) fn paged<'m, S: Sharing>(
+        store: &mut CommandStore<'m, '_, S>,
         heads: PagedHeads<'p>,
         (crates, names): (std::vec::Vec<CrateAt>, crate::engine_names::NamesKeys<'p>),
         root: &str,
@@ -987,8 +987,8 @@ impl<'p> RequestTable<'p> {
     /// The request's table on the coordinator. Each head task's key resolves to
     /// a live payload or a standing record when a worker asks for its first cell.
     #[expect(clippy::too_many_arguments, reason = "the stage's edge: each argument one handle of it")]
-    pub(crate) fn build<'m, D: Driver, S: Sharing>(
-        store: &mut CommandStore<'m, '_, D, S>,
+    pub(crate) fn build<'m, S: Sharing>(
+        store: &mut CommandStore<'m, '_, S>,
         planned: &[Planned],
         view: View<'_, blaze_engine::Answer<'_>>,
         records: &crate::engine_check::RecordKeys<'_>,
@@ -1024,8 +1024,8 @@ impl<'p> RequestTable<'p> {
 
     /// The table over `heads`: the snapshot and the keys the root lists (none of their records
     /// read).
-    fn of<'m, D: Driver, S: Sharing>(
-        store: &mut CommandStore<'m, '_, D, S>,
+    fn of<'m, S: Sharing>(
+        store: &mut CommandStore<'m, '_, S>,
         heads: HeadEntries<'p>,
         (crates, names): (std::vec::Vec<CrateAt>, CrateNames<'p>),
         root: &str,
@@ -1313,9 +1313,9 @@ impl<'p> RequestTable<'p> {
 
     /// Mount closed dependency heads before workers access this table. A ready
     /// edit only needs the names of closed crates, never every workspace scope.
-    pub(crate) fn mount<D: Driver, S: Sharing>(
+    pub(crate) fn mount<S: Sharing>(
         &mut self,
-        store: &mut CommandStore<'_, '_, D, S>,
+        store: &mut CommandStore<'_, '_, S>,
         globals: &mut Globals,
     ) -> Result<(), CliError> {
         if let CrateNames::ByNeed(names) = &self.names {
@@ -1367,9 +1367,9 @@ impl<'p> RequestTable<'p> {
 
     /// Check every worker refusal before sealing and renew any standing per-key
     /// cache entries still used by the snapshot.
-    pub(crate) fn merge<'m, D: Driver, S: Sharing>(
+    pub(crate) fn merge<'m, S: Sharing>(
         &self,
-        store: &mut CommandStore<'m, '_, D, S>,
+        store: &mut CommandStore<'m, '_, S>,
         root: &str,
         _ledger: &mut crate::engine_store::Ledger,
         bodies: SeedTally,

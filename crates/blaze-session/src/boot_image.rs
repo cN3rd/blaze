@@ -2185,8 +2185,8 @@ fn manifest_target(
     }
 }
 
-fn local_image<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn local_image(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: ImageKey,
 ) -> Result<Result<(ImageKeys, ExtentRef), BootImageMissReason>, BootImageError> {
     let ptr = key.ptr_key();
@@ -2210,8 +2210,8 @@ fn local_image<D: Driver>(
 }
 
 /// Probe liveness without faulting in the image's pages. Execution verifies the file digest.
-pub(crate) fn probe_cas<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn probe_cas(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: ImageKey,
 ) -> Result<Option<CasKey>, BootImageError> {
     let Ok((ImageKeys { record, .. }, _)) = local_image(lent, key)? else {
@@ -2228,8 +2228,8 @@ pub(crate) fn probe_cas<D: Driver>(
 /// Alignment describes the destination mapping. CAS packs records at 16-byte offsets,
 /// so the standalone extent starts at file offset zero. Only immutable backing may
 /// remain mapped after verification.
-pub(crate) fn load_cas<'m, D: Driver>(
-    lent: &'m Lent<D, StoreAlloc>,
+pub(crate) fn load_cas<'m>(
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: ImageKey,
 ) -> Result<Option<(ImageKeys, &'m [u8])>, BootImageError> {
     let Ok((keys, extent)) = local_image(lent, key)? else {
@@ -2238,8 +2238,8 @@ pub(crate) fn load_cas<'m, D: Driver>(
     load_extent(lent, keys, extent)
 }
 
-fn load_extent<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn load_extent(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     keys: ImageKeys,
     extent: ExtentRef,
 ) -> Result<Option<(ImageKeys, &[u8])>, BootImageError> {
@@ -2255,8 +2255,8 @@ fn load_extent<D: Driver>(
 }
 
 /// Publish the extent before its manifest and update the mutable pointer last.
-pub(crate) fn save_cas<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn save_cas(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: ImageKey,
     bytes: &[u8],
 ) -> Result<ImageKeys, BootImageError> {
@@ -2267,8 +2267,8 @@ pub(crate) fn save_cas<D: Driver>(
 }
 
 /// Both the materialized name and the LocalStore entry use this exact extent.
-pub(crate) fn save_record<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn save_record(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: ImageKey,
     image: blaze_launch_rt::bzex::ImageRecord<'_>,
 ) -> Result<ImageKeys, BootImageError> {
@@ -2304,8 +2304,8 @@ pub(crate) fn bin_frontier_ptr_key(rec: CasKey) -> CasKey {
 
 /// Persists `frontier_bytes` (`BZBF01`) into CAS under `ReservedTag::Image` and points
 /// [`bin_frontier_ptr_key(rec)`] at it; returns `(frontier_ptr, frontier_rec)` for GC rooting.
-pub(crate) fn save_bin_frontier<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn save_bin_frontier(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     rec: CasKey,
     frontier_bytes: &[u8],
 ) -> Result<(CasKey, CasKey), BootImageError> {
@@ -2325,8 +2325,8 @@ pub(crate) fn save_bin_frontier<D: Driver>(
 }
 
 /// Loads the `BZBF01` walk-seed frontier associated with a specific `BZEX01` content record `rec`.
-pub(crate) fn load_bin_frontier<'m, D: Driver>(
-    lent: &'m Lent<D, StoreAlloc>,
+pub(crate) fn load_bin_frontier<'m>(
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     rec: CasKey,
 ) -> Result<Option<(CasKey, CasKey, &'m [u8])>, BootImageError> {
     let ptr = bin_frontier_ptr_key(rec);
@@ -2359,9 +2359,9 @@ pub(crate) struct WarmImage<'m> {
     pub(crate) root: WarmRoot,
 }
 
-pub(crate) fn load_warm_image<'m, D: Driver>(
+pub(crate) fn load_warm_image<'m>(
     records_dir: &Path,
-    lent: &'m Lent<D, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: ImageKey,
     head: StartHead,
     geom: Geometry,
@@ -2380,9 +2380,9 @@ pub(crate) fn load_warm_image<'m, D: Driver>(
     Ok(Some(WarmImage { view, frontier, record, root }))
 }
 
-pub(crate) fn save_warm_image<D: Driver>(
+pub(crate) fn save_warm_image(
     records_dir: &Path,
-    lent: &Lent<D, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: ImageKey,
     bytes: &[u8],
     frontier: &[u8],
@@ -2472,9 +2472,9 @@ pub(crate) fn materialize_record(
 /// Return the mapping that owns the caller's structural ImageView. A warm hit
 /// consults only the pointer and manifest, never the packed CAS image. The caller
 /// must verify the record (or reopen an exact checkpoint) before using it.
-pub(crate) fn find_and_materialize<D: Driver>(
+pub(crate) fn find_and_materialize(
     records_dir: &Path,
-    lent: &Lent<D, StoreAlloc>,
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: ImageKey,
 ) -> Result<Result<(ImageKeys, Mapping), BootImageMissReason>, BootImageError> {
     let (keys, extent) = match local_image(lent, key)? {
@@ -3309,7 +3309,7 @@ mod tests {
                 FileName::new("partial").expect("store path"), &Settings::default(),
                 Facts { boot: Some(1), nonce }, alloc,
             );
-            open(blaze_core::Native::new(temp.path(), 1), cfg, alloc).expect("open store")
+            open(blaze_cas::storage::StoreDriver::native(temp.path()), cfg, alloc).expect("open store")
         };
         let mut lent = reopen(1);
         let cert = Certificate::for_tests([9; 32]);
@@ -3359,7 +3359,7 @@ mod tests {
                 alloc,
             );
             cfg.liveness = Liveness::Reached;
-            let Ok(lent) = open(blaze_core::Native::new(path, 1), cfg, alloc) else {
+            let Ok(lent) = open(blaze_cas::storage::StoreDriver::native(path), cfg, alloc) else {
                 panic!("open store");
             };
             lent

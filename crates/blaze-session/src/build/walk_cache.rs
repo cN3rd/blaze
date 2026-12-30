@@ -109,8 +109,8 @@ pub(super) struct ExportRootsKept {
 
 /// Roots the program's reached non-toolchain code + `RunIds` table (`keep_program`) and any newly
 /// emitted toolchain code (`keep_toolchain`) before the command's closing store commit.
-pub(super) fn keep_export_roots<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+pub(super) fn keep_export_roots(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     today: &crate::start_list::Today,
     toolchain: blaze_toolchain::ToolchainId,
     walked: &[blaze_cas::Key],
@@ -136,8 +136,8 @@ pub(super) fn export_lto_machine(isa: blaze_emit::Isa) -> ExportLtoMachine {
 /// Flushes buffered parallel-worker `WorkerTypedBatch`es into `lent` in a single post-walk batch,
 /// deduplicating repeated dependency/toolchain `Typed` keys across workers so the walk coordinator
 /// performs zero synchronous CAS writes during parallel codegen (Rule 16).
-pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+pub(super) fn flush_worker_typed_batches(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
@@ -198,8 +198,8 @@ pub(super) fn flush_worker_typed_batches<D: blaze_core::Driver>(
 /// Flushes buffered parallel-worker `core`/`std`/dependency `BZAIR01` records into `Namespace::LOCAL`
 /// in deterministic ascending key order (Rule 25), deduplicating keys and registering exact program /
 /// toolchain GC roots without blocking the walk coordinator during parallel codegen (Rule 16).
-pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+pub(super) fn flush_dep_body_ir_puts(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     puts: &mut Vec<DepBodyIrRecord>,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
@@ -271,11 +271,11 @@ pub(super) fn flush_dep_body_ir_puts<D: blaze_core::Driver>(
     clippy::too_many_arguments,
     reason = "export root checkpoint joins code store, dep/toolchain typed keys, and local LTO cache keys"
 )]
-pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+pub(super) fn checkpoint_export_roots(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     today: &crate::start_list::Today,
     toolchain: blaze_toolchain::ToolchainId,
-    codes: &mut HomeCodeStore<'_, D>,
+    codes: &mut HomeCodeStore<'_>,
     typed: &crate::engine_body_record::StoreTyped<'_>,
     dep_typed_program: &[blaze_cas::Key],
     dep_typed_toolchain: &[blaze_cas::Key],
@@ -433,8 +433,8 @@ pub(super) fn lir_key_ctx_for<'i>(
 ///   `lir_stub_ptr_key(key)` (never accepting a `BZCE` from `blaze test`/`run`), verifies &
 ///   re-roots the paired `BLZLIR03` via [`HomeCodeStore::has_and_reach_code`] in O(1), and
 ///   returns `Ok(None)` if `BLZLIR03` is absent (self-healing legacy dirty stores cleanly).
-pub(super) struct LirOnlyCodeStore<'s, 'm, 'k, 'l, D: blaze_core::Driver> {
-    inner: &'s mut HomeCodeStore<'m, D>,
+pub(super) struct LirOnlyCodeStore<'s, 'm, 'k, 'l> {
+    inner: &'s mut HomeCodeStore<'m>,
     lir_only_instance: bool,
     lir_key_ctx: Option<LirKeyCtx<'k>>,
     pending_lir: Option<(Option<[u8; 32]>, &'l [u8])>,
@@ -445,9 +445,9 @@ pub(super) struct LirOnlyCodeStore<'s, 'm, 'k, 'l, D: blaze_core::Driver> {
     plant_stub_before_lir: bool,
 }
 
-impl<'s, 'm, 'k, 'l, D: blaze_core::Driver> LirOnlyCodeStore<'s, 'm, 'k, 'l, D> {
+impl<'s, 'm, 'k, 'l> LirOnlyCodeStore<'s, 'm, 'k, 'l> {
     pub(super) fn new(
-        inner: &'s mut HomeCodeStore<'m, D>,
+        inner: &'s mut HomeCodeStore<'m>,
         lir_only_instance: bool,
         lir_key_ctx: Option<LirKeyCtx<'k>>,
     ) -> Self {
@@ -480,8 +480,8 @@ impl<'s, 'm, 'k, 'l, D: blaze_core::Driver> LirOnlyCodeStore<'s, 'm, 'k, 'l, D> 
     }
 }
 
-impl<D: blaze_core::Driver> blaze_ladder::code_records::CodeStore
-    for LirOnlyCodeStore<'_, '_, '_, '_, D>
+impl blaze_ladder::code_records::CodeStore
+    for LirOnlyCodeStore<'_, '_, '_, '_>
 {
     fn read_entry<'a>(
         &'a self,
@@ -587,8 +587,8 @@ impl<D: blaze_core::Driver> blaze_ladder::code_records::CodeStore
 
 /// Classifies a `Stepped::Found(under)` cache hit as either a zero-copy `LirStubKeyed` (when
 /// `under` holds a `BLZLRS01` walk stub) or a regular `Keyed` entry.
-pub(super) fn found_outcome<D: blaze_core::Driver>(
-    codes: &HomeCodeStore<'_, D>,
+pub(super) fn found_outcome(
+    codes: &HomeCodeStore<'_>,
     under: CodeKey,
 ) -> Result<RowOutcome, CliError> {
     let bytes = entry_of(codes, under)
@@ -831,8 +831,8 @@ pub(super) fn is_zero_read_row_closed(
 /// Loads one persisted `BLZCEG01` [`WalkEdgeCache`] pointer + record from `lent`.
 /// Returns `Ok(None)` ONLY on a genuine cache miss or GC-expired target; corrupt payloads or
 /// store I/O errors are refused with a typed [`CliError`] (Rule 3).
-fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn load_one_walk_edge_cache<'a>(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
 ) -> Result<Option<WalkEdgeCache>, CliError> {
@@ -892,8 +892,8 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
 
 /// Persists a non-empty canonical `BLZCEG01` [`WalkEdgeCache`] into `Namespace::LOCAL` under
 /// `ptr_key` and registers both pointer and record keys for closing GC rooting (Rules 3, 21, 51).
-fn save_one_walk_edge_cache<D: blaze_core::Driver>(
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+fn save_one_walk_edge_cache(
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
     cache: &WalkEdgeCache,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
@@ -973,8 +973,8 @@ impl<'a> WalkEdgeRecorder {
         clippy::too_many_arguments,
         reason = "loads prior BLZCEG01 edge cache scoped by exact cert or closed crates digest"
     )]
-    pub(super) fn load_in<D: blaze_core::Driver>(
-        lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+    pub(super) fn load_in(
+        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
         build_shape: blaze_ids::ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
@@ -1094,9 +1094,9 @@ impl<'a> WalkEdgeRecorder {
         clippy::too_many_arguments,
         reason = "persists both full-cert and closed-crates BLZCEG01 edge caches into Namespace::LOCAL"
     )]
-    pub(super) fn save_into<D: blaze_core::Driver>(
+    pub(super) fn save_into(
         &self,
-        lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
         build_shape: blaze_ids::ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
@@ -1452,11 +1452,11 @@ pub(super) fn set_row_lir_key(
     clippy::too_many_arguments,
     reason = "steps one walk row serially with WalkEdgeCache, LirOnlyCodeStore write-before-publish, and reusable made buffer"
 )]
-pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
+pub(super) fn step_row_serial_with_edges<'a>(
     walk: &mut Walk,
     row: usize,
     ids: &dyn blaze_ladder::body_ids::BodyIds,
-    codes: &mut HomeCodeStore<'_, D>,
+    codes: &mut HomeCodeStore<'_>,
     lir_only_instance: bool,
     lir_key_ctx: Option<LirKeyCtx<'_>>,
     builder: &blaze_ladder::code_records::Builder,
@@ -1610,10 +1610,10 @@ impl ExportPutFlusher {
 
     /// Records `added` newly staged puts and commits + pins `codes` once `unflushed_puts >= self.batch`.
     /// Returns `Ok(true)` when a commit was performed, `Ok(false)` otherwise.
-    pub(super) fn record_and_maybe_flush<D: blaze_core::Driver>(
+    pub(super) fn record_and_maybe_flush(
         &mut self,
         added: usize,
-        codes: &mut HomeCodeStore<'_, D>,
+        codes: &mut HomeCodeStore<'_>,
     ) -> Result<bool, blaze_ladder::code_records::StoreError> {
         self.unflushed_puts = self.unflushed_puts.saturating_add(added);
         if self.unflushed_puts < self.batch {
@@ -1626,9 +1626,9 @@ impl ExportPutFlusher {
     /// and `BLZLIR03` pre-LTO payloads are pinned into `lent_entries` before concurrent GC can
     /// sweep an unrooted segment) when `unflushed_puts > 0` and resets `unflushed_puts`.
     /// Returns `Ok(true)` when a commit was performed, `Ok(false)` otherwise.
-    pub(super) fn flush<D: blaze_core::Driver>(
+    pub(super) fn flush(
         &mut self,
-        codes: &mut HomeCodeStore<'_, D>,
+        codes: &mut HomeCodeStore<'_>,
     ) -> Result<bool, blaze_ladder::code_records::StoreError> {
         if self.unflushed_puts == 0 {
             return Ok(false);

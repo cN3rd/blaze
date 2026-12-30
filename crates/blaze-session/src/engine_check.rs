@@ -2070,8 +2070,8 @@ enum ScopedWholeLines<'a> {
 /// `phases` and falls through to the phase path.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "scoped whole-lines filter: each argument one handle")]
-fn filter_whole_lines_for_scope<'a, 'm, D: blaze_core::Driver, S: crate::store::Sharing>(
-    store: &mut crate::store::CommandStore<'m, '_, D, S>,
+fn filter_whole_lines_for_scope<'a, 'm, S: crate::store::Sharing>(
+    store: &mut crate::store::CommandStore<'m, '_, S>,
     pointer: &crate::engine_answer::Pointer<'_>,
     leaves: &sweep::Rows,
     whole_lines: &crate::engine_lines::Last<'a>,
@@ -3124,8 +3124,8 @@ fn check_root(
 /// subsequent workspace edits advance the checkout pointer). Zero probe I/O on workspaces with no
 /// probe-dependent `MacroModule`s.
 #[expect(clippy::too_many_arguments, reason = "pinned certificate probe seeding over store, stored, root, cert, checkout, scope, probes, and frame")]
-pub(crate) fn seed_pinned_dep_probes<D: blaze_core::Driver, S: crate::store::Sharing>(
-    store: &mut crate::store::CommandStore<'_, '_, D, S>,
+pub(crate) fn seed_pinned_dep_probes<S: crate::store::Sharing>(
+    store: &mut crate::store::CommandStore<'_, '_, S>,
     stored: &crate::engine_answer::Stored<'_>,
     stood_root: &blaze_engine::pages::Root,
     cert: blaze_ids::ContentId,
@@ -3729,8 +3729,8 @@ fn selected_member<'m>(members: &[(&'m str, &'m str)], name: &str) -> Option<(&'
 
 /// Extracts every workspace member package name (sorted, deduplicated) directly from the
 /// standing `UnitGraph`'s `CrateList` without walking the filesystem.
-fn all_member_packages_from_graph<'f, D: blaze_core::Driver, S: crate::store::Sharing>(
-    store: &mut crate::store::CommandStore<'_, '_, D, S>,
+fn all_member_packages_from_graph<'f, S: crate::store::Sharing>(
+    store: &mut crate::store::CommandStore<'_, '_, S>,
     graph: blaze_drive::Input,
     frame: &'f RequestStorage,
 ) -> Result<Option<Vec<&'f str>>, CliError> {
@@ -5875,9 +5875,9 @@ impl<'a, 'm> Producers<'m> {
 }
 
 #[expect(clippy::too_many_arguments, reason = "fallback base lookup helper")]
-fn open_fallback_base<'m: 'b, 'b, D: blaze_core::Driver, S: crate::store::Sharing>(
-    store: &mut crate::store::CommandStore<'m, '_, D, S>,
-    lent: &blaze_cas::plain::Lent<D, crate::store::StoreAlloc>,
+fn open_fallback_base<'m: 'b, 'b, S: crate::store::Sharing>(
+    store: &mut crate::store::CommandStore<'m, '_, S>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::StoreAlloc>,
     root: &std::path::Path,
     opts: &Opts<'_>,
     request_roots: impl FnOnce() -> Result<Vec<Name>, CliError>,
@@ -9206,7 +9206,7 @@ struct AnswerPrinted {
 fn print_answer<'m, 'f, 'a>(
     root: &std::path::Path,
     view_slot: &crate::engine_lines::ViewSlot<'m>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     made: &Made<'a>,
     rows: &mut Rows,
     (names, bodies): (Option<&NamesStage<'_>>, &crate::engine_bodies::BodiesStage<'_>),
@@ -9323,7 +9323,7 @@ fn print_answer<'m, 'f, 'a>(
 /// [`checking`]'s frame (rule 54, bt4 2026-11-20). The store is committed by the caller after.
 #[inline(never)]
 #[expect(clippy::too_many_arguments, reason = "the certificate edge: each argument one handle of it")]
-fn certified<'m, 'f, D: blaze_core::Driver, S: crate::store::Sharing>(
+fn certified<'m, 'f, S: crate::store::Sharing>(
     root: &std::path::Path,
     view_slot: Option<&crate::engine_lines::ViewSlot<'m>>,
     pointer: &crate::engine_answer::Pointer<'_>,
@@ -9332,7 +9332,7 @@ fn certified<'m, 'f, D: blaze_core::Driver, S: crate::store::Sharing>(
     answer_root: &str,
     adopted: bool,
     selected_complete: bool,
-    store: &mut crate::store::CommandStore<'m, '_, D, S>,
+    store: &mut crate::store::CommandStore<'m, '_, S>,
     (tools, toolchain): (&blaze_engine::Tools, blaze_toolchain::ToolchainId),
     shown: &mut print::Shown<'f>,
     phases: &mut Phases,
@@ -10569,7 +10569,7 @@ impl ScopeIndex {
         m: usize,
         (stage, results): (&NamesStage<'_>, &NameResults),
         snap_cache: &mut Option<crate::store::SharedSnapshot>,
-        store: &crate::store::CommandStore<'_, '_, blaze_core::Native>,
+        store: &crate::store::CommandStore<'_, '_>,
     ) {
         if !self.is_scoped_member.get(m).copied().unwrap_or(false)
             || self.member_held_scanned.get(m).copied().unwrap_or(true)
@@ -10626,7 +10626,7 @@ impl ScopeIndex {
         scope_unsettled: &[bool],
         names: (&NamesStage<'_>, &NameResults),
         snap_cache: &mut Option<crate::store::SharedSnapshot>,
-        store: &crate::store::CommandStore<'_, '_, blaze_core::Native>,
+        store: &crate::store::CommandStore<'_, '_>,
     ) {
         for m in 0..self.scope_names.len() {
             if self.is_scoped_member[m] && !self.member_held_scanned[m] && scope_unsettled.get(m) == Some(&false) {
@@ -10750,7 +10750,7 @@ impl ScopeIndex {
         found: &[bool],
         names: (&NamesStage<'_>, &NameResults),
         snap_cache: &mut Option<crate::store::SharedSnapshot>,
-        store: &crate::store::CommandStore<'_, '_, blaze_core::Native>,
+        store: &crate::store::CommandStore<'_, '_>,
 
     ) -> Vec<bool> {
         let scope_unsettled = self.unsettled_scopes(unsettled, found);
@@ -10890,7 +10890,7 @@ fn merge_seed_counts(dst: &mut crate::engine_seeds::SeedCounts, src: crate::engi
 fn drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     rq: &mut Drive<'d, 'f, 's, 'w, 'm>,
     engine: &mut Engine<Everything, Answer<'_>>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     read: &mut crate::engine_records::EngineRecords<'m>,
     records: &mut RecordKeys<'_>,
     pipeline: &mut crate::engine_scripts::Pipeline<'s, 'f>,
@@ -11010,7 +11010,7 @@ fn consumer_slot(upstream: Option<usize>, width: u32, previous: Option<Stage>) -
 fn scheduled_consumer(
     rq: &Drive<'_, '_, '_, '_, '_>,
     engine: &mut Engine<Everything, Answer<'_>>,
-    store: &crate::store::CommandStore<'_, '_, blaze_core::Native>,
+    store: &crate::store::CommandStore<'_, '_>,
     stage: &NamesStage<'_>,
     (index, schedule): &mut (ScopeIndex, schedule::Schedule),
     sealed: bool,
@@ -11160,7 +11160,7 @@ fn refuse_stalled(engine: &mut Engine<Everything, Answer<'_>>, stages: &[Stage])
 fn one_phase<'d, 'f: 'm, 'r, 's, 'w, 'm, 'l>(
     rq: &mut Drive<'d, 'f, 's, 'w, 'm>,
     engine: &mut Engine<Everything, Answer<'_>>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     read: &mut crate::engine_records::EngineRecords<'m>,
     records: &mut RecordKeys<'_>,
     pipeline: &mut crate::engine_scripts::Pipeline<'s, 'f>,
@@ -11420,7 +11420,7 @@ where
 fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     rq: &mut Drive<'d, 'f, 's, 'w, 'm>,
     engine: &mut Engine<Everything, Answer<'_>>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     read: &mut crate::engine_records::EngineRecords<'m>,
     records: &mut RecordKeys<'_>,
     mut schedule: Option<&mut schedule::Schedule>,
@@ -11953,7 +11953,7 @@ fn outline_copy<'r>(one: &Outlined) -> Result<Outlined, CliError> {
 fn run_stage<'d, 'f, 'r, 's, 'w, 'm, 'p, 'l>(
     rq: &mut Drive<'d, 'f, 's, 'w, 'm>,
     engine: &mut Engine<Everything, Answer<'_>>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     read: &mut crate::engine_records::EngineRecords<'m>,
     records: &RecordKeys<'_>,
     pipeline: &mut crate::engine_scripts::Pipeline<'s, 'f>,
@@ -12026,7 +12026,7 @@ where
 ///
 /// Decodes priors in task order.
 fn lint_priors(
-    store: &mut crate::store::CommandStore<'_, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'_, '_>,
     records: &RecordKeys<'_>,
     fresh: bool,
     tasks: &[Task],
@@ -12183,7 +12183,7 @@ fn share_names_trees(rq: &mut Drive<'_, '_, '_, '_, '_>) {
 fn bodies_phase<'r, 'm, 'p>(
     rq: &mut Drive<'_, '_, '_, '_, 'm>,
     engine: &Engine<Everything, Answer<'_>>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     read: &mut crate::engine_records::EngineRecords<'m>,
     records: &RecordKeys<'_>,
     last_lines: Option<&crate::engine_lines::Last<'_>>,
@@ -13324,7 +13324,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
     last_root: Option<&blaze_engine::pages::Root>,
     last_lines: Option<&crate::engine_lines::Last<'_>>,
     stored: &'r crate::engine_answer::Stored<'_>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     read: &mut crate::engine_records::EngineRecords<'m>,
     records: &mut RecordKeys<'_>,
     bodies: &mut crate::engine_bodies::BodiesStage<'f>,
@@ -13711,7 +13711,7 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     pre_heads: &[crate::engine_ready_check::PreHead],
     outlines_already_put: bool,
     stored: Option<&crate::engine_answer::Stored<'_>>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     read: &mut crate::engine_records::EngineRecords<'m>,
     records: &mut RecordKeys<'_>,
     last_lines: Option<&crate::engine_lines::Last<'_>>,
@@ -13961,7 +13961,7 @@ fn outline_put<'a>(
 fn heads_phase<'d, 'f: 'l, 'r, 'm, 'p, 'l>(
     rq: &mut Drive<'d, 'f, '_, '_, 'm>,
     engine: &Engine<Everything, Answer<'_>>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     read: &mut crate::engine_records::EngineRecords<'m>,
     entered: &[Task],
     heads_snaps: &'l crate::front_load::HeadsSnaps,
@@ -14100,7 +14100,7 @@ enum Publication<'a, 'r> {
 #[expect(clippy::too_many_arguments, reason = "put phase handles, each named")]
 fn put_phase<'f: 'm, 'm>(
     rq: &mut Drive<'_, 'f, '_, '_, 'm>,
-    store: &mut crate::store::CommandStore<'m, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'m, '_>,
     records: &mut RecordKeys<'_>,
     stage: Stage,
     entered: &[Task],
@@ -16019,7 +16019,7 @@ fn resplit_sidecar_key(outline_key: blaze_drive::Key, producer: [u8; 32]) -> bla
 }
 
 fn put_resplit_sidecar(
-    store: &mut crate::store::CommandStore<'_, '_, blaze_core::Native>,
+    store: &mut crate::store::CommandStore<'_, '_>,
     name: Name,
     outline_key: blaze_drive::Key,
     sidecars: &[ResplitSidecarEntry],

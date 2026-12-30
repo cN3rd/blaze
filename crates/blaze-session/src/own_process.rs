@@ -60,7 +60,7 @@ use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{Lent, LentError, Namespace};
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_tier::record::{VerifiedRecordBytes, read as read_record, read_preverified};
-use blaze_core::Driver;
+
 use blaze_emit::{Isa, Os};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as ByHash;
@@ -428,8 +428,8 @@ pub(crate) fn sota_epoch_ptr_key(program_shape: blaze_ids::ContentId) -> CasKey 
     CasKey(h.finish())
 }
 
-pub(crate) fn load_sota_scan_epoch<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn load_sota_scan_epoch(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     program_shape: Option<blaze_ids::ContentId>,
 ) -> Result<SotaScanEpoch, OwnError> {
     let Some(shape) = program_shape else {
@@ -455,8 +455,8 @@ pub(crate) fn load_sota_scan_epoch<D: Driver>(
     Ok(SotaScanEpoch(val))
 }
 
-pub(crate) fn save_sota_scan_epoch<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn save_sota_scan_epoch(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     program_shape: blaze_ids::ContentId,
     epoch: SotaScanEpoch,
 ) -> Result<(CasKey, CasKey), OwnError> {
@@ -470,8 +470,8 @@ pub(crate) fn save_sota_scan_epoch<D: Driver>(
 }
 
 /// Rebuilding a program root must keep its epoch alive even when all optimized code was cached.
-fn finish_sota_scan_epoch<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn finish_sota_scan_epoch(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     shape: Option<ContentId>,
     epoch: SotaScanEpoch,
     wrote_new_opt: bool,
@@ -503,8 +503,8 @@ fn sota_scan_root(shape: ContentId) -> crate::store::roots::RootName {
     crate::store::roots::RootName::warm_boot_image(&sota_epoch_ptr_key(shape).0)
 }
 
-fn publish_sota_writes<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn publish_sota_writes(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     shape: ContentId,
     base: Option<CasKey>,
     epoch: SotaScanEpoch,
@@ -529,8 +529,8 @@ fn publish_sota_writes<D: Driver>(
 /// A start-list datum names bytes, not the entry that carries them. Reach does not
 /// follow CAS pointers. Keep both endpoints of each live binding, including a
 /// vtable whose containing function was never called. Unkeyed data has no binding.
-fn retain_datum_entries<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn retain_datum_entries(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     record: &[u8; 32],
     keys: &mut std::vec::Vec<CasKey, StoreAlloc>,
 ) -> Result<(), LentError> {
@@ -546,8 +546,8 @@ fn retain_datum_entries<D: Driver>(
     Ok(())
 }
 
-fn root_worker_put<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn root_worker_put(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     key: CasKey,
     class: blaze_ladder::code_records::CodeClass,
     bytes: &[u8],
@@ -574,8 +574,8 @@ fn root_worker_put<D: Driver>(
     Ok(())
 }
 
-fn load_warm_launch_meta<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn load_warm_launch_meta(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     img_key: crate::boot_image::ImageKey,
 ) -> Result<Option<(WarmLaunchMeta, (CasKey, CasKey))>, OwnError> {
     let ptr = warm_meta_ptr_key(img_key);
@@ -595,8 +595,8 @@ fn load_warm_launch_meta<D: Driver>(
     Ok(Some((meta, (ptr, rec))))
 }
 
-fn save_warm_launch_meta<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn save_warm_launch_meta(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     img_key: crate::boot_image::ImageKey,
     meta: WarmLaunchMeta,
 ) -> Result<(CasKey, CasKey), OwnError> {
@@ -648,7 +648,7 @@ impl LaunchHint {
         CasKey(hash.finish())
     }
 
-    fn load<D: Driver>(lent: &Lent<D, StoreAlloc>, ptr: CasKey) -> Result<Option<Self>, OwnError> {
+    fn load(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, ptr: CasKey) -> Result<Option<Self>, OwnError> {
         let store = |why| OwnError::StartList(start_list::ListError::Store(why));
         let rec = match lent.pointed(ReservedTag::Drive.tag(), &ptr) {
             Ok(Some(rec)) => rec,
@@ -665,7 +665,7 @@ impl LaunchHint {
         Ok(Some(Self { name: start_list::ListName::from_id(ContentId(*name)), verified: ContentId(*verified) }))
     }
 
-    fn save<D: Driver>(self, lent: &Lent<D, StoreAlloc>, ptr: CasKey) -> Result<(), LentError> {
+    fn save(self, lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, ptr: CasKey) -> Result<(), LentError> {
         let ids = [self.name.id().0, self.verified.0];
         let bytes = ids.as_flattened();
         let rec = CasKey(ContentId::of(Self::RECORD, bytes));
@@ -701,7 +701,7 @@ impl DemandHint {
         Self(CasKey(hash.finish()))
     }
 
-    fn load<'s, D: Driver>(self, lent: &'s Lent<D, StoreAlloc>) -> Option<&'s [[u8; 32]]> {
+    fn load<'s>(self, lent: &'s Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> Option<&'s [[u8; 32]]> {
         let rec = match lent.pointed(ReservedTag::Drive.tag(), &self.0) {
             Ok(rec) => rec?,
             Err(why) => {
@@ -725,7 +725,7 @@ impl DemandHint {
         Some(symbols)
     }
 
-    fn save<D: Driver>(self, lent: &Lent<D, StoreAlloc>, symbols: &[[u8; 32]]) -> Option<[CasKey; 2]> {
+    fn save(self, lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, symbols: &[[u8; 32]]) -> Option<[CasKey; 2]> {
         if symbols.is_empty() || symbols.len() > run_parent::DEMAND_LIMIT {
             return None;
         }
@@ -752,8 +752,8 @@ fn slot_index_ptr(name: start_list::ListName) -> CasKey {
 
 const SLOT_INDEX_RECORD_DOMAIN: &str = "blaze-cli warm symbol index record 1";
 
-fn slot_index_keys<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn slot_index_keys(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     name: start_list::ListName,
 ) -> Result<Option<(CasKey, CasKey)>, LentError> {
     let ptr = slot_index_ptr(name);
@@ -764,8 +764,8 @@ fn slot_index_keys<D: Driver>(
     }
 }
 
-fn slot_index<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn slot_index(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     name: start_list::ListName,
 ) -> Result<Option<WarmSlotIndex<'_>>, OwnError> {
     let Some((_, rec)) = slot_index_keys(lent, name).map_err(OwnError::OptStore)? else { return Ok(None) };
@@ -781,8 +781,8 @@ fn slot_index<D: Driver>(
     Ok(Some(index))
 }
 
-fn persist_slot_index<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn persist_slot_index(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     name: start_list::ListName,
     rows: &mut [[u8; 68]],
 ) -> Result<(CasKey, CasKey), LentError> {
@@ -878,8 +878,8 @@ impl PostExitPersistPlan {
 /// contributes a key even on a read-only run. Search sorted indexes in place
 /// and add only uncovered keys, without resolving every placed code pointer.
 /// Missing leases, different images and accumulated deltas require a full root.
-fn retain_warm_delta<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+fn retain_warm_delta(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     name: &str,
     image: CasKey,
     pins: &mut [CasKey],
@@ -957,8 +957,8 @@ fn renew_run_roots(
 /// [`blaze_run::warm_reuse::WarmLaunchAction::DirectMmap`] with `skip_body_ids: true`.
 ///
 /// Returns `Some(closed_crates_digest)` when `body_ids(...)` can be skipped eagerly.
-pub(crate) fn probe_direct_mmap_for_start<D: Driver>(
-    lent: &Lent<D, StoreAlloc>,
+pub(crate) fn probe_direct_mmap_for_start(
+    lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     today: &start_list::Today,
     builder: &Builder,
     native_library: Option<[u8; 32]>,
@@ -2593,11 +2593,11 @@ const MAX_TIER1_CALLEE_PROBES: usize = 32;
 /// 2. Persist side-car `BLZLIR03` captured during `Up::Need` / prefetch compilation into CAS under
 ///    both `LirKeyCtx::key_for` and `blzlir_base_ptr_key` so background opt tier-up hits in O(1)
 ///    with zero front-end work.
-pub(crate) struct TierUpFront<'l, F, D: Driver> {
+pub(crate) struct TierUpFront<'l, F> {
     inner: F,
     /// Only a fixed source snapshot may publish optimized records from startup keys.
     live: bool,
-    lent: &'l Lent<D, StoreAlloc>,
+    lent: &'l Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     isa: Isa,
     machine: ExportLtoMachine,
     producer: LtoProducerId,
@@ -2613,14 +2613,14 @@ pub(crate) struct TierUpFront<'l, F, D: Driver> {
     opt_malformed: Cell<u32>,
 }
 
-impl<'a, 'l, F, D: Driver> TierUpFront<'l, F, D> {
+impl<'a, 'l, F> TierUpFront<'l, F> {
     pub(crate) fn new(
         inner: F,
-        lent: &'l Lent<D, StoreAlloc>,
+        lent: &'l Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
         isa: Isa,
         machine: ExportLtoMachine,
         producer: LtoProducerId,
-    ) -> TierUpFront<'l, F, D> {
+    ) -> TierUpFront<'l, F> {
         TierUpFront {
             inner,
             live: false,
@@ -2734,7 +2734,7 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'l, F, D> {
     }
 }
 
-impl<F: Publication, D: Driver> Publication for TierUpFront<'_, F, D> {
+impl<F: Publication> Publication for TierUpFront<'_, F> {
     fn for_verified_publication(
         &mut self, symbol: [u8; 32], record: blaze_tier::record::VerifiedRecordBytes<'_>, no_personality: bool,
         values: &mut CapVec<u8>,
@@ -2747,7 +2747,7 @@ impl<F: Publication, D: Driver> Publication for TierUpFront<'_, F, D> {
     }
 }
 
-impl<F: Front, D: Driver> Front for TierUpFront<'_, F, D> {
+impl<F: Front> Front for TierUpFront<'_, F> {
     type Start = F::Start;
     type Ids = F::Ids;
     type Maker = F::Maker;
@@ -2916,8 +2916,8 @@ impl<F: Front, D: Driver> Front for TierUpFront<'_, F, D> {
 /// Resolves late-bound `core::panic::Location` source-position values for an opt `CodeRecord`
 /// into `out` via `lazy.resolve_opt_positions`. Returns `true` immediately with `out` empty when
 /// `view.positions() == 0` (zero `names()` work). Unresolved positions decline publication.
-fn resolve_opt_values_in<'r, 'a, 'm, F: Front, StoreD: Driver>(
-    lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
+fn resolve_opt_values_in<'r, 'a, 'm, F: Front>(
+    lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     symbol: [u8; 32],
     opt_bytes: VerifiedRecordBytes<'_>,
     out: &mut CapVec<u8>,
@@ -3536,7 +3536,7 @@ enum TierUpLoweringPolicy {
 /// Worker-pool seam driven by [`drive_tiered_with_live`]: implemented by [`LiveTieredPool`] (over
 /// `crate::code_pool::CodePool::start_tiered_jit`) for real OS threads and by simulated pools in
 /// multi-thread `SimChild` DST tests.
-trait TieredPool<'r, 'a, 'm, 't, F: Front, StoreD: Driver> {
+trait TieredPool<'r, 'a, 'm, 't, F: Front> {
     fn runtime_lowering(&self) -> TierUpLoweringPolicy {
         TierUpLoweringPolicy::AllowFrontendLower
     }
@@ -3553,14 +3553,14 @@ trait TieredPool<'r, 'a, 'm, 't, F: Front, StoreD: Driver> {
         &mut self,
         worker: JitWorkerId,
         job: run_parent::PooledJob,
-        lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
+        lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     ) -> Result<(), LoopError>;
     fn try_recv_compile(&mut self) -> Result<Option<CompileDone>, LoopError>;
     fn dispatch_tier_up(
         &mut self,
         worker: TierUpWorkerId,
         job: TierUpDispatch<'t>,
-        lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
+        lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     ) -> Result<bool, LoopError>;
     fn try_recv_tier_up(&mut self) -> Option<TierUpOutcome<'t>>;
     /// Optional coalesced wake pipe signaled by worker completions / proc-macro asks so
@@ -3716,7 +3716,7 @@ where
 
     fn ensure_pool<'r, 'a, 'm, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>(
         &mut self,
-        lazy: &mut Lazy<'r, TierUpFront<'m, F, blaze_core::Native>, Chosen<'r>>,
+        lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     ) -> Result<bool, LoopError> {
         if self.pool.is_some() {
             return Ok(true);
@@ -3769,7 +3769,7 @@ where
 }
 
 impl<'s, 'p, 'n, 'h, 'b, 'r, 'a, 'm, 't, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>
-    TieredPool<'r, 'a, 'm, 't, F, blaze_core::Native> for LiveTieredPool<'_, 's, 'p, 'n, 'h, 'b, 't>
+    TieredPool<'r, 'a, 'm, 't, F> for LiveTieredPool<'_, 's, 'p, 'n, 'h, 'b, 't>
 where
     'h: 'b,
     'b: 's,
@@ -3817,7 +3817,7 @@ where
         &mut self,
         worker: JitWorkerId,
         job: run_parent::PooledJob,
-        lazy: &mut Lazy<'r, TierUpFront<'m, F, blaze_core::Native>, Chosen<'r>>,
+        lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     ) -> Result<(), LoopError> {
         if !self.ensure_pool(lazy)? {
             return Err(LoopError::Parent(ParentError::NothingAsked));
@@ -3866,7 +3866,7 @@ where
         &mut self,
         worker: TierUpWorkerId,
         dispatch: TierUpDispatch<'t>,
-        lazy: &mut Lazy<'r, TierUpFront<'m, F, blaze_core::Native>, Chosen<'r>>,
+        lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     ) -> Result<bool, LoopError> {
         // Zero-frontend fast path: when the full Tier-0 + Tier-1 pool has NOT been started yet
         // (warm `Held::Today` run with `lazy.is_cold()`), OR when `cached_lir_pool` already owns
@@ -3940,10 +3940,10 @@ where
 struct OptForTierUp<'b>(&'b [u8]);
 
 impl<'b> OptForTierUp<'b> {
-    fn check<F: Front, D: run_parent::Folder, StoreD: Driver>(
+    fn check<F: Front, D: run_parent::Folder>(
         symbol: [u8; 32],
         bytes: VerifiedRecordBytes<'b>,
-        lazy: &Lazy<'_, TierUpFront<'_, F, StoreD>, D>,
+        lazy: &Lazy<'_, TierUpFront<'_, F>, D>,
         needs: &Needs<'_>,
     ) -> Result<Option<Self>, ParentError> {
         let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
@@ -3978,10 +3978,10 @@ struct VerifiedPromotion<'a, 'b> {
 }
 
 impl<'a, 'b> VerifiedPromotion<'a, 'b> {
-    fn resolve<'r, 'l, 'm, F: Front, D: Driver>(
+    fn resolve<'r, 'l, 'm, F: Front>(
         sym: [u8; 32],
         prom: PromotedOpt<'_, 'b>,
-        lazy: &mut Lazy<'r, TierUpFront<'m, F, D>, Chosen<'r>>,
+        lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
         needs: &Needs<'_>,
         values_out: &'a mut CapVec<u8>,
         inlined_out: &'a mut CapVec<Slot>,
@@ -4089,12 +4089,12 @@ fn append_osr_ready(
     clippy::too_many_arguments,
     reason = "parent OSR compiler reads published fast record, BLZLIR03 cache/CAS, machine config, and resolves position values"
 )]
-fn compile_osr_ready_payload<'r, 'a, 'm, F: Front, StoreD: Driver>(
+fn compile_osr_ready_payload<'r, 'a, 'm, F: Front>(
     symbol: [u8; 32],
     header: u32,
     needs: &Needs<'a>,
-    lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
-    lent: &'m Lent<StoreD, StoreAlloc>,
+    lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     blzlir_cache: Option<&BlzlirBodyCache>,
     isa: Isa,
     machine: ExportLtoMachine,
@@ -4198,7 +4198,7 @@ impl Drop for LiveDriver<'_> {
 /// Both launch routes hand the same run state to the child driver.
 struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, F: Front> {
     needs: &'s mut Needs<'a>,
-    lazy: &'s mut Lazy<'r, TierUpFront<'m, F, blaze_core::Native>, Chosen<'r>>,
+    lazy: &'s mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     ahead: &'s [u8],
     lent: &'m crate::store::CommandLent,
     builder: &'b Builder,
@@ -4448,10 +4448,10 @@ where
 
 /// Live completions and post-exit drains retain the same LIR, opt roots and promotion state.
 /// Cancellation may still yield reusable LIR without proving that a symbol is non-tierable.
-fn persist_tier_up<'r, 'a, 'm, 't, F: Front, D: Driver>(
+fn persist_tier_up<'r, 'a, 'm, 't, F: Front>(
     done: TierUpOutcome<'t>,
     needs: &Needs<'a>,
-    lazy: &Lazy<'r, TierUpFront<'m, F, D>, Chosen<'r>>,
+    lazy: &Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     blzlir_cache: Option<&BlzlirBodyCache>,
     table: &mut SymbolTierTable<'t>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
@@ -4516,14 +4516,14 @@ fn persist_tier_up<'r, 'a, 'm, 't, F: Front, D: Driver>(
 ///   and returns `TierUpDispatch::FromCachedLir`
 /// - Only a live request may start a background lowering job on a cache miss.
 #[expect(clippy::too_many_arguments, reason = "non-blocking Tier-1 opt job preparation over CAS, Lazy, Needs, and BlzlirBodyCache")]
-fn prepare_tier_up_dispatch<'r, 'a, 'm, 't, F: Front, StoreD: Driver>(
+fn prepare_tier_up_dispatch<'r, 'a, 'm, 't, F: Front>(
     slot: Slot,
     sym: [u8; 32],
     base_key: [u8; 32],
     policy: TierUpLoweringPolicy,
     needs: &Needs<'a>,
-    lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
-    lent: &'m Lent<StoreD, StoreAlloc>,
+    lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     blzlir_cache: Option<&BlzlirBodyCache>,
     isa: Isa,
     machine: ExportLtoMachine,
@@ -4573,12 +4573,12 @@ enum TierUpTrigger<'a> {
 }
 
 #[expect(clippy::too_many_arguments, reason = "Tier-1 opt trigger over CAS, Lazy, JitScheduler, and wire output")]
-fn request_tier_up<'r, 'a, 'm, 't, F: Front, StoreD: Driver>(
+fn request_tier_up<'r, 'a, 'm, 't, F: Front>(
     sym: [u8; 32],
     trigger: TierUpTrigger<'_>,
     now: Nanos,
     needs: &Needs<'a>,
-    lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
+    lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     blzlir_cache: Option<&BlzlirBodyCache>,
     tier_table: &mut SymbolTierTable<'t>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
@@ -4852,7 +4852,7 @@ enum Turn {
 /// `ResumeBlockedDemand`, newly discovered static dependencies, cached pass-through publishes,
 /// and newly discovered callees).
 #[expect(clippy::too_many_arguments, reason = "shared effect-drain helper for drive_tiered_with_live")]
-fn drain_tiered_effects<'r, 'a, 'm, 't, F, StoreD, P, D>(
+fn drain_tiered_effects<'r, 'a, 'm, 't, F, P, D>(
     turn: Turn,
     state: &mut TieredState<'t>,
     run_start: Duration,
@@ -4860,9 +4860,9 @@ fn drain_tiered_effects<'r, 'a, 'm, 't, F, StoreD, P, D>(
     channel: &mut Channel,
     bounds: &Bounds,
     needs: &mut Needs<'a>,
-    lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
+    lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     out: &mut WireOut,
-    lent: &'m Lent<StoreD, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     isa: Isa,
     machine: ExportLtoMachine,
     jit_config: JitConfig,
@@ -4875,8 +4875,7 @@ fn drain_tiered_effects<'r, 'a, 'm, 't, F, StoreD, P, D>(
 where
     'm: 't,
     F: Front,
-    StoreD: Driver,
-    P: TieredPool<'r, 'a, 'm, 't, F, StoreD>,
+    P: TieredPool<'r, 'a, 'm, 't, F>,
     D: JitDock,
 {
     let now_ns = match turn {
@@ -5254,17 +5253,17 @@ where
 }
 
 #[expect(clippy::too_many_arguments, reason = "tiered loop driver over sans-IO JitScheduler, shared OutFlush, TieredPool, JitDock, and optional live hot-reload session")]
-fn drive_tiered_with_live<'r, 'a, 'm, 't, S, F, StoreD, P, D>(
+fn drive_tiered_with_live<'r, 'a, 'm, 't, S, F, P, D>(
     mut child: LinkedChild,
     channel: &mut Channel,
     needs: &mut Needs<'a>,
-    lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
+    lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
     ahead: &[u8],
     bounds: &Bounds,
     signals: &mut S,
     inbox: &mut Vec<u8>,
     out: &mut WireOut,
-    lent: &'m Lent<StoreD, StoreAlloc>,
+    lent: &'m Lent<blaze_cas::storage::StoreDriver, StoreAlloc>,
     isa: Isa,
     machine: ExportLtoMachine,
     jit_config: JitConfig,
@@ -5281,8 +5280,7 @@ where
     'm: 't,
     S: ParentSignals,
     F: Front,
-    StoreD: Driver,
-    P: TieredPool<'r, 'a, 'm, 't, F, StoreD>,
+    P: TieredPool<'r, 'a, 'm, 't, F>,
     D: JitDock,
 {
 
@@ -5319,7 +5317,7 @@ where
     // after each batch of traps so demand always gets first pick.
     let advance = |turn: Turn, state: &mut TieredState<'t>, child: &LinkedChild, channel: &mut Channel,
                    needs: &mut Needs<'a>,
-                   lazy: &mut Lazy<'r, TierUpFront<'m, F, StoreD>, Chosen<'r>>,
+                   lazy: &mut Lazy<'r, TierUpFront<'m, F>, Chosen<'r>>,
                    out: &mut WireOut, pool: &mut P, dock: &mut D,
                    tier_table: &mut SymbolTierTable<'t>,
                    opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
@@ -5986,7 +5984,7 @@ mod tests {
 
     use blaze_cas::plain::{Liveness, Settings as StoreSettings};
     use blaze_core::FileName;
-    use blaze_core::sim::{Faults, Sim};
+    use blaze_cas::storage::StoreDriver as Sim;
     use blaze_ids::producer::{CodeBuilder, Producers};
     use blaze_ladder::body_ids::DeclaredList;
     use blaze_ladder::code_records::MemoryStore;
@@ -6004,7 +6002,7 @@ mod tests {
         TierStorage, Beside, BootImageBuild, BootImageOutcome, BootOverlay, Builder, ByHash,
         CachedLirWork, CapVec, CasKey, CertMatch, CheckpointDelta, Chosen, CodeKey, CodePool, CodeStore,
         CodeSymbol, CompileDone, CompileMade, CompileResult, ContentId, DEMAND_BOUND, Delivery,
-        DemandHint, DemandTarget, Driver, Duration, EntryError, EntryForm, ExportLtoMachine,
+        DemandHint, DemandTarget, Duration, EntryError, EntryForm, ExportLtoMachine,
         Form, Front, GuardedVec, Isa, ItemKey,
         JitConfig, JitEffect, JitScheduler, JitWorkerId, LAUNCHER, LaunchHint, Lazy, Lent, LentError, Locality, LoopError, LtHashMap, LtoProducerId, Namespace, Nanos, Needed, Needs, OptLookup, OptOverride, Os, OwnError, ParentError, PoolClock, PrevWarmImage,
         PromotedOpt, Ran, ReachableRoots, ReachableWave, RecordId, RecordsDir, ReservedTag, RunSymbol,
@@ -6052,7 +6050,7 @@ mod tests {
     fn sim_store(seed: u64, nonce: u64, settings: &StoreSettings, alloc: StoreAlloc)
         -> Result<Lent<Sim, StoreAlloc>, crate::store::PlaceError>
     {
-        let sim = Sim::new(seed, Faults::default());
+        let sim = Sim::simulated(seed);
         let mut cfg = config(FileName::new("store").must("dir"), settings, Facts { boot: Some(1), nonce }, alloc);
         cfg.liveness = Liveness::Reached;
         open(sim, cfg, alloc)
@@ -6082,7 +6080,7 @@ mod tests {
             lent: &'m Lent<Sim, StoreAlloc>,
             files: RecordsDir<'r>,
             store: &'r mut dyn CodeStore,
-        ) -> Lazy<'r, TierUpFront<'m, SimFront, Sim>, Chosen<'r>> {
+        ) -> Lazy<'r, TierUpFront<'m, SimFront>, Chosen<'r>> {
             let front = TierUpFront::new(inner, lent, self.isa, self.machine, self.producer_bytes);
             let folder = Chosen::of(Delivery::Files, files);
             let mut lazy = Lazy::new(front, folder, store, self.builder);
@@ -6098,13 +6096,13 @@ mod tests {
             child: super::LinkedChild,
             channel: &mut blaze_core::linked::channel::Channel,
             needs: &mut Needs<'a>,
-            lazy: &mut Lazy<'r, TierUpFront<'m, SimFront, Sim>, Chosen<'r>>,
+            lazy: &mut Lazy<'r, TierUpFront<'m, SimFront>, Chosen<'r>>,
             config: JitConfig,
             pool: &mut P,
             inspect: impl FnOnce(Result<Ran, LoopError>, &SymbolTierTable<'t>) -> R,
         ) -> R
         where
-            P: TieredPool<'r, 'a, 'm, 't, SimFront, Sim>,
+            P: TieredPool<'r, 'a, 'm, 't, SimFront>,
         {
             let front = lazy.image_sources().0;
             let (lent, isa, machine) = (front.lent, front.isa, front.machine);
@@ -7075,7 +7073,7 @@ mod tests {
             peak_in_flight: usize,
         }
 
-        impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD> for ColdPool {
+        impl<'r, 'a, 'm, 't> TieredPool<'r, 'a, 'm, 't, SimFront> for ColdPool {
             fn shared_front(&self) -> Option<&blaze_ladder::front2::program::lazy::SharedLazyFrontHandle> {
                 Some(&self.front)
             }
@@ -7084,7 +7082,7 @@ mod tests {
                 &mut self,
                 worker: JitWorkerId,
                 job: run_parent::PooledJob,
-                _: &mut Lazy<'r, TierUpFront<'m, SimFront, StoreD>, Chosen<'r>>,
+                _: &mut Lazy<'r, TierUpFront<'m, SimFront>, Chosen<'r>>,
             ) -> Result<(), LoopError> {
                 *self.compile_counts.entry(job.symbol).or_insert(0) += 1;
                 let delay = u8::try_from(((self.seed.wrapping_mul(13) ^ u64::from(job.symbol[0]) ^ u64::from(worker.0)) % 3) + 2).must("delay is 2..=4");
@@ -7129,7 +7127,7 @@ mod tests {
                 &mut self,
                 _: TierUpWorkerId,
                 _: TierUpDispatch<'t>,
-                _: &mut Lazy<'r, TierUpFront<'m, SimFront, StoreD>, Chosen<'r>>,
+                _: &mut Lazy<'r, TierUpFront<'m, SimFront>, Chosen<'r>>,
             ) -> Result<bool, LoopError> {
                 Ok(false)
             }
@@ -7291,7 +7289,7 @@ mod tests {
         struct NoopPool {
             tier_up_dispatches: usize,
         }
-        impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD> for NoopPool
+        impl<'r, 'a, 'm, 't> TieredPool<'r, 'a, 'm, 't, SimFront> for NoopPool
         where
             'm: 't,
         {
@@ -7302,7 +7300,7 @@ mod tests {
                 &mut self,
                 _: JitWorkerId,
                 _: run_parent::PooledJob,
-                _: &mut Lazy<'r, TierUpFront<'m, SimFront, StoreD>, Chosen<'r>>,
+                _: &mut Lazy<'r, TierUpFront<'m, SimFront>, Chosen<'r>>,
             ) -> Result<(), LoopError> {
                 panic!("no Tier-0 compiles expected on warm byte-identical opt hit");
             }
@@ -7313,7 +7311,7 @@ mod tests {
                 &mut self,
                 _: TierUpWorkerId,
                 _: TierUpDispatch<'t>,
-                _: &mut Lazy<'r, TierUpFront<'m, SimFront, StoreD>, Chosen<'r>>,
+                _: &mut Lazy<'r, TierUpFront<'m, SimFront>, Chosen<'r>>,
             ) -> Result<bool, LoopError> {
                 self.tier_up_dispatches += 1;
                 Ok(true)
@@ -7916,7 +7914,7 @@ mod tests {
 
         let alloc = std::alloc::Global;
         let cfg = config(FileName::new("store").must("dir"), &Settings::default(), Facts { boot: Some(1), nonce: 9 }, alloc);
-        let Ok(lent) = open(Sim::new(2042, Faults::default()), cfg, alloc) else { panic!("open store") };
+        let Ok(lent) = open(Sim::simulated(2042), cfg, alloc) else { panic!("open store") };
         let symbol = [1; 32];
         let head = StartHead { line: EntryLine { form: EntryForm::Unit, symbol: CodeSymbol(symbol) }, personality: None };
         let geom = Geometry::for_page_size(4096).must("geometry");
@@ -8063,7 +8061,7 @@ mod tests {
 
         let alloc = std::alloc::Global;
         let cfg = config(FileName::new("store").must("dir"), &Settings::default(), Facts { boot: Some(1), nonce: 9 }, alloc);
-        let Ok(lent) = open(Sim::new(2041, Faults::default()), cfg, alloc) else { panic!("open store") };
+        let Ok(lent) = open(Sim::simulated(2041), cfg, alloc) else { panic!("open store") };
         let shape = ContentId([1; 32]);
         let producer = ContentId([2; 32]);
         let ptr = LaunchHint::pointer(shape, &[3; 32], producer);

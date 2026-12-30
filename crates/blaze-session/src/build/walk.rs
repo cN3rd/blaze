@@ -394,7 +394,7 @@ mod window_tests {
         use blaze_build::compiled_world::ShardId;
         use blaze_cas::plain::{CommittedLend, Settings};
         use blaze_core::FileName;
-        use blaze_core::sim::{Faults, Sim};
+        use blaze_cas::storage::StoreDriver as Sim;
 
         let config_for = |boot| {
             config(
@@ -404,7 +404,7 @@ mod window_tests {
                 std::alloc::Global,
             )
         };
-        let lent = open(Sim::new(17, Faults::default()), config_for(1), std::alloc::Global)
+        let lent = open(Sim::simulated(17), config_for(1), std::alloc::Global)
             .expect("open shard store");
         let mut keys = {
             let alloc = *lent.alloc();
@@ -778,17 +778,17 @@ fn index_instances(
     Ok(counts)
 }
 
-type WalkFlusher<'a, D> = AsyncShardFlusher<'a, WalkShardSink<'a, D>>;
+type WalkFlusher<'a> = AsyncShardFlusher<'a, WalkShardSink<'a>>;
 
-struct GuardedShards<'a, D: blaze_core::Driver>(Option<WalkFlusher<'a, D>>);
+struct GuardedShards<'a>(Option<WalkFlusher<'a>>);
 
-impl<'a, D: blaze_core::Driver> GuardedShards<'a, D> {
-    fn into_flusher(mut self) -> WalkFlusher<'a, D> {
+impl<'a> GuardedShards<'a> {
+    fn into_flusher(mut self) -> WalkFlusher<'a> {
         self.0.take().expect("an active shard flusher")
     }
 }
 
-impl<D: blaze_core::Driver> Drop for GuardedShards<'_, D> {
+impl Drop for GuardedShards<'_> {
     fn drop(&mut self) {
         // A walk that unwinds must still drain its accepted writes.
         if let Some(driver) = self.0.take() {
@@ -799,11 +799,11 @@ impl<D: blaze_core::Driver> Drop for GuardedShards<'_, D> {
     }
 }
 
-fn instance_flusher<'r, D: blaze_core::Driver>(
+fn instance_flusher<'r>(
     ready: &'r [ReadyInstance],
     counts: &[u32],
-    sink: WalkShardSink<'r, D>,
-) -> Result<GuardedShards<'r, D>, CliError> {
+    sink: WalkShardSink<'r>,
+) -> Result<GuardedShards<'r>, CliError> {
     // Each crate has at most one shard per row. Reserve the bounded
     // window before accepting any input, so insertion cannot block.
     let world = InRamShardWorld::new(counts, ready.len()).map_err(|why| {
@@ -847,12 +847,12 @@ fn instance_flusher<'r, D: blaze_core::Driver>(
     Ok(guarded)
 }
 
-struct WalkShardSink<'a, D: blaze_core::Driver> {
-    lent: &'a blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+struct WalkShardSink<'a> {
+    lent: &'a blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     keys: &'a mut std::vec::Vec<blaze_cas::Key>,
 }
 
-impl<D: blaze_core::Driver> ShardPersistSink for WalkShardSink<'_, D> {
+impl ShardPersistSink for WalkShardSink<'_> {
     type Error = blaze_cas::plain::LentError;
 
     fn write(
@@ -889,13 +889,13 @@ impl<D: blaze_core::Driver> ShardPersistSink for WalkShardSink<'_, D> {
     }
 }
 
-struct ExportWalkHost<'h, 'n, 'c, 'i, 'l, D: blaze_core::Driver> {
+struct ExportWalkHost<'h, 'n, 'c, 'i, 'l> {
     early: Option<crate::engine_check::EmittedEntry>,
     ready: &'h [ReadyInstance],
-    lent: &'h blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+    lent: &'h blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     made: std::vec::Vec<ReadyInstance>,
     made_keys: std::vec::Vec<blaze_cas::Key>,
-    flushing: Option<GuardedShards<'h, D>>,
+    flushing: Option<GuardedShards<'h>>,
     start_row: usize,
     root_count: usize,
     used_parallel: bool,
@@ -906,7 +906,7 @@ struct ExportWalkHost<'h, 'n, 'c, 'i, 'l, D: blaze_core::Driver> {
     ids: &'h crate::run_ids::RunIds<'i>,
     builder: &'h blaze_ladder::code_records::Builder,
     walk: &'h mut Walk,
-    codes: &'h mut HomeCodeStore<'c, D>,
+    codes: &'h mut HomeCodeStore<'c>,
     row_lir_keys: &'h mut std::vec::Vec<Option<[u8; 32]>>,
     pending_typed_batches:
         &'h mut Vec<crate::engine_body_record::WorkerTypedBatch>,
@@ -942,7 +942,7 @@ struct ExportWalkHost<'h, 'n, 'c, 'i, 'l, D: blaze_core::Driver> {
 
 }
 
-impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, D> {
+impl ExportWalkHost<'_, '_, '_, '_, '_> {
     // Worker products move out of the retirement window only after the walk
     // accepts them. Bound their lifetime by the existing mid-walk checkpoint.
     fn flush_instances(&mut self) -> Result<(), CliError> {
@@ -979,9 +979,9 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, D> {
     }
 }
 
-impl<D: blaze_core::Driver>
+impl
     BatchWalkHost<crate::run_ids::Runnable, crate::engine_body_record::WorkerTypedBatch>
-    for ExportWalkHost<'_, '_, '_, '_, '_, D>
+    for ExportWalkHost<'_, '_, '_, '_, '_>
 {
     type Error = CliError;
 
@@ -1397,7 +1397,7 @@ impl<D: blaze_core::Driver>
     }
 }
 
-impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, D> {
+impl ExportWalkHost<'_, '_, '_, '_, '_> {
     fn early_code(
         &mut self,
         at: usize,
@@ -2188,7 +2188,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, D> {
     clippy::too_many_arguments,
     reason = "parallel reachability walk borrows every phase state directly"
 )]
-pub(super) fn walk_remaining_parallel<'a, 'n, D: blaze_core::Driver>(
+pub(super) fn walk_remaining_parallel<'a, 'n>(
     root: &std::path::Path,
     crates: run_names::RunCrates<'_>,
     sync_typed: crate::engine_body_record::SyncTypedFrom<'_>,
@@ -2205,8 +2205,8 @@ pub(super) fn walk_remaining_parallel<'a, 'n, D: blaze_core::Driver>(
     root_count: usize,
     walk: &mut Walk,
     next_row: &mut usize,
-    lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    codes: &mut HomeCodeStore<'_, D>,
+    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    codes: &mut HomeCodeStore<'_>,
     row_lir_keys: &mut std::vec::Vec<Option<[u8; 32]>>,
     pending_typed_batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
     pending_body_ir_puts: &mut Vec<DepBodyIrRecord>,
@@ -2496,11 +2496,11 @@ pub(super) struct WalkInputs<'r, 'n, 's> {
 }
 
 /// Mutable walk tables and store handles threaded through [`run_export_walk_phase`].
-pub(super) struct WalkState<'m, 'n, D: blaze_core::Driver> {
+pub(super) struct WalkState<'m, 'n> {
     pub(super) walk: Walk,
     pub(super) next_row: usize,
-    pub(super) lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    pub(super) codes: HomeCodeStore<'m, D>,
+    pub(super) lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
+    pub(super) codes: HomeCodeStore<'m>,
     pub(super) row_lir_keys: std::vec::Vec<Option<[u8; 32]>>,
     pub(super) pending_typed_batches:
         Vec<crate::engine_body_record::WorkerTypedBatch>,
@@ -2524,9 +2524,9 @@ pub(super) struct WalkState<'m, 'n, D: blaze_core::Driver> {
 /// walk, flushes buffered dep/toolchain `Typed` and `BZAIR01` records, and persists the walk's
 /// verified cache, `BLZCEG01` call-graph edges, and closing roots checkpoint before LTO runs.
 #[inline(never)]
-pub(super) fn run_export_walk_phase<D: blaze_core::Driver>(
+pub(super) fn run_export_walk_phase(
     inputs: &mut WalkInputs<'_, '_, '_>,
-    state: &mut WalkState<'_, '_, D>,
+    state: &mut WalkState<'_, '_>,
 ) -> Result<u64, CliError> {
     let walk_ns = stage_export_walk(inputs, state, None)?;
     if state.counts.stubs == 0 {
@@ -2538,9 +2538,9 @@ pub(super) fn run_export_walk_phase<D: blaze_core::Driver>(
 /// Finish all workers and retire rows in walk order. JIT still has to validate
 /// the trees and finish proc macros before these records can acquire roots.
 #[inline(never)]
-pub(super) fn stage_export_walk<D: blaze_core::Driver>(
+pub(super) fn stage_export_walk(
     inputs: &mut WalkInputs<'_, '_, '_>,
-    state: &mut WalkState<'_, '_, D>,
+    state: &mut WalkState<'_, '_>,
     mut early: Option<crate::engine_check::EmittedEntry>,
 ) -> Result<u64, CliError> {
     let ids: &crate::run_ids::RunIds<'_> = &**inputs.ids;
@@ -2946,9 +2946,9 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
     Ok(walk_ns)
 }
 
-pub(super) fn publish_export_walk<D: blaze_core::Driver>(
+pub(super) fn publish_export_walk(
     inputs: &WalkInputs<'_, '_, '_>,
-    state: &mut WalkState<'_, '_, D>,
+    state: &mut WalkState<'_, '_>,
 ) -> Result<(), CliError> {
     // Flush deduplicated dep/toolchain `Typed` and `BZAIR01` records buffered during the parallel
     // walk in one post-walk batch before committing roots.

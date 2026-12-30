@@ -10,7 +10,7 @@ use blaze_build::compiled_world::{
     VisibleShardItem, item_key_from_content_id,
 };
 use blaze_cas::plain::{ExtentFamily, ExtentLend, ExtentSpec, Lent, Snapshot};
-use blaze_core::Driver;
+
 use blaze_drive::{Key, Tool};
 use blaze_ids::extent::{ExtentRef, STORE_EXTENT_ALIGNMENT};
 use blaze_ids::{ContentId, Hasher};
@@ -524,8 +524,8 @@ impl Globals {
         }
     }
 
-    pub(crate) fn probe<D: Driver, S: Sharing>(
-        &mut self, store: &mut CommandStore<'_, '_, D, S>, crates: &[CrateAt],
+    pub(crate) fn probe<S: Sharing>(
+        &mut self, store: &mut CommandStore<'_, '_, S>, crates: &[CrateAt],
     ) -> Result<(), CliError> {
         self.probe_with(crates, |name| store.named(name), || store.lazy_snapshot_in())
     }
@@ -710,8 +710,8 @@ impl Globals {
         self.units.values().filter_map(|unit| unit.mounted.as_ref().map(|mounted| mounted.key))
     }
 
-    pub(crate) fn commit<D: Driver, S: Sharing>(
-        &self, store: &mut CommandStore<'_, '_, D, S>,
+    pub(crate) fn commit<S: Sharing>(
+        &self, store: &mut CommandStore<'_, '_, S>,
     ) -> Result<u32, CliError> {
         let mut updates = std::vec::Vec::new();
         let mut mounted_any = false;
@@ -782,7 +782,7 @@ impl Globals {
     }
 }
 
-fn directory_root<'a, D: Driver>(lent: &'a Lent<D, StoreAlloc>, name: &str) -> Result<Option<&'a [u8]>, &'static str> {
+fn directory_root<'a>(lent: &'a Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, name: &str) -> Result<Option<&'a [u8]>, &'static str> {
     match lent.get_root(name).map_err(|error| shard_refusal(error, "cannot read global shard root"))? {
         Some(root) if root.tag == ReservedTag::Root.tag() => Ok(Some(root.bytes)),
         Some(_) => Err("wrong global shard root record tag"),
@@ -792,7 +792,7 @@ fn directory_root<'a, D: Driver>(lent: &'a Lent<D, StoreAlloc>, name: &str) -> R
 }
 
 #[cfg(test)]
-fn read_directory<D: Driver>(lent: &Lent<D, StoreAlloc>) -> Result<Directory, &'static str> {
+fn read_directory(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>) -> Result<Directory, &'static str> {
     let Some(root) = directory_root(lent, GLOBAL_SHARDS_DIR_ROOT)? else {
         return Ok(Directory::new());
     };
@@ -801,7 +801,7 @@ fn read_directory<D: Driver>(lent: &Lent<D, StoreAlloc>) -> Result<Directory, &'
 }
 
 #[cfg(test)]
-fn publish<D: Driver>(lent: &Lent<D, StoreAlloc>, entries: &[Entry]) -> Result<(), &'static str> {
+fn publish(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, entries: &[Entry]) -> Result<(), &'static str> {
     let bytes = encode(entries)?;
     let key = blaze_cas::Key(directory_key(&bytes).0);
     lent.put(&key, blaze_cas::plain::Namespace::LOCAL, ReservedTag::Drive.tag(), &bytes).map_err(|error| shard_refusal(error, "cannot store global directory"))?;
@@ -814,7 +814,7 @@ fn publish<D: Driver>(lent: &Lent<D, StoreAlloc>, entries: &[Entry]) -> Result<(
 // Validate the portable frame before publishing any root. The request-specific
 // signature producer and expected Names key are checked again by Mounted::open.
 #[cfg(test)]
-fn record<D: Driver>(lent: &Lent<D, StoreAlloc>, key: Key) -> Result<&[u8], &'static str> {
+fn record(lent: &Lent<blaze_cas::storage::StoreDriver, StoreAlloc>, key: Key) -> Result<&[u8], &'static str> {
     let found = lent.get(&blaze_cas::Key(key.0)).map_err(|error| shard_refusal(error, "cannot read toolchain shard"))?
         .ok_or("missing toolchain shard")?;
     if found.tag != ReservedTag::Drive.tag() {

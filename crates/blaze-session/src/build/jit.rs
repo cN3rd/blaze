@@ -394,9 +394,9 @@ impl JitRootBudget {
         Self { today, extra_keys }
     }
 
-    pub(super) fn commit_boot_only<D: blaze_core::Driver>(
+    pub(super) fn commit_boot_only(
         self,
-        lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
+        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreDriver, crate::store::plain_place::StoreAlloc>,
     ) -> Result<JitRootsCommitted, CliError> {
         crate::store::roots::keep_program(lent, &self.today, None, self.extra_keys.as_slice())
             .map_err(|why| {

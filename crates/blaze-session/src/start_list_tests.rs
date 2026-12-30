@@ -6,7 +6,7 @@
 
 use blaze_cas::plain::{Lent, Settings as StoreSettings};
 use blaze_core::FileName;
-use blaze_core::sim::{Faults, Sim};
+use blaze_cas::storage::StoreDriver as Sim;
 use blaze_ids::ContentId;
 use blaze_ladder::code_records::CodeKey;
 use blaze_launch::wire::RecordId;
@@ -241,7 +241,7 @@ fn launch_descriptors_survive_a_certificate_round_trip() {
     assert_ne!(name, ListName::for_launch(root, &TODAY, &changed));
     let mut first = Vec::new();
     ({ encode_lines(&TODAY, ENTRY, &rows(5), &mut first) }).expect("5 rows");
-    let lent = process(Sim::new(1, Faults::default()), 1);
+    let lent = process(Sim::simulated(1), 1);
     assert_eq!(held(&lent, &name).expect("a read"), None, "a list before any was written");
     assert_eq!(write(&lent, &name, None, first.as_slice()).expect("a write"), Wrote::Written);
     after_answer(&lent, 0).expect("the commit after the answer");
