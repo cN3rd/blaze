@@ -334,11 +334,6 @@ impl Reparser {
         Reparser(grammar::top_level_item)
     }
 
-    /// One associated item inside an impl's `comptime for` block.
-    pub fn comptime_for_item() -> Reparser {
-        Reparser(grammar::comptime_for_item)
-    }
-
     /// One associated item of a `trait` block, parsed as `trait_item_list` parses it (so Rust
     /// 2015 trait methods may omit parameter names). As [`Reparser::top_level_item`], take the
     /// item alone with [`Output::into_first_node`].

@@ -1447,7 +1447,6 @@ fn encode_into_scratch<'b>(
             for &feat in &head.allow_const_fn_unstable {
                 o.name(feat);
             }
-            o.body.extend_from_slice(&head.cost.bits().to_le_bytes());
             o.byte(0);
             o.body.extend_from_slice(&head.linear_type_params.to_le_bytes());
             o.body.extend_from_slice(&head.consumes_params.to_le_bytes());
@@ -4188,8 +4187,6 @@ impl<'r> In<'r, '_, '_> {
         let allow_const_fn_unstable = self.own("a fn's `rustc_allow_const_fn_unstable` features", |r| {
             r.name("a `rustc_allow_const_fn_unstable` feature name")
         })?;
-        let cost_bits = u16::from_le_bytes(self.array("a fn's cost contract")?);
-        let cost = tc::CostContract::from_bits(cost_bits).or_else(|| self.fail(E::Shape { what: "a fn's cost contract" }))?;
         self.u8("a fn's reserved effect slot")?;
         let linear_type_params = u64::from_le_bytes(self.array("a fn's linear type parameters")?);
         let consumes_params = u64::from_le_bytes(self.array("a fn's consumed parameters")?);
@@ -4233,7 +4230,6 @@ impl<'r> In<'r, '_, '_> {
             qualifiers,
             const_unstable,
             allow_const_fn_unstable,
-            cost,
             authority: FnAuthority::from_head(using_params, explicit_empty_using),
             linear_type_params,
             consumes_params,
@@ -4735,7 +4731,6 @@ fn same_parts(a: HeadRef<'_, '_>, b: HeadRef<'_, '_>, tys: PTys<'_>) -> Result<(
             require(h1.qualifiers == h2.qualifiers, "a fn's typing attributes, const qualifier and std-internal binding")?;
             require(h1.const_unstable == h2.const_unstable, "a fn's `rustc_const_unstable` attribute")?;
             require(h1.allow_const_fn_unstable[..] == h2.allow_const_fn_unstable[..], "a fn's `rustc_allow_const_fn_unstable` features")?;
-            require(h1.cost == h2.cost, "a fn's cost contract")?;
             require(h1.linear_type_params == h2.linear_type_params, "a fn's linear type parameters")?;
             require(h1.consumes_params == h2.consumes_params, "a fn's consumed parameters")?;
             require(h1.param_views[..] == h2.param_views[..], "a fn's parameter views")?;
@@ -7626,7 +7621,6 @@ use super::{
             qualifiers: crate::must_some(super::super::heads::FnQualifiers::from_bits(0), "empty function qualifiers"),
             const_unstable: None,
             allow_const_fn_unstable: Vec::new(),
-            cost: tc::CostContract::NONE,
             authority: super::FnAuthority::from_head(super::UsingParams::new_in(a()), false),
             linear_type_params: 0,
             consumes_params: 0,

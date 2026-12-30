@@ -142,7 +142,7 @@ pub use trait_bitmat::{BitMatVerdict, ObligationFilter, TraitBitMatrix, TraitBit
 #[doc(hidden)]
 pub use instance::OwnClosures;
 pub use drop_impl::{adt_drop_impl, drop_with_impls};
-pub use rules::{comptime_types, const_requires, const_try, context};
+pub use rules::{const_requires, const_try, context};
 pub use rules::semantic_lints;
 pub use rules::call_args::{
     AdjacentSameTypeRun, ArgBindingError, ArgBindingPlan, ArgSlotMapping, CallArgSpec, NamedArgFix,
@@ -153,14 +153,9 @@ pub use world::{extract_param_names_from_zir, extract_param_positional_opt_out_f
 pub use rules::region_escape::RegionEscapeError;
 pub use error::AllocationCause;
 pub use rules::drop_with;
-#[cfg(feature = "machine-check")]
-pub use rules::machine_check;
-pub use rules::verified_by;
 pub use rules::async_fn::{EXTERNAL_WITNESS_GAP, INTERIOR_GAP};
 pub use rules::args_inline::{ArgsMisuse, TypedFinding};
 pub use blaze_ty::view_ty::{FieldSet, FieldView};
-pub use rules::cost::{CostViolation, EffectiveCost, effective_cost, loop_effective_cost};
-pub use rules::uniformity::{ConvergenceError, DeviceEffectError, Uniformity, UniformityTracker};
 pub use rules::unsafety::Undecided;
 pub use stalled::{Stalled, StalledDecision, StalledError, check_deferring, decide_stalled, decide_stalled_listed};
 pub use asks::{Ask, AskLog, Clock, Order, QUESTION_KINDS, R_THRESHOLD, Restarts, Solve, Tally, entries_histogram, question_kind, restarts};
@@ -196,8 +191,8 @@ pub use portable::{
 };
 pub use ty::{Cause, ClosureKind, FulfillError, FulfillErrorKind, Goal, Obligation, Ty, TyList, TyView, TypeCtx, Var, VarKind};
 pub use world::{
-    Adt, AdtHeader, AdtKind, AdtVariantNames, AliasDef, ArgsAfterSelf, Asking, SplitSelf, AssocGenerics, AssocItem, AssocKind, AssocParent, AssocTyDef, ClosureFacts, ConstCallStatus, CoroutineFacts, ConstHolds, ConstParams, CostClass, CostContract, CtorKind, Def, Fetch, Field, FnSig,
-    Hidden, ImplHeader, ImplPolarity, InteriorIs, Missing, Needs, PClause, PathRes, Predicates, Prim, Question, ReadList, Reads, RecordKind, Seal, Shape, SyncCost,
+    Adt, AdtHeader, AdtKind, AdtVariantNames, AliasDef, ArgsAfterSelf, Asking, SplitSelf, AssocGenerics, AssocItem, AssocKind, AssocParent, AssocTyDef, ClosureFacts, ConstCallStatus, CoroutineFacts, ConstHolds, ConstParams, CtorKind, Def, Fetch, Field, FnSig,
+    Hidden, ImplHeader, ImplPolarity, InteriorIs, Missing, Needs, PClause, PathRes, Predicates, Prim, Question, ReadList, Reads, RecordKind, Seal, Shape,
     TraitDef, TraitDefaults, TraitFlags, TraitMembers, TypeAttrs, DiscrRepr, UsingCap, UsingParam, Variant, World, ground_args_digest,
 };
 
@@ -628,8 +623,6 @@ fn walk<W: World, C: TypeCtx>(
     // Each `become`'s callee signature against the caller's, over the settled types
     // (rules/tail_call.rs).
     m.tail_call_signatures()?;
-    // Opt-in checked complexity cost contracts (`#[blaze::cost(..)]`, rules/cost.rs).
-    m.cost_contract()?;
     // Pattern-matrix exhaustiveness verification for `match` expressions (rules/match_exhaust.rs).
     m.check_match_exhaustiveness()?;
     m.check_wildcard_enum_match()?;

@@ -859,7 +859,6 @@ fn record_schema_and_infer_non_unification() {
 /// Minimal allocator-backed world for unit-testing union coercions, union pattern narrowing,
 /// and structural records without `Global`.
 struct SigWorld<'a> {
-    nominal: Option<crate::comptime_types::ComptimeAlias<'a>>,
     owner: ItemKey,
     types: crate::portable::PortableTys<'a>,
     inputs: alloc::vec::Vec<crate::portable::PTy>,
@@ -875,28 +874,11 @@ impl<'a> SigWorld<'a> {
     ) -> SigWorld<'a> {
         let mut ins = alloc::vec::Vec::with_capacity(inputs.len());
         ins.extend_from_slice(inputs);
-        SigWorld { owner, types, inputs: ins, output, nominal: None }
+        SigWorld { owner, types, inputs: ins, output }
     }
-}
-
-pub(crate) fn nominal_world<'a>(
-    owner: ItemKey,
-    alias: crate::comptime_types::ComptimeAlias<'a>,
-) -> impl crate::world::World + 'a {
-    let mut types = crate::portable::PortableTys::new();
-    let output = types.intern(crate::portable::PNode::Bool).unwrap();
-    let mut world = SigWorld::new(owner, types, &[], output);
-    world.nominal = Some(alias);
-    world
 }
 
 impl crate::world::World for SigWorld<'_> {
-    fn comptime_type_nominal(
-        &self, _: crate::world::Seal, item: ItemKey,
-    ) -> crate::world::Fetch<Option<crate::comptime_types::ComptimeAlias<'_>>> {
-        Ok(self.nominal.filter(|_| item == self.owner))
-    }
-
     fn fn_sig(&self, _: crate::world::Seal, item: ItemKey) -> crate::world::Fetch<Option<crate::world::FnSig<'_>>> {
         if item != self.owner {
             return Ok(None);

@@ -278,23 +278,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 return self.coerce_record_project(b, src_schema, src_tys, dst_schema, dst_tys);
             }
         }
-        // GPU uniformity widening: `Uniform<T> -> SubgroupUniform<T> -> Varying<T>` (runtime no-op).
-        // Narrowing (`Varying<T> -> Uniform<T>`) returns `None` so LUB can try the wider arm
-        // and direct coercion sites emit `DiagCode::UniformityNarrowing`.
-        if let (TyView::Adt(..), TyView::Adt(..)) = pair {
-            if let (Some((ua, inner_a)), Some((ub, inner_b))) =
-                (self.uniformity_wrapper(a)?, self.uniformity_wrapper(b)?)
-            {
-                if ua == ub {
-                    return self.unify_some(a, b);
-                }
-                if ua.can_widen_to(ub) && self.unify(inner_a, inner_b)? {
-                    self.push_adjustment(AdjustKind::UniformityWiden, b)?;
-                    return Ok(Some(()));
-                }
-                return Ok(None);
-            }
-        }
         self.unify_some(a, b)
     }
 

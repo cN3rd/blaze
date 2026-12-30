@@ -7,7 +7,7 @@ use super::{
 use crate::grammar::{
     BlockLike, CompletedMarker, Marker, PATH_NAME_REF_KINDS, Parser, Sink, SyntaxKind, TokenSet,
     attributes, error_block, lifetime, name, name_any_identifier, name_ref_mod_path,
-    name_ref_mod_path_or_index, opt_ret_type, params, paths, patterns, types, verify,
+    name_ref_mod_path_or_index, opt_ret_type, params, paths, patterns, types,
 };
 use crate::SyntaxKind::{
     AMP, ARRAY_EXPR, ASM_CLOBBER_ABI, ASM_CONST, ASM_DIR_SPEC, ASM_EXPR, ASM_KW, ASM_LABEL,
@@ -113,37 +113,11 @@ pub(super) fn atom_expr<S: Sink>(
     if p.at_contextual_kw(BUILTIN_KW) && p.nth_at(1, POUND) {
         return Some((builtin_expr(p)?, BlockLike::NotBlock));
     }
-    if p.at_contextual_kw(INLINE_KW) && p.nth_at(1, FOR_KW) {
-        return Some((inline_for_expr(p, None), BlockLike::Block));
-    }
     if at_errdefer_expr(p, r) {
         return Some(errdefer_expr(p));
     }
-    if at_with_numeric_expr(p) {
-        return Some((with_numeric_expr(p), BlockLike::Block));
-    }
-    if at_compute_binder_expr(p) {
-        return Some(compute_binder_expr(p));
-    }
-    if !r.forbid_structs
-        && p.verification_enabled()
-        && (p.at_contextual_kw(GHOST_KW) || p.at_contextual_kw(PROOF_KW))
-        && p.nth(1) == L_CURLY
-    {
-        let m = p.start();
-        if !p.eat_contextual_kw(GHOST_KW) {
-            p.bump_remap(PROOF_KW);
-        }
-        stmt_list(p);
-        return Some((m.complete(p, BLOCK_EXPR), BlockLike::Block));
-    }
     if paths::is_path_start(p) {
-        let (mut cm, blocklike) = path_expr(p, r);
-        if p.compute_enabled() && cm.kind() == PATH_EXPR {
-            while p.at(L_BRACK) && !p.at_fragment_start() {
-                cm = compute_index_expr(p, cm);
-            }
-        }
+        let (cm, blocklike) = path_expr(p, r);
         return Some((cm, blocklike));
     }
     let la = p.nth(1);
@@ -189,15 +163,6 @@ pub(super) fn atom_expr<S: Sink>(
         break_expr(p, r)
     } else if kind == LIFETIME_IDENT && la == COLON {
         labeled_expr(p)?
-    } else if kind == CONST_KW && la == STATIC_KW && p.nth(2) == L_CURLY {
-        // `const static { .. }` (blaze's `#![feature(blaze_comptime)]`): a `const` block whose
-        // body is evaluated with no const checking. No Rust program has it: rustc takes
-        // `const static` only before a closure's `|`.
-        let m = p.start();
-        p.bump(CONST_KW);
-        p.bump(STATIC_KW);
-        stmt_list(p);
-        m.complete(p, BLOCK_EXPR)
     } else if matches!(kind, CONST_KW | UNSAFE_KW | ASYNC_KW | GEN_KW) && la == L_CURLY {
         // fn f() { unsafe { } }
         // fn f() { const { } }
@@ -835,7 +800,6 @@ fn loop_expr<S: Sink>(p: &mut Parser<'_, S>, m: Option<Marker>) -> CompletedMark
     assert!(p.at(LOOP_KW));
     let m = m.unwrap_or_else(|| p.start());
     p.bump(LOOP_KW);
-    verify::loop_clauses(p);
     block_expr(p);
     m.complete(p, LOOP_EXPR)
 }
@@ -851,7 +815,6 @@ fn while_expr<S: Sink>(p: &mut Parser<'_, S>, m: Option<Marker>) -> CompletedMar
     let m = m.unwrap_or_else(|| p.start());
     p.bump(WHILE_KW);
     expr_no_struct(p);
-    verify::loop_clauses(p);
     block_expr(p);
     m.complete(p, WHILE_EXPR)
 }
@@ -910,73 +873,17 @@ fn errdefer_expr<S: Sink>(p: &mut Parser<'_, S>) -> (CompletedMarker, BlockLike)
     (m.complete(p, ERRDEFER_EXPR), blocklike)
 }
 
-fn at_with_numeric_expr<S: Sink>(p: &mut Parser<'_, S>) -> bool {
-    p.numeric_enabled()
-        && p.at_contextual_kw(WITH_KW)
-        && ((p.nth_at(1, IDENT) && p.nth_at(2, L_PAREN))
-            || (p.nth_at(1, L_PAREN) && p.nth_at(2, IDENT)
-                && p.after_paren(1) == L_CURLY))
-}
+
 
 /// Lexical numeric contract block under `#![blaze::numeric]`:
 /// - `with numeric(acc = f32, reassociate, fast_exp = ulp(2)) { ... }`
-fn with_numeric_expr<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
-    assert!(at_with_numeric_expr(p));
-    let m = p.start();
-    p.bump_remap(WITH_KW);
-    if p.at(IDENT) {
-        name(p);
-    }
-    p.bump(L_PAREN);
-    while !p.at(EOF) && !p.at(R_PAREN) && !p.at(L_CURLY) {
-        let bm = p.start();
-        if !p.at(IDENT) {
-            p.err_and_bump("expected numeric contract clause");
-            bm.abandon(p);
-            continue;
-        }
-        name(p);
-        if p.eat(EQ) {
-            expr(p);
-        }
-        bm.complete(p, WITH_BINDING);
-        if !p.eat(COMMA) {
-            break;
-        }
-    }
-    p.expect_token(R_PAREN);
-    block_expr(p);
-    m.complete(p, WITH_EXPR)
-}
+
 
 /// Comma-separated `[i: M, j: N]` index-binder list for pure parallel comprehensions
 /// (`for [i: M, j: N] { ... }`) and algebraic reductions (`sum[k: K](...)`).
-fn compute_index_binders<S: Sink>(p: &mut Parser<'_, S>) {
-    assert!(p.at(L_BRACK));
-    p.bump(L_BRACK);
-    while !p.at(EOF) && !p.at(R_BRACK) && !p.at(L_CURLY) {
-        if !p.at(IDENT) {
-            p.err_and_bump("expected index variable name");
-            continue;
-        }
-        name(p);
-        p.expect_token(COLON);
-        expr_no_struct(p);
-        if !p.eat(COMMA) {
-            break;
-        }
-    }
-    p.expect_token(R_BRACK);
-}
 
-fn at_compute_binder_expr<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.compute_enabled()
-        && p.at(IDENT)
-        && p.nth_at(1, L_BRACK)
-        && p.nth_at(2, IDENT)
-        && p.nth_at(3, COLON)
-        && !p.nth_at(3, COLON2)
-}
+
+
 
 /// Structured compute binder expression under `#![blaze::compute]`:
 /// - Algebraic reductions: `sum[k: K](a[i, k] * b[k, j])`, `max[j: N](scores[j])`,
@@ -985,45 +892,11 @@ fn at_compute_binder_expr<S: Sink>(p: &Parser<'_, S>) -> bool {
 ///   `jvp[x: T](f(x))`
 /// - Structured stencil / spectral field comprehensions:
 ///   `stencil [x: W, z: H] { ... }`
-fn compute_binder_expr<S: Sink>(p: &mut Parser<'_, S>) -> (CompletedMarker, BlockLike) {
-    assert!(at_compute_binder_expr(p));
-    let outer_m = p.start();
-    let idx_m = p.start();
-    let path_m = p.start();
-    paths::expr_path(p);
-    path_m.complete(p, PATH_EXPR);
-    compute_index_binders(p);
-    idx_m.complete(p, INDEX_EXPR);
-    if p.at(L_CURLY) {
-        block_expr(p);
-        (outer_m.complete(p, FOR_EXPR), BlockLike::Block)
-    } else if p.at(L_PAREN) {
-        arg_list(p);
-        (outer_m.complete(p, CALL_EXPR), BlockLike::NotBlock)
-    } else {
-        p.error("expected `(` or `{`");
-        (outer_m.complete(p, CALL_EXPR), BlockLike::NotBlock)
-    }
-}
+
 
 /// Multi-index tensor access under `#![blaze::compute]` (`a[i, k]`, `q[h, i, d]`); single-index
 /// accesses (`a[i]`) produce the exact same `INDEX_EXPR` tree as plain Rust.
-fn compute_index_expr<S: Sink>(p: &mut Parser<'_, S>, lhs: CompletedMarker) -> CompletedMarker {
-    assert!(p.at(L_BRACK));
-    let m = lhs.precede(p);
-    p.bump(L_BRACK);
-    expr(p);
-    while p.eat(COMMA) {
-        if p.at(R_BRACK) {
-            break;
-        }
-        if expr(p).is_none() {
-            break;
-        }
-    }
-    p.expect_token(R_BRACK);
-    m.complete(p, INDEX_EXPR)
-}
+
 
 // test for_expr
 // fn foo() {
@@ -1033,20 +906,6 @@ fn for_expr<S: Sink>(p: &mut Parser<'_, S>, m: Option<Marker>) -> CompletedMarke
     assert!(p.at(FOR_KW));
     let m = m.unwrap_or_else(|| p.start());
     p.bump(FOR_KW);
-    if p.compute_enabled()
-        && p.at(L_BRACK)
-        && p.nth_at(1, IDENT)
-        && p.nth_at(2, COLON)
-        && !p.nth_at(2, COLON2)
-    {
-        compute_index_binders(p);
-        block_expr(p);
-        return m.complete(p, FOR_EXPR);
-    }
-    // `for const f in fields_of::<T>() { .. }` (blaze's `#![feature(blaze_comptime)]`): no Rust
-    // program has `const` here, so taking it changes none; lowering refuses it without the
-    // feature.
-    p.eat(CONST_KW);
     patterns::pattern(p);
     p.expect_token(IN_KW);
     expr_no_struct(p);

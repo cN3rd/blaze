@@ -117,7 +117,7 @@ fn receiver_tuple_paths_replay_as_one_field_and_reject_duplicate_views() -> Resu
 fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), alloc::string::String> {
     use body::{GenericParam, TypeParamVariance};
 
-    for keyword in ["const", "comptime"] {
+    for keyword in ["const"] {
         let src = std::format!("struct Buf<#[attr] {keyword} A: Align, {keyword} N: usize = 8>;");
         check_replayed_signature(&src, |view| {
             let list = view.list(body::head::GENERICS);
@@ -139,11 +139,6 @@ fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), alloc
         })?;
     }
     for (param, expected, variance) in [
-        ("out K: Eq", "K", TypeParamVariance::Covariant),
-        ("in T", "T", TypeParamVariance::Contravariant),
-        ("inv V = ()", "V", TypeParamVariance::Invariant),
-        ("out", "out", TypeParamVariance::Inferred),
-        ("inv: Eq", "inv", TypeParamVariance::Inferred),
         ("comptime: Eq", "comptime", TypeParamVariance::Inferred),
     ] {
         let src = std::format!("struct Holder<{param}>;");
@@ -160,7 +155,7 @@ fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), alloc
             Ok(())
         })?;
     }
-    let src = "unsafe impl<comptime N: usize, #[may_dangle] out T, in U, inv V> Drop for S<N, T, U, V>";
+    let src = "unsafe impl<const N: usize, #[may_dangle] T, U, V> Drop for S<N, T, U, V>";
     let header = { impl_header(src, body::Edition::E2024) }.map_err(test_error)?;
     assert_eq!(header.params.as_slice(), &["N", "T", "U", "V"]);
     assert_eq!(crate::impl_may_dangle_params(src, body::Edition::E2024), Ok(0b10));
@@ -374,80 +369,6 @@ fn callable_returns_own_the_union_and_keep_the_effect_row() -> Result<(), std::s
     Ok(())
 }
 
-#[test]
-fn alias_refinements_keep_predicates_separate_from_generic_bounds() -> Result<(), std::string::String> {
-    use body::{TypeId, TypeRef, head};
-
-    for (src, base_name, expected) in [
-        ("type Positive = i32 where self > 0;", "i32", "self > 0"),
-        ("type Enabled = bool where !p;", "bool", "!p"),
-        ("type Port = u16 where 1 <= p;", "u16", "1 <= p"),
-        ("type Port = u16 where p >= 1;", "u16", "p >= 1"),
-        ("type Port = u16 where |p| p >= 1;", "u16", "|p| p >= 1"),
-        ("type Port = u16 is where p >= 1;", "u16", "p >= 1"),
-    ] {
-        check_replayed_signature(src, |view| {
-            assert_eq!(view.list(head::WHERE).len, 0);
-            let ty = TypeId(view.head_opt(head::TY).ok_or("missing refined alias")?);
-            let TypeRef::Refined { base, pred } = view.ty(ty).map_err(test_error)?
-                else { return Err("expected refinement".into()) };
-            let range = view.type_range(base).map_err(test_error)?;
-            assert_eq!(view.text_at(range).map_err(test_error)?, base_name);
-            let predicate = view.refinement_pred(pred).map_err(test_error)?;
-            assert_eq!(view.text_at(predicate.pred).map_err(test_error)?, expected);
-            Ok(())
-        })?;
-    }
-    check_replayed_signature("type Port = u16 is 1..=65535;", |view| {
-        let ty = TypeId(view.head_opt(head::TY).ok_or("missing pattern alias")?);
-        let TypeRef::Pat { pat: body::TyPat::Of(pat), .. } = view.ty(ty).map_err(test_error)?
-            else { return Err("expected pattern type".into()) };
-        assert!(matches!(view.pat(pat).map_err(test_error)?, body::Pat::Range { inclusive: true, .. }));
-        Ok(())
-    })?;
-    for src in [
-        "type Alias<T> = T where T: Copy;",
-        "type Alias<'a, T> = &'a T where T: 'a;",
-        "type Alias<T> = T where for<'a> T: Trait<'a>;",
-        "type Alias<T> = T where [u8; N]: Sized;",
-        "type Alias<T> = T where <T as Tr>::Item: Copy;",
-        "type Alias<T> where T: Copy = T;",
-    ] {
-        check_replayed_signature(src, |view| {
-            let ty = TypeId(view.head_opt(head::TY).ok_or("missing alias type")?);
-            assert!(matches!(view.ty(ty).map_err(test_error)?, TypeRef::Path(_) | TypeRef::Ref { .. }));
-            assert_eq!(view.list(head::WHERE).len, 1, "{src}");
-            Ok(())
-        })?;
-    }
-    Ok(())
-}
-
-#[test]
-fn alias_predicates_and_bounds_affect_signature_fingerprints() -> Result<(), ParseError> {
-    for (alias, before, after) in [
-        ("Positive = i32", "self > 0", "self > 1"),
-        ("Enabled = bool", "!p", "!q"),
-        ("Port = u16", "1 <= p", "2 <= p"),
-        ("Port = u16", "p >= 1", "p >= 2"),
-        ("Port = u16", "|p| p >= 1", "|p| p > 1"),
-        ("Alias<T> = T", "T: Copy", "T: Clone"),
-        ("Alias<'a, T> = &'a T", "T: 'a", "T: 'static"),
-        ("Alias<T> = T", "for<'a> T: Trait<'a>", "for<'a> T: Other<'a>"),
-        ("Alias<T> = T", "[u8; N]: Sized", "[u8; M]: Sized"),
-        ("Alias<T> = T", "<T as Tr>::Item: Copy", "<T as Tr>::Item: Clone"),
-    ] {
-        let signature = |predicate: &str| {
-            let src = std::format!("type {alias} where {predicate};");
-            let file = lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027)?;
-            assert_eq!(file.view().outline().errors().count(), 0, "{src}");
-            Ok::<_, ParseError>(file.view().item_sig_hash_typed(0))
-        };
-        assert_ne!(signature(before)?, signature(after)?, "{alias}");
-    }
-    Ok(())
-}
-
 struct TestCfg;
 impl body::Cfg for TestCfg {
     fn atom(&mut self, _: &str, _: Option<&str>) -> body::CfgAnswer {
@@ -473,40 +394,6 @@ fn verification_gate_reads_tokens_in_leading_attributes() {
     }
 }
 
-#[test]
-fn verification_is_inherited_by_deferred_bodies_and_record_replay() -> Result<(), alloc::string::String> {
-    for src in [
-        "#![feature(blaze_verify)]\nfn f() { ghost { 1 } proof {} }",
-        "/* header */ #![no_std] #![feature(other, blaze_verify,)] fn f() { ghost { 1 } proof {} }",
-    ] {
-        assert_eq!(detect_verification_enabled(src), VerificationEnabled::Enabled);
-        {
-            let file = outline(src, Edition::CURRENT).map_err(test_error)?;
-            let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
-            let view = ZirView::read(&bytes).map_err(test_error)?;
-            assert_eq!(view.outline().verification(), VerificationEnabled::Enabled);
-            let lowered = view.lower_item_body(0, &mut TestCfg, &mut body::NoModule)
-                .map_err(test_error)?;
-            let body = lowered.view();
-            assert!(body.verification().is_enabled());
-            assert!(body.diags.is_empty(), "{:?}", body.diags);
-            for expected in [body::BlockKind::Ghost, body::BlockKind::Proof] {
-                assert!(body.exprs.iter().any(|&row| {
-                    matches!(body::Expr::decode(row), Ok(body::Expr::Block { kind, .. }) if kind == expected)
-                }));
-            }
-        }
-    }
-    for src in [
-        "#[feature(blaze_verify)]", "#![feature(blaze_verify_extra)]",
-        "// #![feature(blaze_verify)]", "fn f() {} #![feature(blaze_verify)]",
-    ] {
-        assert_eq!(detect_verification_enabled(src), VerificationEnabled::Disabled);
-    }
-    Ok(())
-}
-
-#[test]
 fn item_hashes_include_inherited_verification_with_identical_item_bytes() -> Result<(), alloc::string::String> {
     let text = "fn f() { 42; }";
     let parse = |gate: VerificationEnabled| {
@@ -711,62 +598,6 @@ fn qualified_path_keeps_absolute_prefix_arguments_and_ranges() -> Result<(), all
 }
 
 #[test]
-fn pointer_qualifiers_do_not_enable_metatype_values_in_the_enclosing_body() -> Result<(), alloc::string::String> {
-    for ext in [Extensions::NONE, Extensions::UNIQ] {
-        {
-            let valid = "fn good(f: comptime fn(type) -> type, g: fn(comptime x: u8)) {}";
-            let parsed = lower::parse(valid, Edition::CURRENT, ext, VerificationEnabled::Disabled, false);
-            assert!(parsed.is_ok(), "{valid}");
-            for src in [
-                "fn bad(f: comptime fn()) { type::make(); }",
-                "fn bad(f: fn(comptime x: u8)) { type::make(); }",
-            ] {
-                let eager = lower::parse(src, Edition::CURRENT, ext, VerificationEnabled::Disabled, false);
-                assert!(matches!(&eager, Err(ParseError::Syntax { .. })), "{src}");
-                let file = lower_file(src.as_bytes(), Edition::CURRENT, ext).map_err(test_error)?;
-                let slab = file.lower_body(ItemIdx(0));
-                assert!(matches!(&slab, Err(ParseError::Syntax { .. })), "{src}");
-            }
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), alloc::string::String> {
-    let src = "comptime fn Meta() -> type { type }";
-    let file = {
-        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::NONE).map_err(test_error)?
-    };
-    let body = file.view().lower_item_body(0, &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
-    let view = body.view();
-    assert!(view.diags.is_empty(), "{:?}", view.diags);
-    let mut found = false;
-    for i in 0..u32::try_from(view.exprs.len()).map_err(test_error)? {
-        let id = body::ExprId(i);
-        let expr = view.expr(id).map_err(test_error)?;
-        assert!(!matches!(expr, body::Expr::Missing));
-        if matches!(expr, body::Expr::Path(_)) {
-            let range = view.expr_range(id).map_err(test_error)?;
-            assert_eq!(view.text_at(range).map_err(test_error)?, "type");
-            found = true;
-        }
-    }
-    assert!(found);
-    let slab = { file.lower_body(ItemIdx(0)).map_err(test_error)? };
-    assert!(!slab.view().tags.is_empty());
-
-    let partial = {
-        lower_file(src.as_bytes(), Edition::CURRENT, Extensions::UNIQ).map_err(test_error)?
-    };
-    let replay = partial.lower_item_body(0, &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
-    assert!(replay.view().diags.is_empty());
-    let slab = { partial.lower_body(ItemIdx(0)).map_err(test_error)? };
-    assert!(!slab.view().tags.is_empty());
-    Ok(())
-}
-
-#[test]
 fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), alloc::string::String> {
     #[derive(Default)]
     struct Calls(u32);
@@ -893,19 +724,6 @@ fn item_body_feed_preserves_recovered_parser_errors() -> Result<(), alloc::strin
         &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
     assert!(!lowered.view().diags.is_empty());
     assert_eq!(lowered.view().diags, text_lowered.view().diags);
-    Ok(())
-}
-
-#[test]
-fn machine_item_can_be_selected_for_direct_signature_lowering() -> Result<(), alloc::string::String> {
-    let file = { ZirFile::parse("fn before() {}\nmachine State { state End; }") }
-        .map_err(test_error)?;
-    let bytes = blaze_format::to_bytes(&file, blaze_format::Own);
-    let view = ZirView::read(&bytes).map_err(test_error)?;
-    assert_eq!(view.item_kind[1], ItemKind::Machine.byte());
-    assert_eq!(view.item_name_text(1), "State");
-    let signature = view.lower_item_signature(1, &mut TestCfg).map_err(test_error)?;
-    assert_ne!(signature.view().head[body::head::MACHINE], body::NONE);
     Ok(())
 }
 

@@ -140,7 +140,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         // `owner`'s own method clauses into `self.ty` (rules/impl_sig.rs, E0053 / E0276).
         self.check_trait_impl_sig()?;
         let owner = self.body.owner;
-        self.in_device_body = self.reads.attrs(owner)?.is_device();
         let preds = self.reads.predicates(owner)?;
         for clause in preds.clauses {
             let goal = match *clause {
@@ -355,9 +354,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 Some(&t) => t,
                 None => self.common.err,
             };
-            if self.in_device_body {
-                self.record_pat_uniformity(p, t, None)?;
-            }
             self.push_pat(p, t, 0)?;
         }
         Ok(output)
@@ -875,10 +871,6 @@ use hashbrown::HashSet;
             1 => {
                 f.b = u32::from(self.diverges);
                 self.diverges = false;
-                if self.in_device_body {
-                    let cond_u = self.uniformity.expr_uniformity(cond);
-                    self.uniformity.enter_branch(cond_u, cond);
-                }
                 f.expect = self.adjust_for_branches(f.expect);
                 self.resume(f, 2)?;
                 self.push_expr(then, f.expect, Then::Nothing)?;
@@ -899,9 +891,6 @@ use hashbrown::HashSet;
                         Ok(Flow::Wait)
                     }
                     None => {
-                        if self.in_device_body {
-                            self.uniformity.leave_scope();
-                        }
                         self.if_fallback(e, f.a)?;
                         self.diverges = f.b & 1 != 0;
                         Ok(Flow::Done(self.coerce_many_complete(f.a)?))
@@ -909,9 +898,6 @@ use hashbrown::HashSet;
                 }
             }
             3.. => {
-                if self.in_device_body {
-                    self.uniformity.leave_scope();
-                }
                 let else_div = self.diverges;
                 self.diverges = (f.b & 1 != 0) || ((f.b & 2 != 0) && else_div);
                 Ok(Flow::Done(self.coerce_many_complete(f.a)?))
@@ -1011,10 +997,6 @@ use hashbrown::HashSet;
                 }
                 f.c = u32::from(self.diverges) | 2;
                 self.diverges = false;
-                if self.in_device_body {
-                    let scr_u = self.uniformity.expr_uniformity(scrutinee);
-                    self.uniformity.enter_branch(scr_u, scrutinee);
-                }
                 f.a = 0;
                 self.match_pats(f, e, arm_list)
             }
@@ -1073,9 +1055,6 @@ use hashbrown::HashSet;
     /// Arm `f.a`'s guard, or the end of the match.
     fn match_arm(&mut self, f: Frame, arms: &[crate::body::Arm]) -> Result<Flow, Stop> {
         let Some(arm) = arms.get(f.a as usize) else {
-            if self.in_device_body {
-                self.uniformity.leave_scope();
-            }
             self.diverges = f.c != 0;
             return Ok(Flow::Done(self.coerce_many_complete(f.b)?));
         };
@@ -1093,15 +1072,9 @@ use hashbrown::HashSet;
             let target = self.coercion_target(f.expect)?;
             f.a = self.new_coerce_many(target)?;
             self.breaks.push(BreakCtx { target: e, coerce: Some(f.a), may_break: false });
-            if self.in_device_body {
-                self.uniformity.enter_loop();
-            }
             self.resume(f, 1)?;
             self.push_has_type(body, self.common.unit)?;
             return Ok(Flow::Wait);
-        }
-        if self.in_device_body {
-            self.uniformity.leave_scope();
         }
         let ctx = self.breaks.pop();
         let may_break = ctx.is_some_and(|c| c.may_break);
@@ -1134,9 +1107,6 @@ use hashbrown::HashSet;
                 None => self.coerce_many_push(site, Source::Unit(e), self.common.unit)?,
             }
         }
-        if self.in_device_body {
-            self.uniformity.taint_enclosing_on_early_exit(e, false);
-        }
         if !self.diverges {
             let context = self.breaks.get_mut(f.a as usize).ok_or(CheckError::Malformed(Malformed::BreakTarget(target)))?;
             context.may_break = true;
@@ -1159,9 +1129,6 @@ use hashbrown::HashSet;
                 }
                 None => self.coerce_many_push(site, Source::Unit(e), self.common.unit)?,
             }
-        }
-        if self.in_device_body {
-            self.uniformity.taint_enclosing_on_early_exit(e, true);
         }
         Ok(Flow::Done(self.common.never))
     }

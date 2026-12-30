@@ -1295,37 +1295,6 @@ mod tests {
     }
 
     #[test]
-    fn closure_parameter_in_array_length_does_not_qualify_the_function() -> Result<(), &'static str> {
-        {
-            let file = crate::lower_file(
-                b"fn f(_: [u8; { let _ = |comptime x: u32| x; 1 }]) { type::make(); }",
-                Edition::CURRENT, crate::Extensions::NONE,
-            ).map_err(|_| "outline function with closure")?;
-            let view = file.view();
-            assert_eq!(super::signature_nodes(view, 0, |inst, _, _| {
-                view.flags.get(inst).is_some_and(|&flags| flags & crate::inst_flags::COMPTIME != 0)
-            }), Some(true));
-            assert!(!super::has_comptime_qualifier(view, 0));
-            assert!(!view.item_exports_body(0));
-            let body = file.lower_body(crate::ItemIdx(0));
-            assert!(matches!(&body, Err(crate::ParseError::Syntax { .. })));
-
-            for (source, comptime) in [
-                ("comptime fn f() {}", true),
-                ("fn f(comptime T: type) {}", true),
-                ("const fn f() {}", false),
-            ] {
-                let file = crate::lower_file(
-                    source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
-                ).map_err(|_| "outline qualified function")?;
-                assert_eq!(super::has_comptime_qualifier(file.view(), 0), comptime, "{source}");
-                assert!(file.view().item_exports_body(0), "{source}");
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
     fn truncated_attribute_keeps_body_dependencies() -> Result<(), &'static str> {
         {
             let file = crate::lower_file(
@@ -1352,45 +1321,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_function_qualifier_flag_keeps_body_dependencies() -> Result<(), &'static str> {
-        use crate::inst_flags;
-
-        for (source, flag, comptime) in [
-            ("comptime fn f() {}", inst_flags::COMPTIME, true),
-            ("const fn f() {}", inst_flags::CONST, false),
-            ("async fn f() {}", inst_flags::ASYNC, false),
-        ] {
-            let mut file = crate::lower_file(
-                source.as_bytes(), Edition::Edition2024, crate::Extensions::ALL_BLAZE,
-            ).map_err(|_| "lower qualified function")?;
-            assert_eq!(super::comptime_qualifier(file.view(), 0), Some(comptime), "{source}");
-            let root = file.item_sig_range.first().ok_or("missing signature")?.start;
-            let flags = file.flags.get_mut(super::wide(root)).ok_or("missing function flags")?;
-            assert_ne!(*flags & flag, 0, "{source}");
-            *flags &= !flag;
-            assert_eq!(super::comptime_qualifier(file.view(), 0), None, "{source}");
-            assert!(file.view().item_exports_body(0), "{source}");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn missing_comptime_parameter_flag_keeps_body_dependencies() -> Result<(), &'static str> {
-        {
-            let mut file = crate::lower_file(
-                b"fn f(comptime x: u32) {}", Edition::CURRENT, crate::Extensions::NONE,
-            ).map_err(|_| "lower comptime parameter")?;
-            assert_eq!(super::comptime_qualifier(file.view(), 0), Some(true));
-            let row = file.data.iter().position(|&data| data & 0xffff == u64::from(u16::from(super::K::PARAM)))
-                .ok_or("missing parameter")?;
-            *file.flags.get_mut(row).ok_or("missing parameter flags")? &= !crate::inst_flags::COMPTIME;
-            assert_eq!(super::comptime_qualifier(file.view(), 0), None);
-            assert!(file.view().item_exports_body(0));
-        }
-        Ok(())
-    }
-
-    #[test]
     fn split_payload_on_a_name_keeps_body_dependencies() -> Result<(), &'static str> {
         {
             let mut file = crate::lower_file(
@@ -1402,33 +1332,6 @@ mod tests {
             *file.data.get_mut(row).ok_or("missing name payload")? |= super::FLOAT_SPLIT;
             assert_eq!(super::signature_nodes(file.view(), 0, |_, _, _| false), None);
             assert!(file.view().item_exports_body(0));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn incomplete_parameter_or_signature_walk_keeps_body_dependencies() -> Result<(), &'static str> {
-        use super::K;
-
-        for (source, kind, qualified) in [
-            ("fn f(comptime x: u32) {}", K::PARAM_LIST, true),
-            ("fn f(x: u32) {}", K::PARAM, false),
-            ("fn f() -> u32 { 0 }", K::RET_TYPE, false),
-        ] {
-            let mut file = crate::lower_file(
-                source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
-            ).map_err(|_| "lower function signature")?;
-            assert_eq!(super::comptime_qualifier(file.view(), 0), Some(qualified), "{source}");
-            assert_eq!(file.view().item_exports_body(0), qualified, "{source}");
-            let syntax = u64::from(u16::from(kind));
-            let row = file.item_sig_range.first().ok_or("missing signature")?.as_range()
-                .find(|&row| file.data.get(row).is_some_and(|&data| data & 0xffff == syntax))
-                .ok_or("missing signature subtree")?;
-            let packed = file.data.get_mut(row).ok_or("missing subtree size")?;
-            assert!(*packed >> 32 > 1);
-            *packed = syntax | (1u64 << 32);
-            assert_eq!(super::comptime_qualifier(file.view(), 0), None, "{source}");
-            assert!(file.view().item_exports_body(0), "{source}");
         }
         Ok(())
     }
@@ -1482,20 +1385,6 @@ mod tests {
             assert_eq!(ZirTag::from_byte(u8::MAX), None);
             *file.tags.get_mut(row).ok_or("missing tag")? = u8::MAX;
             damaged(file.view());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn recovered_duplicate_qualifier_keeps_body_dependencies() -> Result<(), &'static str> {
-        {
-            let file = crate::lower_file(
-                b"ghost proof fn f() {}", Edition::Edition2024, crate::Extensions::ALL_BLAZE,
-            ).map_err(|_| "lower recovered function")?;
-            let view = file.view();
-            assert_eq!(view.item_kind, &[crate::ItemKind::Fn.byte()]);
-            assert_eq!(super::generator_header(view, 0), None);
-            assert!(view.item_exports_body(0));
         }
         Ok(())
     }

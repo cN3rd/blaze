@@ -310,23 +310,27 @@ impl<'t, S: Sink> Parser<'t, S> {
     /// grammar read pure parallel comprehensions (`for [i: N] { ... }`), algebraic reductions
     /// (`sum[k: K](...)`), and multi-index tensor accesses (`a[i, k]`).
     pub(crate) fn compute_enabled(&self) -> bool {
-        self.inp.extensions_at(self.pos).compute()
+        let _ = self;
+        false
     }
 
     /// Whether the current token is of a crate that says `#![blaze::numeric]`: only then does the
     /// grammar read lexical numeric contracts (`with numeric(...) { ... }`).
     pub(crate) fn numeric_enabled(&self) -> bool {
-        self.inp.extensions_at(self.pos).numeric()
+        let _ = self;
+        false
     }
 
     /// Whether the current token belongs to a Blaze edition / extension-enabled file (never
     /// enabled on plain Rust `edition = "2015"`..`"2024"` with [`Extensions::NONE`]).
     pub(crate) fn blaze_comptime_enabled(&self) -> bool {
-        self.blaze_enabled_at(0)
+        let _ = self;
+        false
     }
 
     pub(crate) fn verification_enabled(&self) -> bool {
-        self.inp.verification().is_enabled()
+        let _ = self;
+        false
     }
 
     /// Whether the current token is a raw-by-default regex literal (`re"..."` / `re#"..."#`).
@@ -500,16 +504,6 @@ impl<'t, S: Sink> Parser<'t, S> {
 
     /// A trailing alias predicate may start like a type (`where x < N`). Only a
     /// top-level bound colon identifies a generic predicate (`where Foo<A, B>: Copy`).
-    pub(crate) fn at_alias_refinement(&self) -> bool {
-        self.at(SyntaxKind::WHERE_KW)
-            && self.blaze_enabled_at(0)
-            && (self.nth(1) == SyntaxKind::PIPE
-                || (!matches!(self.nth(1),
-                        SyntaxKind::LIFETIME_IDENT | SyntaxKind::FOR_KW | SyntaxKind::CONST_KW
-                        | SyntaxKind::SEMICOLON | EOF)
-                    && self.inp.kind(self.colon_or_boundary()) != SyntaxKind::COLON))
-    }
-
     fn colon_or_boundary(&self) -> usize {
         let limit = self.inp.len();
         let mut pos = self.pos;
@@ -574,8 +568,8 @@ impl<'t, S: Sink> Parser<'t, S> {
         }
         let kind = self.inp.contextual_kind(self.pos + n);
         let qualifier = crate::FnQualifier::from_kind(kind)?;
-        (qualifier.is_verification()
-            || matches!(qualifier, crate::FnQualifier::Pure | crate::FnQualifier::Comptime))
+        ((qualifier.is_verification() && self.verification_enabled())
+            || (qualifier == crate::FnQualifier::Comptime && self.blaze_comptime_enabled()))
             .then_some((kind, qualifier))
     }
 

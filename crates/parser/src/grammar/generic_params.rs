@@ -2,7 +2,7 @@ use crate::grammar::attributes::OUTER_ATTR_FIRST;
 
 use super::{
     CompletedMarker, Marker, Parser, Sink, TokenSet, attributes, delimited, depth_limit_error,
-    expressions, generic_args, items, lifetime, name, name_ref_or_upper_self, paths, types, verify,
+    expressions, generic_args, items, lifetime, name, name_ref_or_upper_self, paths, types,
 };
 use crate::SyntaxKind::{
     ASYNC_KW, BANG, BY_KW, COLON, COMMA, COMPTIME_KW, CONST_KW, CONST_PARAM, EQ, ERROR, FOR_KW,
@@ -53,19 +53,17 @@ fn generic_param_list_here<S: Sink>(p: &mut Parser<'_, S>) {
 
 const GENERIC_PARAM_FIRST: TokenSet = TokenSet::new(&[IDENT, IN_KW, LIFETIME_IDENT, CONST_KW]);
 
-pub(super) fn comptime_param<S: Sink>(p: &Parser<'_, S>, at: usize) -> bool {
-    p.blaze_enabled_at(at) && p.nth(at) == IDENT && p.nth_at_contextual_kw(at, COMPTIME_KW)
-        && p.nth(at + 1) == IDENT && p.nth(at + 2) == COLON
-}
+
 
 pub(super) fn variance<S: Sink>(p: &Parser<'_, S>, at: usize) -> bool {
-    p.blaze_enabled_at(at) && p.nth_at_contextual_kw(at, COMPTIME_KW) && p.nth(at + 1) == IDENT
+    let _ = (p, at);
+    false
 }
 
 fn generic_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> bool {
     if p.at(LIFETIME_IDENT) {
         lifetime_param(p, m);
-    } else if p.at(CONST_KW) || comptime_param(p, 0) {
+    } else if p.at(CONST_KW) {
         const_param(p, m);
     } else if p.at(IDENT) || variance(p, 0) {
         type_param(p, m);
@@ -331,8 +329,7 @@ pub(super) fn opt_where_clause_with_delegation<S: Sink>(
         let comma = p.eat(COMMA);
         // Without a comma there is no new predicate named `by`. Leave
         // even `by ::path` and `by <T as Trait>::VALUE` to the impl parser.
-        if verify::clause_after_predicate(p, comma)
-            || (can_delegate && !comma && p.at_contextual_kw(BY_KW))
+        if (can_delegate && !comma && p.at_contextual_kw(BY_KW))
             || matches!(p.current(), L_CURLY | SEMICOLON | EQ | SLASH)
         {
             break;
@@ -348,28 +345,24 @@ pub(super) fn opt_where_clause_with_delegation<S: Sink>(
     fn at_where_tail<S: Sink>(p: &Parser<'_, S>) -> bool {
         (p.at_contextual_kw(BY_KW)
                 && expressions::EXPR_FIRST.contains(p.nth(1))
-                && verify::follows_clause_keyword(p))
+                && !matches!(p.nth(1), COLON | L_ANGLE))
     }
 
     fn is_where_predicate<S: Sink>(p: &mut Parser<'_, S>) -> bool {
         let kind = p.current();
-        if kind == CONST_KW {
-            p.nth_at(1, L_CURLY)
-        } else if kind == L_CURLY {
+        if kind == L_CURLY {
             types::at_record_type_arg(p)
+        } else if kind == TYPE_KW {
+            false
         } else {
             kind != IMPL_KW && types::TYPE_FIRST.contains(kind)
-                && (kind != TYPE_KW || !verify::at_type_item(p))
         }
     }
 }
 
 fn where_predicate<S: Sink>(p: &mut Parser<'_, S>) {
     let m = p.start();
-    if p.at(CONST_KW) && p.nth_at(1, L_CURLY) {
-        // `where const { COND }` is checked for the comptime feature during lowering.
-        expressions::const_block(p);
-    } else {
+    {
         if p.at(LIFETIME_IDENT) {
             lifetime(p);
         } else {

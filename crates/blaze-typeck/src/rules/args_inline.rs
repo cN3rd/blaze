@@ -76,18 +76,6 @@ pub enum TypedFinding {
     /// `unsafe-op-in-unsafe-fn` (rustc's `unsafe_op_in_unsafe_fn`): `op`, in an `unsafe fn`'s
     /// body of edition 2024 outside any `unsafe` block (rules/unsafety.rs).
     UnsafeOpInUnsafeFn { op: crate::diag::UnsafeOp, at: Range },
-    /// `cost-contract`: violation of an opt-in `#[blaze::cost(..)]` time, space, or sync contract
-    /// (rules/cost.rs).
-    Cost {
-        violation: crate::rules::cost::CostViolation,
-        declared: crate::world::CostClass,
-        actual: crate::rules::cost::EffectiveCost,
-        declared_sync: crate::world::SyncCost,
-        actual_sync: crate::world::SyncCost,
-        loop_depth: u8,
-        callee: Option<ItemKey>,
-        at: Range,
-    },
     /// `capability-in-sans-io`: a `#[blaze::capability]` type stored (directly or transitively)
     /// as a field inside a type defined in a `#![blaze::sans_io]` crate or module
     /// (rules/capability.rs).
@@ -135,7 +123,6 @@ impl TypedFinding {
             TypedFinding::ArgsInline { .. } => "args-inline",
             TypedFinding::WildcardEnumMatch { .. } => "wildcard-enum-match",
             TypedFinding::UnsafeOpInUnsafeFn { .. } => "unsafe-op-in-unsafe-fn",
-            TypedFinding::Cost { .. } => "cost-contract",
             TypedFinding::CapabilityInSansIo { .. } => "capability-in-sans-io",
             TypedFinding::LocalBorrowAcrossDo { .. } => "local-borrow-across-do",
             TypedFinding::SuspendInSansIo { .. } => "suspend-in-sans-io",
@@ -149,7 +136,6 @@ impl TypedFinding {
             TypedFinding::ArgsInline { at, .. }
             | TypedFinding::WildcardEnumMatch { at, .. }
             | TypedFinding::UnsafeOpInUnsafeFn { at, .. }
-            | TypedFinding::Cost { at, .. }
             | TypedFinding::CapabilityInSansIo { at, .. }
             | TypedFinding::LocalBorrowAcrossDo { at, .. }
             | TypedFinding::SuspendInSansIo { at, .. }
@@ -168,7 +154,6 @@ impl TypedFinding {
                 ArgsMisuse::Result => 3,
             }),
             TypedFinding::UnsafeOpInUnsafeFn { at, .. } => (at.start, at.end, 1, 0),
-            TypedFinding::Cost { violation, at, .. } => (at.start, at.end, 2, violation.order()),
             TypedFinding::CapabilityInSansIo { borrowed, at, .. } => (at.start, at.end, 3, if borrowed { 1 } else { 0 }),
             TypedFinding::LocalBorrowAcrossDo { at, .. } => (at.start, at.end, 4, 0),
             TypedFinding::SuspendInSansIo { at, .. } => (at.start, at.end, 5, 0),

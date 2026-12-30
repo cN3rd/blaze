@@ -85,7 +85,6 @@ pub(crate) mod inline_for;
 pub(crate) mod inspect;
 #[cfg(test)]
 pub(crate) mod inspect_view;
-pub(crate) mod item_comptime_for;
 pub mod keys;
 pub mod linked;
 pub mod langs;
@@ -94,8 +93,6 @@ pub(crate) mod links;
 pub mod locals;
 mod member_names;
 pub mod lower_made;
-#[cfg(test)]
-pub(crate) mod machine_verify;
 pub(crate) mod on_unimplemented;
 pub mod opaque_auto;
 pub(crate) mod own_trait;

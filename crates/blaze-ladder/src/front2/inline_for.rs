@@ -3734,7 +3734,6 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
                 qualifiers: orig_head.qualifiers,
                 const_unstable: orig_head.const_unstable.as_ref().map(super::heads::Unstable::copy_owned),
                 allow_const_fn_unstable: Vec::with_capacity(orig_head.allow_const_fn_unstable.len()),
-                cost: orig_head.cost,
                 authority: FnAuthority::inherit_from(&orig_head.authority),
                 linear_type_params: orig_head.linear_type_params,
                 consumes_params: orig_head.consumes_params,
@@ -4324,7 +4323,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
             })?;
         return Ok(lib);
     }
-    let (lib, text, text_prefix, container, self_param, header, c_variadic, qualifiers, cost,
+    let (lib, text, text_prefix, container, self_param, header, c_variadic, qualifiers,
         authority, module, raw_inputs, input_names, positional_opt_out,
         param_views, param_defaults, default_scalars, param_callables, unsafe_hazards,
         raw_output, raw_self) = {
@@ -4347,7 +4346,6 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
             orig.header,
             orig.c_variadic,
             orig.qualifiers,
-            orig.cost,
             FnAuthority::inherit_from(&orig.authority),
             orig.module,
             raw_inputs,
@@ -4377,7 +4375,6 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
         qualifiers,
         const_unstable: None,
         allow_const_fn_unstable: Vec::new(),
-        cost,
         authority,
         linear_type_params: 0,
         consumes_params: 0,

@@ -64,12 +64,7 @@ pub(super) fn expr_no_struct<S: Sink>(p: &mut Parser<'_, S>) {
 
 /// In a generic argument, group comparisons and shifts starting with `>` in parentheses.
 /// A top-level assignment power `=` starts a parameter default after the predicate.
-pub(super) fn refinement_expr<S: Sink>(p: &mut Parser<'_, S>) {
-    let r =
-        Restrictions { forbid_structs: true, forbid_gt: p.generic_closer(), ..Restrictions::EXPR };
-    let min_bp = if p.blaze_enabled_at(0) { 2 } else { 1 };
-    expr_bp(p, None, r, min_bp);
-}
+
 
 /// Parses the expression in `let pattern = expression`.
 /// It needs to be parsed with lower precedence than `&&`, so that
@@ -670,11 +665,6 @@ fn postfix_dot_expr<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> (CompletedMark
         || p.at(L_PAREN)
     {
         method_call_expr(p, m)
-    } else if p.eat(L_BRACK) {
-        // Reflected field `x.[f]` (blaze_comptime).
-        expr(p);
-        p.expect_token(R_BRACK);
-        m.complete(p, INDEX_EXPR)
     } else if p.eat(AWAIT_KW) {
         // test await_expr
         // fn foo() {
@@ -732,16 +722,6 @@ fn index_expr<S: Sink>(p: &mut Parser<'_, S>, lhs: CompletedMarker) -> Completed
     let m = lhs.precede(p);
     p.bump(L_BRACK);
     expr(p);
-    if p.compute_enabled() {
-        while p.eat(COMMA) {
-            if p.at(R_BRACK) {
-                break;
-            }
-            if expr(p).is_none() {
-                break;
-            }
-        }
-    }
     p.expect_token(R_BRACK);
     m.complete(p, INDEX_EXPR)
 }

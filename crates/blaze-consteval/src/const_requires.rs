@@ -86,7 +86,9 @@ impl<W: ConstWorld> RequiresConstEvaluator for ConstevalRequiresEvaluator<'_, W>
 
         let callee = ItemKey(callee_key);
         if let Some(rule) = self.world.requires_predicate(callee, ExprId(pred_expr)) {
-            if !crate::comptime_types::is_comptime_evaluator(self.world, callee, rule.item) {
+            if crate::call_kind(self.world, callee, rule.item) != crate::FnKind::Const
+                || self.world.const_unstable_denied(callee, rule.item).is_some()
+            {
                 return RuntimeFallback;
             }
             return match crate::machine::eval_predicate(self.world, rule, args) {

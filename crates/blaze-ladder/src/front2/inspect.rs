@@ -166,8 +166,6 @@ pub(crate) enum InspectError {
     CrateEnv { message: OwnString },
     /// Name resolution of the source file failed.
     Resolve { message: OwnString },
-    /// Item-level `comptime for` expansion failed.
-    ComptimeFor(blaze_zir::ItemComptimeForError),
     /// Front2 initialization failed.
     Front(super::FrontError),
     /// The requested `::item` filter did not match any function in the file.
@@ -181,7 +179,6 @@ impl fmt::Display for InspectError {
         match self {
             InspectError::CrateEnv { message } => write!(f, "inspect: failed to initialize crate environment: {}", message.as_str()),
             InspectError::Resolve { message } => write!(f, "inspect: name resolution failed: {}", message.as_str()),
-            InspectError::ComptimeFor(e) => write!(f, "inspect: {e}"),
             InspectError::Front(e) => write!(f, "inspect: front-end setup failed: {e}"),
             InspectError::ItemNotFound => f.write_str("inspect: no matching function found for filter"),
             InspectError::CheckFailed { message } => write!(f, "inspect: {message}"),
@@ -1893,13 +1890,6 @@ pub(super) fn inspect_source_detailed(
     filter_item: Option<&str>,
     opts: InspectOpts,
 ) -> Result<DetailedInspect, InspectError> {
-    let expanded_comptime = super::item_comptime_for::expand_source_item_comptime_fors(
-        source,
-        edition,
-    )
-    .map_err(InspectError::ComptimeFor)?;
-    let source = expanded_comptime.expanded_text().unwrap_or(source);
-
     let names_storage = blaze_scope::resolve::ScopeStorage::default();
 
     let facts = EnvFacts {

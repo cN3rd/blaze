@@ -37,16 +37,13 @@ pub(crate) mod coerce;
 pub(crate) mod coerce_lub;
 pub(crate) mod coerce_nested;
 pub(crate) mod coerce_interior;
-pub mod comptime_types;
 pub mod call_args;
-pub(crate) mod compute_contracts;
 pub(crate) mod const_check;
 pub mod const_requires;
 pub mod const_try;
 pub mod context;
 pub(crate) mod control;
 pub(crate) mod coroutine;
-pub(crate) mod cost;
 #[cfg(feature = "typed-lints")]
 pub(crate) mod dispatch;
 #[cfg(all(test, feature = "typed-lints"))]
@@ -64,8 +61,6 @@ pub(crate) mod field;
 pub(crate) mod impl_sig;
 pub(crate) mod legacy_const;
 pub(crate) mod lit_path;
-#[cfg(feature = "machine-check")]
-pub mod machine_check;
 pub(crate) mod match_exhaust;
 pub(crate) mod method;
 pub(crate) mod obligation_site;
@@ -84,8 +79,6 @@ pub(crate) mod tail_call;
 pub(crate) mod target_feature;
 pub(crate) mod unsafety;
 pub mod suggest;
-pub(crate) mod uniformity;
-pub mod verified_by;
 mod wildcard_enum_match;
 pub(crate) mod writeback;
 

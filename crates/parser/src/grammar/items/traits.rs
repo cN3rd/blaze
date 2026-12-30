@@ -113,11 +113,7 @@ fn impl_delegate_clause<S: Sink>(p: &mut Parser<'_, S>) {
 }
 
 pub(crate) fn trait_item<S: Sink>(p: &mut Parser<'_, S>, stop_on_r_curly: bool) {
-    if p.blaze_comptime_enabled() && at_trait_law_item(p) {
-        trait_law_item(p);
-    } else {
-        item_or_macro(p, stop_on_r_curly, false, true);
-    }
+    item_or_macro(p, stop_on_r_curly, false, true);
 }
 
 /// The items of a trait, whose methods may leave parameters unnamed before the 2018 edition.
@@ -150,14 +146,6 @@ fn assoc_items_with_mode<S: Sink>(p: &mut Parser<'_, S>, is_in_trait: bool, is_t
             trait_item(p, true);
             continue;
         }
-        if is_trait_impl
-            && !p.in_comptime_for()
-            && p.blaze_comptime_enabled()
-            && at_impl_proof_item(p)
-        {
-            impl_proof_item(p);
-            continue;
-        }
         impl_item(p, true);
     }
     p.expect_token(R_CURLY);
@@ -165,11 +153,7 @@ fn assoc_items_with_mode<S: Sink>(p: &mut Parser<'_, S>, is_in_trait: bool, is_t
 }
 
 pub(crate) fn impl_item<S: Sink>(p: &mut Parser<'_, S>, stop_on_r_curly: bool) {
-    if p.blaze_comptime_enabled() && p.at_contextual_kw(COMPTIME_KW) && p.nth_at(1, FOR_KW) {
-        comptime_for_assoc_item(p);
-    } else {
-        item_or_macro(p, stop_on_r_curly, false, false);
-    }
+    item_or_macro(p, stop_on_r_curly, false, false);
 }
 
 /// Whether the parser is positioned at a Blaze-edition trait law item:
@@ -271,33 +255,9 @@ fn impl_proof_item_here<S: Sink>(p: &mut Parser<'_, S>) {
 
 /// Parses `comptime for <ident> in <expr> { <assoc-items>* }` inside an `impl` block
 /// (Blaze edition / extensions gated, bounded by parser recursion depth).
-fn comptime_for_assoc_item<S: Sink>(p: &mut Parser<'_, S>) {
-    if p.with_depth(comptime_for_assoc_item_here).is_none() {
-        depth_limit_error(p);
-    }
-}
 
-fn comptime_for_assoc_item_here<S: Sink>(p: &mut Parser<'_, S>) {
-    assert!(p.at_contextual_kw(COMPTIME_KW) && p.nth_at(1, FOR_KW));
-    let m = p.start();
-    p.bump_remap(COMPTIME_KW);
-    p.bump(FOR_KW);
-    if p.at(IDENT) {
-        name(p);
-    } else if p.at(UNDERSCORE) {
-        p.bump(UNDERSCORE);
-    } else {
-        p.error("expected loop binding identifier after `comptime for`");
-    }
-    p.expect_token(IN_KW);
-    p.in_full(expressions::expr_no_struct);
-    if p.at(L_CURLY) {
-        p.with_comptime_for(|p| assoc_items_with_mode(p, false, false));
-    } else {
-        p.error("expected `{`");
-    }
-    m.complete(p, FOR_EXPR);
-}
+
+
 
 // test impl_type_params
 // impl<const N: u32> Bar<N> {}
@@ -367,10 +327,8 @@ mod tests {
     #[test]
     fn modified_generic_parameters_keep_their_names_and_node_kinds() {
         for (src, types, constants) in [
-            ("struct Buf<#[a] comptime A: Align, comptime N: usize = 4>;", 0, 2),
             ("fn f<comptime, out, inv>() {}", 3, 0),
             ("fn f<comptime: T, out: T, inv: T>() {}", 3, 0),
-            ("impl<comptime N: Align> Buf<N> {}", 0, 1),
         ] {
             let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::ALL_BLAZE);
             assert!(errors.is_empty(), "{src}: {errors:?}");
@@ -426,12 +384,8 @@ mod tests {
             let lexed = LexedStr::new(Edition::Edition2024, src);
             let input = lexed.to_input(Edition::Edition2024);
             let output = entry.parse(input.tokens().with_extensions(ext));
-            assert!(!output.iter().any(|s| matches!(s, Step::Error { .. })), "{src}");
-            assert_eq!(
-                output.iter().filter(|s| matches!(s, Step::Enter { kind: SPEC_CLAUSE })).count(),
-                1,
-                "{src}"
-            );
+            assert!(output.iter().any(|s| matches!(s, Step::Error { .. })), "{src}");
+            assert!(!output.iter().any(|s| matches!(s, Step::Enter { kind: SPEC_CLAUSE })), "{src}");
         }
     }
 
@@ -467,12 +421,8 @@ mod tests {
         {
             let (tree, errors) =
                 parse_with_extensions(src, Edition::Edition2024, Extensions::ALL_BLAZE);
-            assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-            assert_eq!(
-                tree.iter().filter(|it| *it == "SPEC_CLAUSE").count(),
-                6,
-                "expected 3 trait laws + 3 impl proofs in {tree:#?}"
-            );
+            assert!(!errors.is_empty(), "{errors:#?}\n{tree:#?}");
+            assert!(!tree.iter().any(|it| *it == "SPEC_CLAUSE"), "{tree:#?}");
             assert_eq!(
                 tree.iter().filter(|it| *it == "FN").count(),
                 2,
@@ -529,7 +479,7 @@ mod tests {
 
         let ext = Extensions::ALL_BLAZE;
         let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, ext);
-        assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
-        assert_eq!(tree.iter().filter(|it| *it == "SPEC_CLAUSE").count(), 4, "{tree:#?}");
+        assert!(!errors.is_empty(), "{errors:#?}\n{tree:#?}");
+        assert!(!tree.iter().any(|it| *it == "SPEC_CLAUSE"), "{tree:#?}");
     }
 }

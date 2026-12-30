@@ -713,11 +713,6 @@ pub(crate) struct Machine<'b, 'w, 'c, W: World, C: TypeCtx> {
     pub diverges: bool,
     /// Whether this body contains any `.do` suspension point (`expr_do`).
     pub suspends: bool,
-    /// O(1) gate for GPU `expect(device)` uniformity tracking (`rules/uniformity.rs`): `false`
-    /// for every host body so host typechecking pays zero overhead.
-    pub in_device_body: bool,
-    /// Control-flow and value uniformity tracker (used only when `in_device_body` is `true`).
-    pub uniformity: crate::rules::uniformity::UniformityTracker,
     pub frames: Vec<Frame>,
     pub max_frames: usize,
     /// Foreign records whose output, witness, or signature is being instantiated.
@@ -1029,8 +1024,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             ret: err,
             diverges: false,
             suspends: false,
-            in_device_body: false,
-            uniformity: crate::rules::uniformity::UniformityTracker::new(),
             frames: Vec::new(),
             lowering_records: Vec::new(),
             record_steps_left: MAX_TYPE_STEPS,
@@ -1518,9 +1511,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     fn finish_expr(&mut self, f: Frame, e: ExprId, ty: Ty) -> Result<(), Stop> {
         *self.expr_ty.get_mut(e.ix()).ok_or(CheckError::Malformed(Malformed::Expr(e)))? = ty;
         *self.reached.get_mut(e.ix()).ok_or(CheckError::Malformed(Malformed::Expr(e)))? = true;
-        if self.in_device_body {
-            self.record_expr_uniformity(e, ty)?;
-        }
         if self.is_never(ty) {
             self.diverges = true;
         }
@@ -1531,12 +1521,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 // `demand_coerce_diag`: the target with the pending obligations selected first.
                 let to = self.resolve_with_obligations(to)?;
                 if !self.coerce(Some(e), ty, to, two_phase)? {
-                    let code = if self.is_uniformity_narrowing(ty, to)? {
-                        DiagCode::UniformityNarrowing
-                    } else {
-                        DiagCode::Mismatch
-                    };
-                    self.diag(code, At::Expr(e), About::types(to, ty));
+                    self.diag(DiagCode::Mismatch, At::Expr(e), About::types(to, ty));
                 }
                 to
             }
@@ -1735,9 +1720,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             && matches!(self.view(merged), TyView::Pat(..) | TyView::Int(_) | TyView::Uint(_))
         {
             return Ok(self.coerce(Some(e), ty, merged, false)?.then_some(merged));
-        }
-        if let Some(joined) = self.uniformity_lub(site, e, merged, ty)? {
-            return Ok(Some(joined));
         }
         if self.coerce(Some(e), ty, merged, false)? {
             return Ok(Some(merged));

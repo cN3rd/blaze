@@ -768,7 +768,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             }
         }
         self.record_callee(e, pick.cand.item, args);
-        self.check_convergent_callee(e, pick.cand.item)?;
         #[cfg(test)]
         let drop_clauses = self.plant == crate::machine::Plant::MethodClausesDropped;
         #[cfg(not(test))]

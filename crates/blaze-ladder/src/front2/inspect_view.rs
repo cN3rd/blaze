@@ -292,13 +292,6 @@ pub(crate) fn inspect_file_view(
     opts: ViewOpts,
 ) -> Result<FileView, InspectError> {
 
-    let expanded_comptime = super::item_comptime_for::expand_source_item_comptime_fors(
-        source,
-        edition,
-    )
-    .map_err(InspectError::ComptimeFor)?;
-    let source = expanded_comptime.expanded_text().unwrap_or(source);
-
     let parse_frame = crate::front2::locals::LocalSources::default();
 
     let line_index = LineIndex::new(source);

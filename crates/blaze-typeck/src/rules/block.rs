@@ -124,9 +124,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             f.state = 1;
         }
         if f.state == 1 {
-            if self.in_device_body {
-                self.record_pat_uniformity(pat, f.t, init)?;
-            }
             if self.mode == blaze_zir::FnMode::Exec {
             }
             self.resume(*f, 2)?;

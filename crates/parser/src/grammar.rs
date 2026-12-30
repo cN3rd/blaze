@@ -37,7 +37,6 @@ mod params;
 mod paths;
 mod patterns;
 mod types;
-mod verify;
 
 use crate::{
     SyntaxKind::{
@@ -221,9 +220,7 @@ pub(crate) fn top_level_item<S: Sink>(p: &mut Parser<'_, S>) {
 }
 
 /// One isolated associated item with the name interpolation of a `comptime for` block.
-pub(crate) fn comptime_for_item<S: Sink>(p: &mut Parser<'_, S>) {
-    p.with_comptime_for(|p| items::impl_item(p, false));
-}
+
 
 /// One trait item in isolation, with no enclosing brace to preserve during recovery.
 pub(crate) fn trait_item<S: Sink>(p: &mut Parser<'_, S>) {
@@ -374,7 +371,7 @@ fn opt_visibility_inner<S: Sink>(p: &mut Parser<'_, S>, in_tuple_field: bool) ->
             if p.at_contextual_kw(SyntaxKind::IS_KW) {
                 return matches!(p.nth(1), COMMA | R_PAREN | EOF)
                     || p.nth_at(1, SyntaxKind::COLON2)
-                    || (p.nth(1) == SyntaxKind::L_ANGLE && !verify::at_qualified_path(p, 1))
+                    || (p.nth(1) == SyntaxKind::L_ANGLE && p.nth_at(2, IDENT) && p.nth_at(3, SyntaxKind::R_ANGLE))
                     || (p.nth(1) == SyntaxKind::BANG && matches!(p.nth(2), L_PAREN | L_BRACK | L_CURLY));
             }
             p.at_ts(types::TYPE_FIRST) || types::at_record_type(p)
@@ -416,7 +413,7 @@ fn package_visibility_does_not_take_parenthesized_field_types() {
         struct T(pub(pkg) u32, pub(crate) (u8,), pub (X), pub (pkg), pub (pkg::X),
             pub(pkg) mut(super) i32);
         struct A(pub (T));
-        struct B(pub (T) where self > 0);
+        struct B(pub (T));
         struct C(pub (T));
         struct D(pub(pkg) u32);
         struct E(pub (T));";
@@ -480,6 +477,11 @@ fn opt_ret_type<S: Sink>(p: &mut Parser<'_, S>) -> bool {
     if p.at(THIN_ARROW) {
         let m = p.start();
         p.bump(THIN_ARROW);
+        if p.at(SyntaxKind::TYPE_KW) && matches!(p.nth(1), IDENT | SyntaxKind::CONST_KW) {
+            p.error("expected type");
+            m.complete(p, RET_TYPE);
+            return true;
+        }
         p.with_ret_type(types::type_no_bounds);
         m.complete(p, RET_TYPE);
         true

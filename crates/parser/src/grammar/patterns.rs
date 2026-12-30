@@ -247,9 +247,7 @@ fn pattern_single_r_here<S: Sink>(
         // Without a following predicate, `requires` can itself be the upper bound.
         if matches!(context, PatternContext::Type)
             && p.in_ret_type()
-            && (matches!(p.current(), WHERE_KW | L_CURLY)
-                || super::verify::at_using_clause_at(p, 0)
-                || super::verify::starts_clause_after_range(p))
+            && matches!(p.current(), WHERE_KW | L_CURLY)
         {
             return false;
         }
@@ -259,7 +257,7 @@ fn pattern_single_r_here<S: Sink>(
             return is_literal_pat_start(p);
         }
         if in_expr && p.at(L_ANGLE) {
-            return !p.at(LTEQ) && !p.at(SHLEQ) && super::verify::at_qualified_path(p, 0);
+            return false;
         }
         p.at_ts(RANGE_PAT_END_FIRST)
     };

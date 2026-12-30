@@ -72,13 +72,7 @@ pub(super) fn type_no_bounds<S: Sink>(p: &mut Parser<'_, S>) {
 pub(super) fn type_maybe_refined<S: Sink>(p: &mut Parser<'_, S>) {
     let m = p.start();
     type_(p);
-    if p.at(WHERE_KW) {
-        p.bump(WHERE_KW);
-        p.in_full(expressions::expr_no_struct);
-        m.complete(p, REFINED_TYPE);
-    } else {
-        m.abandon(p);
-    }
+    m.abandon(p);
 }
 
 /// Keep `pure` and `comptime` as ordinary type names unless a function pointer follows.
@@ -193,15 +187,6 @@ fn type_with_bounds_cond_here<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool
         ref_type(p);
     } else if kind == UNDERSCORE {
         infer_type(p);
-    } else if kind == TYPE_KW {
-        // The comptime metatype is a single name. Remap only here so name readers see
-        // an ordinary identifier while item headers retain their TYPE_KW.
-        let name = p.start();
-        p.bump_remap(IDENT);
-        let segment = name.complete(p, NAME_REF).precede(p).complete(p, PATH_SEGMENT);
-        let path = segment.precede(p).complete(p, PATH);
-        let ty = path.precede(p).complete(p, PATH_TYPE);
-        path_with_bounds(p, ty, allow_bounds);
     } else if kind == UNSAFE_KW && p.nth_at(1, L_ANGLE) {
         unsafe_binder_type(p);
     } else if matches!(kind, FN_KW | UNSAFE_KW | EXTERN_KW)
@@ -678,8 +663,6 @@ fn opt_pattern_type<S: Sink>(
     p.without_cast_type(|p| {
         if p.eat(IN_KW) {
             const_set_arg(p);
-        } else if p.eat(WHERE_KW) {
-            p.in_full(expressions::refinement_expr);
         } else {
             super::patterns::type_pattern(p);
         }

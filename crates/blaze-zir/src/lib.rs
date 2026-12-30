@@ -26,9 +26,6 @@ pub use body::{
 pub mod body_paths;
 mod bp_tree;
 pub mod chunk_split;
-pub mod comptime;
-pub mod comptime_item_for;
-pub mod laws;
 mod expand;
 pub mod file_items;
 pub mod fingerprint;
@@ -54,22 +51,6 @@ use core::mem::size_of;
 use alloc::vec::Vec;
 pub use blaze_tokens::{Ctx, CtxNode, NodeRow};
 pub use bp_tree::{BpTree, BpTreeBuilder, BpTreeError, BpTreeView};
-pub use comptime::{
-    ComptimeTypeCall, ZirComptimeForBlock, ZirComptimeForTemplateItem, expand_impl_for_to_slab,
-    expand_impl_for_to_slab_with_verification,
-    extract_comptime_for_blocks, extract_comptime_for_template_items, extract_comptime_type_alias,
-    extract_explicit_impl_items, extract_impl_receiver_name, struct_repr_to_zir_metadata,
-    synthesize_struct_slab, synthesized_item_detail_text,
-};
-pub use comptime_item_for::{
-    ExpandedFileItemFors, ExpandedItemForSlab, ITEM_COMPTIME_FOR_DOMAIN, ItemComptimeForError,
-    ItemForBinding, MAX_ITEM_FOR_EXPANDED, MAX_ITEM_FOR_NESTING, MAX_ITEM_FOR_TUPLE_ARITY,
-    ZirItemComptimeForBlock, expand_file_item_comptime_fors, expand_item_comptime_for_to_slab,
-    extract_item_comptime_for_blocks, parse_item_for_binding, substitute_type_bindings,
-};
-pub use laws::{
-    ZirImplProof, ZirProofKind, ZirTraitLaw, extract_impl_proofs, extract_trait_laws,
-};
 pub use expand::{ExpansionInput, RenderedItems};
 pub use file_items::{
     Assembled, ByBytes, ByTokens, CHAIN_DOMAIN, Children, Feed, TokenEntry, TokenOutline,

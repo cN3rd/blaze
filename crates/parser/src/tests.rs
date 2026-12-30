@@ -1,5 +1,3 @@
-mod comptime;
-mod compute;
 mod kotlin_ergonomics;
 mod lang_2040;
 mod lex_once;
@@ -7,7 +5,6 @@ mod nightly_items;
 mod outline_lex;
 mod prefix_entries;
 mod top_entries;
-mod verify;
 
 use std::{
     fmt::Write,
@@ -339,8 +336,7 @@ fn direct_parameter_defaults_belong_to_function_definitions() {
     for text in [
         "fn connect(host: Url, timeout: u64 = 5000) {}",
         "trait Api { fn connect(&self, timeout: u64 = choose(1, 2)); }",
-        "fn f(x: u32 where x >= 1 = 4, y: u32 = { 2 + 3 }) {}",
-        "fn f(#[attr] comptime x: usize = 3) {}",
+        "fn f(x: u32 = 4, y: u32 = { 2 + 3 }) {}",
     ] {
         let tree = lang_2040::blaze_lines(text);
         assert!(tree.iter().any(|line| line == "PARAM"), "{text}: {tree:#?}");

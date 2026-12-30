@@ -238,7 +238,7 @@ fn generic_start(
     } else if next.is_some_and(|tok| tok.kind == IDENT) {
         if matches!(word, "in" | "out" | "inv") {
             (GenericStart::Variance, tail.next())
-        } else if kind == CONST_KW || word == "comptime" {
+        } else if kind == CONST_KW {
             (GenericStart::Const, tail.next())
         } else {
             return Err(GenericsError::Lex);
@@ -1018,7 +1018,7 @@ mod tests {
             assert_eq!(mask(src), Ok(0), "{src}");
         }
         assert_eq!(
-            mask("unsafe impl<#[may_dangle] comptime N: Align, #[may_dangle] in T, \
+            mask("unsafe impl<#[may_dangle] const N: Align, #[may_dangle] in T, \
                   #[may_dangle] comptime: Trait> Drop for S<N, T, comptime>"),
             Ok(0b110),
         );

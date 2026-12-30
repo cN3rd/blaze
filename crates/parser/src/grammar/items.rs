@@ -12,8 +12,8 @@ pub(crate) use self::{
 use super::{
     BlockLike, Marker, Parser, Sink, TokenSet, abi, assoc_name, assoc_name_r, attributes,
     depth_limit_error, error_block, error_let_stmt, expressions, generic_params, name, name_r,
-    name_ref, name_ref_or_self, opt_no_arrow_ret_type, opt_rename, opt_visibility,
-    opt_visibility_inner, params, paths, types, verify,
+    name_ref, name_ref_or_self, opt_no_arrow_ret_type, opt_rename, opt_ret_type, opt_visibility,
+    opt_visibility_inner, params, paths, types,
 };
 use crate::SyntaxKind::{
     self, ARRAY_EXPR, ASYNC_KW, AUTO_KW, BANG, BLOCK_EXPR, BUILTIN_KW, COLON, COLON2, COMMA,
@@ -92,22 +92,6 @@ fn item_or_macro_here<S: Sink>(
 ) {
     let m = p.start();
     attributes::outer_attrs(p);
-
-    if !is_in_trait
-        && is_in_extern
-        && p.blaze_comptime_enabled()
-        && p.at_contextual_kw(COMPTIME_KW)
-        && p.nth_at(1, FOR_KW)
-    {
-        comptime_for_item(p, m);
-        if stray_semicolon && p.at(SEMICOLON) {
-            p.err_and_bump(
-                "expected item, found `;`\n\
-                 consider removing this semicolon",
-            );
-        }
-        return;
-    }
 
     let m = match opt_item(p, m, is_in_extern, is_in_trait) {
         Ok(()) => {
@@ -393,12 +377,6 @@ fn opt_item_without_modifiers<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Resu
         adt::enum_(p, m);
     } else if kind == IDENT && p.at_contextual_kw(UNION_KW) && la == IDENT {
         adt::union(p, m);
-    } else if kind == IDENT
-        && p.at_contextual_kw(MACHINE_KW)
-        && la == IDENT
-        && matches!(p.nth(2), L_CURLY | L_ANGLE)
-    {
-        machine_def(p, m);
     } else if kind == MACRO_KW {
         macro_def(p, m);
     } else if kind == IDENT && p.at_contextual_kw(MACRO_RULES_KW) && la == BANG && p.nth_at(2, IDENT) {
@@ -480,13 +458,7 @@ fn type_alias<S: Sink>(p: &mut Parser<'_, S>, m: Marker) {
     if p.eat(EQ) {
         let rhs = p.start();
         types::type_(p);
-        if p.at_alias_refinement() {
-            p.bump(WHERE_KW);
-            p.in_full(expressions::refinement_expr);
-            rhs.complete(p, SyntaxKind::REFINED_TYPE);
-        } else {
-            rhs.abandon(p);
-        }
+        rhs.abandon(p);
     }
 
     // test type_item_where_clause
@@ -508,78 +480,13 @@ pub(crate) fn item_list<S: Sink>(p: &mut Parser<'_, S>) {
 
 /// Parses an item/module-level `comptime for <binding> in <type_list_or_const> { <item>* }`
 /// block (Blaze edition / `blaze_comptime` extension gated; reuses `FOR_EXPR` + `ITEM_LIST`).
-fn comptime_for_item<S: Sink>(p: &mut Parser<'_, S>, m: Marker) {
-    assert!(p.at_contextual_kw(COMPTIME_KW) && p.nth_at(1, FOR_KW));
-    p.bump_remap(COMPTIME_KW);
-    p.bump(FOR_KW);
-    if p.at(IDENT) {
-        name(p);
-    } else if p.at(UNDERSCORE) {
-        p.bump(UNDERSCORE);
-    } else if p.at(L_PAREN) {
-        comptime_for_tuple_binding(p);
-    } else {
-        p.error("expected loop binding identifier after `comptime for`");
-    }
-    p.expect_token(IN_KW);
-    if p.at(L_BRACK) {
-        comptime_for_type_list(p);
-    } else {
-        p.in_full(expressions::expr_no_struct);
-    }
-    if p.at(L_CURLY) {
-        item_list(p);
-    } else {
-        p.error("expected `{`");
-    }
-    m.complete(p, FOR_EXPR);
-}
+
 
 /// Parses a tuple binding `(A, B, ...)` in `comptime for (A, B) in [(u8, i8), ...] { ... }`.
-fn comptime_for_tuple_binding<S: Sink>(p: &mut Parser<'_, S>) {
-    assert!(p.at(L_PAREN));
-    let m = p.start();
-    p.bump(L_PAREN);
-    while !p.at(EOF) && !p.at(R_PAREN) && !p.at(IN_KW) && !p.at(L_CURLY) {
-        if p.at(IDENT) {
-            name(p);
-        } else if p.at(UNDERSCORE) {
-            p.bump(UNDERSCORE);
-        } else {
-            p.err_and_bump("expected type binding identifier in `comptime for` tuple pattern");
-            continue;
-        }
-        if !p.at(R_PAREN) && !p.expect_token(COMMA) {
-            break;
-        }
-    }
-    p.expect_token(R_PAREN);
-    m.complete(p, TUPLE_PAT);
-}
+
 
 /// Parses an inline compile-time type list `[Ty1, Ty2, ...]` in item-level `comptime for`.
-fn comptime_for_type_list<S: Sink>(p: &mut Parser<'_, S>) {
-    assert!(p.at(L_BRACK));
-    let m = p.start();
-    p.bump(L_BRACK);
-    p.in_full(|p| {
-        while !p.at(EOF) && !p.at(R_BRACK) {
-            if p.at(L_CURLY)
-                && !(p.records_gate()
-                    && (matches!(p.nth(1), R_CURLY | DOT2 | MINUS)
-                        || (p.nth_at(1, IDENT) && p.nth_at(2, COLON))))
-            {
-                break;
-            }
-            types::type_(p);
-            if !p.at(R_BRACK) && !p.expect_token(COMMA) {
-                break;
-            }
-        }
-    });
-    p.expect_token(R_BRACK);
-    m.complete(p, ARRAY_EXPR);
-}
+
 
 pub(crate) fn extern_item_list<S: Sink>(p: &mut Parser<'_, S>) {
     assert!(p.at(L_CURLY));
@@ -656,7 +563,7 @@ fn fn_<S: Sink>(p: &mut Parser<'_, S>, m: Marker, is_in_trait: bool) {
     // fn bar() -> () {}
     // With no return type, a clause's keyword (`fn f(x: u32) requires x < 10 {}`,
     // is the clause, not a return type missing its `->`.
-    if !verify::fn_ret_type(p) && !verify::at_clause_kw(p, 0) {
+    if !opt_ret_type(p) {
         // test_err function_ret_type_missing_arrow
         // fn foo() usize {}
         // fn bar() super::Foo {}
@@ -674,9 +581,6 @@ fn fn_<S: Sink>(p: &mut Parser<'_, S>, m: Marker, is_in_trait: bool) {
     // test function_where_clause
     // fn foo<T>() where T: Copy {}
     generic_params::opt_where_clause(p);
-    // blaze_verify: `requires`, `recommends`, `ensures`, `decreases` (grammar/verify.rs).
-    verify::fn_clauses(p);
-
     // test fn_decl
     // trait T { fn foo(); }
     if !p.eat(SEMICOLON) {
@@ -711,100 +615,13 @@ fn eat_fn_contextual_mods<S: Sink>(
 }
 
 /// Verified state-machine item (`machine Name { state Idle { on Ev => Next, } state Done; }`).
-fn machine_def<S: Sink>(p: &mut Parser<'_, S>, m: Marker) {
-    assert!(p.at_contextual_kw(MACHINE_KW));
-    p.bump_remap(MACHINE_KW);
-    name_r(p, ITEM_RECOVERY_SET);
-    generic_params::opt_generic_param_list(p);
-    generic_params::opt_where_clause(p);
-    if p.at(L_CURLY) {
-        if p.with_depth(machine_body).is_none() {
-            depth_limit_error(p);
-        }
-    } else {
-        p.error("expected `{`");
-    }
-    m.complete(p, MACHINE_DEF);
-}
 
-fn machine_body<S: Sink>(p: &mut Parser<'_, S>) {
-    assert!(p.at(L_CURLY));
-    p.bump(L_CURLY);
-    attributes::inner_attrs(p);
-    while !p.at(EOF) && !p.at(R_CURLY) {
-        let im = p.start();
-        attributes::outer_attrs(p);
-        if p.at_contextual_kw(STATE_KW) {
-            machine_state(p, im);
-            continue;
-        }
-        match opt_item(p, im, false, false) {
-            Ok(()) => {}
-            Err(im) => {
-                im.abandon(p);
-                p.err_and_bump("expected `state` or item inside `machine`");
-            }
-        }
-    }
-    p.expect_token(R_CURLY);
-}
 
-fn machine_state<S: Sink>(p: &mut Parser<'_, S>, m: Marker) {
-    assert!(p.at_contextual_kw(STATE_KW));
-    p.bump_remap(STATE_KW);
-    name(p);
-    if p.at(L_PAREN) {
-        token_tree(p);
-    }
-    if p.eat(SEMICOLON) {
-        // Terminal / unit state declaration (`state Closed;`).
-    } else if p.at(L_CURLY) {
-        p.bump(L_CURLY);
-        while !p.at(EOF) && !p.at(R_CURLY) {
-            machine_transition(p);
-        }
-        p.expect_token(R_CURLY);
-    } else {
-        p.error("expected `;` or `{`");
-    }
-    m.complete(p, MACHINE_STATE);
-}
 
-fn machine_transition<S: Sink>(p: &mut Parser<'_, S>) {
-    let m = p.start();
-    attributes::outer_attrs(p);
-    let ate_on = p.eat_contextual_kw(ON_KW);
-    if !p.at(IDENT) {
-        if ate_on {
-            p.error("expected transition event name");
-            m.complete(p, MACHINE_TRANSITION);
-        } else {
-            m.abandon(p);
-            p.err_and_bump("expected state transition");
-        }
-        return;
-    }
-    name(p);
-    if p.at(L_PAREN) {
-        token_tree(p);
-    }
-    if p.eat(IF_KW) {
-        p.in_full(expressions::expr_no_struct);
-    }
-    if !p.eat(FAT_ARROW) && !p.eat(THIN_ARROW) {
-        p.error("expected `=>` or `->` in state transition");
-    }
-    if p.at(IDENT) {
-        name_ref(p);
-    } else {
-        p.error("expected target state name");
-    }
-    if p.at(L_CURLY) {
-        p.in_full(expressions::block_expr);
-    }
-    let _ = p.eat(COMMA) || p.eat(SEMICOLON);
-    m.complete(p, MACHINE_TRANSITION);
-}
+
+
+
+
 
 fn macro_call<S: Sink>(p: &mut Parser<'_, S>, m: Marker) {
     assert!(p.at(BANG));

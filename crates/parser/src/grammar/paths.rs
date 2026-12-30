@@ -78,19 +78,6 @@ fn path_for_qualifier<S: Sink>(
             path_segment(p, mode, false);
             let path = path.complete(p, PATH);
             qual = path;
-        } else if mode == Mode::Type
-            && p.blaze_comptime_enabled()
-            && p.at(DOT)
-            && !p.at(DOT2)
-            && p.nth_at(1, IDENT)
-        {
-            // Blaze comptime field-type projection in type position (`f.ty`, `Option<f.ty>`),
-            // strictly gated on Blaze editions / extensions.
-            let path = qual.precede(p);
-            p.bump(DOT);
-            path_segment(p, mode, false);
-            let path = path.complete(p, PATH);
-            qual = path;
         } else {
             return qual;
         }

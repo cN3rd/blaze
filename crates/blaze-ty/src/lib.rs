@@ -38,7 +38,6 @@ extern crate alloc;
 extern crate std;
 
 mod canonical;
-pub mod comptime_arg;
 pub mod context_ty;
 mod cx;
 pub mod policy;
@@ -56,7 +55,6 @@ mod layout;
 pub mod lit_union;
 mod memo;
 pub mod mode_ty;
-pub mod numeric_contract;
 pub mod out_ref_ty;
 pub mod pat_ty;
 mod print;
@@ -81,9 +79,6 @@ mod tests;
 
 pub use blaze_ids::id::ItemKey;
 pub use canonical::TyRemap;
-pub use comptime_arg::{
-    ComptimeArg, ComptimeValue, LinearConstError, LinearConstExpr, LinearConstTerm,
-};
 pub use cx::{Outlives, Snapshot, TyCx};
 pub use policy::CallableCapture;
 pub use error::{FoldError, TypeError};
@@ -108,10 +103,6 @@ pub use mode_ty::{
     Aliasing, Contention, FieldModality, Linearity, Locality, ModalKind, Mode,
     ModeCrossBlockReason, ModeCrossVerdict, Portability, can_cross_actor_spawn, can_escape_region,
     can_project_field_escape_region,
-};
-pub use numeric_contract::{
-    AccumTy, MonoidKind, NumericContract, NumericContractError, NumericFlags, NumericProof,
-    check_numeric_refinement,
 };
 pub use print::{DefaultNames, Names, Out, decimal, print};
 pub use properties::{Prop, PropConflict, PropState, TyPropsView};

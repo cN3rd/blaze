@@ -2064,9 +2064,6 @@ pub struct FnHead<'n> {
     pub(crate) const_unstable: Option<Unstable>,
     /// Feature names listed in `#[rustc_allow_const_fn_unstable(..)]` on this fn, persisted in `K_FN`.
     pub(crate) allow_const_fn_unstable: Vec<Name>,
-    /// Opt-in checked complexity contract (`#[blaze::cost(...)]`), persisted in `K_FN` and
-    /// exposed to `blaze-typeck` via `TypeAttrs::with_cost`.
-    pub cost: tc::CostContract,
     /// The declared row and trailing capability slots are persisted together in K_FN.
     pub(crate) authority: FnAuthority<UsingParams<'static>>,
     /// Bitmask of generic type parameter indices (`0..64`, container params `0..parent` then own
@@ -2149,7 +2146,6 @@ impl<'n> FnHead<'n> {
             qualifiers: FnQualifiers(qualifiers.bits() | FnQualifiers::INITIALIZER),
             const_unstable: None,
             allow_const_fn_unstable: Vec::new(),
-            cost: tc::CostContract::NONE,
             authority: FnAuthority::from_head(UsingParams::new_in(alloc), false),
             linear_type_params: 0,
             consumes_params: 0,
@@ -9366,8 +9362,6 @@ impl<'n> Store<'n> {
         let mut const_unstable: Option<Unstable> = None;
         let mut allow_const_fn_unstable = Vec::new();
         let mut seen_unstable = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
-        let mut cost = tc::CostContract::NONE;
-        let mut saw_cost = false;
         let mut parametric = super::parametric::ParametricAttr::Unmarked;
         if container_const {
             qualifiers.0 |= FnQualifiers::CONST.0;
@@ -9396,17 +9390,6 @@ impl<'n> Store<'n> {
                 const_unstable = Some(Unstable::of_args(v.text_at(a.args)?)?);
             } else if path == ALLOW_CONST_FN_UNSTABLE_ATTR && a.meta == lf::AttrMeta::Tokens {
                 parse_allow_const_fn_unstable(v.text_at(a.args)?, &mut allow_const_fn_unstable, &mut seen_unstable);
-            } else if super::fn_attrs::is_cost_attr(path) {
-                if saw_cost {
-                    cost = tc::CostContract::INVALID;
-                } else {
-                    saw_cost = true;
-                    cost = if a.meta == lf::AttrMeta::Tokens {
-                        super::fn_attrs::parse_fn_cost(v.text_at(a.args)?)
-                    } else {
-                        tc::CostContract::INVALID
-                    };
-                }
             }
         }
         if const_unstable.is_none() && qualifiers.is_const() && !qualifiers.is_const_stable() {
@@ -9563,7 +9546,6 @@ impl<'n> Store<'n> {
                 qualifiers,
                 const_unstable,
                 allow_const_fn_unstable,
-                cost,
                 authority: FnAuthority::from_head(using_params, explicit_empty_using),
                 linear_type_params,
                 consumes_params,

@@ -65,7 +65,6 @@ pub(crate) const MOST_STEPS: u32 = 4096;
 pub(super) fn concrete_length<'n>(
     names: impl NamesSource<'n>, module: LibKey, bits: u128, at: blaze_surface::Range
 ) -> Result<u128, Why> {
-    use blaze_consteval::comptime_types::UnifiedComptimeArg;
     // Small lengths are valid even in a synthetic unit with empty cfg.
     // A malformed target must still be reported.
     let target = super::optional_target_layout(names, module).map_err(|why| Why::Unsupported(why, at))?;
@@ -75,12 +74,10 @@ pub(super) fn concrete_length<'n>(
     let layout = target.ok_or(Why::Unsupported("missing `target_pointer_width` in crate cfg", at))?;
     let overflow = || Why::Program(format!("array length `{bits}` overflows `usize` ({} bits)", layout.ptr_bits()).into_boxed_str(), at);
     let value = i128::try_from(bits).map_err(|_| overflow())?;
-    let expr = blaze_ty::LinearConstExpr::constant(value);
-    let arg = UnifiedComptimeArg::eval_array_len(&expr, &[], layout).map_err(|_| overflow())?;
-    let UnifiedComptimeArg::Value(value) = arg else {
-        return Err(Why::Unsupported("a non-scalar concrete array length", at));
-    };
-    Ok(value.bits)
+    if !layout.domain_fits_uint(value, value, blaze_ty::UintTy::Usize) {
+        return Err(overflow());
+    }
+    Ok(value.unsigned_abs())
 }
 
 /// A deliberately bounded subset of head constants. Only successful operations

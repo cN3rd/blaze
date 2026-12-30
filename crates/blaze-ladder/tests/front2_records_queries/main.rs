@@ -10,7 +10,6 @@ mod front2_by_origin;
 mod front2_callee_left_out;
 mod front2_check_written_bodies;
 mod front2_checks;
-mod front2_cost;
 mod front2_d111_body_host;
 mod front2_fact_unread;
 mod front2_head_abi;

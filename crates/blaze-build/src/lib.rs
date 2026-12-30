@@ -24,8 +24,6 @@ mod checked_lookup;
 mod closure;
 pub mod code_hash;
 pub mod compiled_world;
-pub mod comptime_type;
-pub use comptime_type::{ComptimeAdts, ComptimeLayoutFacts, ComptimeSchemaFacts, ComptimeTypes};
 mod coroutine;
 pub mod coroutine_niche;
 pub mod coroutine_state;

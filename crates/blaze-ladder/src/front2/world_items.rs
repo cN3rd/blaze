@@ -873,7 +873,6 @@ impl<W: World> World for Counted<'_, W> {
         const_params(item: ItemKey) -> tc::ConstParams<'_>;
         assoc_generics(trait_: ItemKey, name: Name) -> Option<tc::AssocGenerics>;
         type_alias(item: ItemKey) -> Option<tc::AliasDef<'_>>;
-        comptime_type_nominal(item: ItemKey) -> Option<tc::comptime_types::ComptimeAlias<'_>>;
     }
 }
 

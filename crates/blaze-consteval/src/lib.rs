@@ -28,7 +28,6 @@ extern crate alloc;
 /// The integer and float rules for constant evaluation on bits.
 pub mod arith;
 pub mod code_id;
-pub mod comptime_types;
 pub mod const_requires;
 mod drop_ask;
 mod error;
@@ -50,13 +49,6 @@ use blaze_typeck::{
     AdjustKind, BodyView, Checked, Def, ExprId, Fetch, ItemKey, List, PTy, PTys, PatId, PortableTys, Range, UnionPat,
 };
 
-pub use crate::comptime_types::{
-    AirBodyProvider, CachedComptimeType, ConstEvalHost, ConstevalTypeHook, HostBodyAdapter,
-    COMPTIME_TYPE_RECORD_DOMAIN, ComptimeEnumBuilder, ComptimeStructBuilder, ComptimeTypeError,
-    ComptimeTypeEvaluator, ComptimeTypeExpr, ComptimeTypeLimits, ConstEnumEvalResult,
-    ConstTypeEvalResult, ConstVal, StructTransform,
-    comptime_type_record_key,
-};
 pub use error::{At, ConstError, Op, PanicPart, Refusal};
 pub use layout::{IntRepr, Layout, LayoutCx, LayoutFacts, Layouts, Missing, PtrBytes, ReprAttrs, TagWrite, TargetLayout, ValidRange};
 pub use lit::LitError;

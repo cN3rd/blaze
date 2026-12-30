@@ -2,7 +2,7 @@ use crate::grammar::attributes::OUTER_ATTR_FIRST;
 use crate::parser::TraitParamScan;
 
 use super::{
-    Marker, Parser, Sink, TokenSet, attributes, expressions, lifetime, patterns, types, verify,
+    Marker, Parser, Sink, TokenSet, attributes, expressions, lifetime, patterns, types,
 };
 use crate::SyntaxKind::{
     AMP, AMP2, BANG, COLON, COLON2, COMMA, COMPTIME_KW, DOT, DOT2, DOT3, EOF, EQ, FLOAT_NUMBER, IDENT, INT_NUMBER,
@@ -144,14 +144,10 @@ fn param<S: Sink>(p: &mut Parser<'_, S>, m: Marker, flavor: Flavor, scan: &mut T
         // test fn_def_param
         // fn foo(..., (x, y): (i32, i32)) {}
         Flavor::FnDef | Flavor::TraitFn2015 => {
-            if at_comptime_param(p) {
-                p.bump_remap(COMPTIME_KW);
-            }
             let named = patterns::pattern(p) == crate::SyntaxKind::IDENT_PAT;
             if !variadic_param(p) {
                 if p.at(COLON) {
                     types::ascription(p);
-                    verify::opt_refinement_clause(p);
                     if p.blaze_enabled_at(0) && p.eat(EQ) {
                         if !named {
                             p.error("a default requires a named parameter");
@@ -185,12 +181,8 @@ fn param<S: Sink>(p: &mut Parser<'_, S>, m: Marker, flavor: Flavor, scan: &mut T
         // test_err fn_pointer_param_ref_mut_pat
         // type A = fn(&mut a: u8);
         Flavor::FnPointer => {
-            let has_comptime = at_comptime_param(p) && is_name_before_colon(p, 1);
-            if has_comptime {
-                p.bump_remap(COMPTIME_KW);
-            }
             let ref_mut = !is_named_param(p) && is_ref_mut_named_param(p);
-            if has_comptime || ref_mut || is_named_param(p) {
+            if ref_mut || is_named_param(p) {
                 patterns::pattern_single(p);
                 if ref_mut {
                     // rustc's `recover_arg_parse` (E0642), which reads the pattern only after
@@ -200,7 +192,6 @@ fn param<S: Sink>(p: &mut Parser<'_, S>, m: Marker, flavor: Flavor, scan: &mut T
                 if !variadic_param(p) {
                     if p.at(COLON) {
                         types::ascription(p);
-                        verify::opt_refinement_clause(p);
                     } else {
                         p.error("missing type for function parameter");
                     }
@@ -214,13 +205,9 @@ fn param<S: Sink>(p: &mut Parser<'_, S>, m: Marker, flavor: Flavor, scan: &mut T
         //    let foo = |bar, baz: Baz, qux: Qux::Quux| ();
         // }
         Flavor::Closure => {
-            if at_comptime_param(p) {
-                p.bump_remap(COMPTIME_KW);
-            }
             patterns::pattern_single(p);
             if p.at(COLON) && !p.at(COLON2) {
                 types::ascription(p);
-                verify::opt_refinement_clause(p);
             }
         }
     }
@@ -331,10 +318,7 @@ fn opt_self_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Result<(), Marke
 
 /// Whether the parser is at a `comptime` parameter qualifier (`comptime T: Type`,
 /// `comptime mut n: usize`), never consuming a plain parameter named `comptime: u32`.
-fn at_comptime_param<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.at_contextual_kw(COMPTIME_KW)
-        && !matches!(p.nth(1), COLON | COLON2 | COMMA | R_PAREN | PIPE | L_ANGLE | BANG | EOF)
-}
+
 
 /// Whether the parser is at a prefix view list `{fields}` immediately followed by a type
 /// inside a reference type (`&{vel} Body`, `&'a mut {pos} Body`).

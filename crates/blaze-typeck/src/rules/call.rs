@@ -441,7 +441,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         TyView::FnDef(k, fargs) => match self.fn_def_sig(k, fargs, Cause::Expr(e))? {
                             Some((inputs, output)) => {
                                 self.record_callee(e, k, fargs);
-                                self.check_convergent_callee(e, k)?;
                                 // Hidden ABI operands are not explicit call inputs.
                                 let using_len = self.check_item_call(e, k)?;
                                 let inputs = if using_len > 0 {
