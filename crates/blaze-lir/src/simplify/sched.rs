@@ -50,7 +50,7 @@ pub struct SchedOutput {
 }
 
 #[inline]
-fn is_schedulable_pure(op: Op, flags: Flags) -> bool {
+pub(crate) fn is_schedulable_pure(op: Op, flags: Flags) -> bool {
     if op.info().flags.meanings_only(flags).0 != 0 {
         return false;
     }

@@ -199,6 +199,140 @@ const VV: Layout = Layout::Extra(&[Field::Value, Field::Value]);
 const VVV: Layout = Layout::Extra(&[Field::Value, Field::Value, Field::Value]);
 const CONST: Layout = Layout::Extra(&[Field::Const]);
 
+/// The opcode facts that do not depend on flags, operands or result types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpInfo {
+    pub pure: bool,
+    pub lcm_pure: bool,
+    pub may_trap: bool,
+    pub memory: bool,
+    pub call: bool,
+    pub terminator: bool,
+    pub removable: bool,
+    pub speculable: bool,
+    pub gemm_pure: bool,
+    pub thread_pure: bool,
+    pub schedulable: bool,
+    pub stream_pure: bool,
+    pub interpreter: bool,
+    pub forbids_splice: bool,
+    pub constant: bool,
+    pub rematerializable: bool,
+    pub zero_cost_const: bool,
+    pub zero_pressure: bool,
+    pub frame_address: bool,
+    pub frame_escape: FrameEscape,
+    /// Scalar base fuel cost; vector results of ordinary ALU operations cost two.
+    pub cost: u8,
+}
+
+/// Which operand(s) can escape a frame pointer; the remaining uses escape all operands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameEscape { None, First, Second, Third, SecondAndThird, All }
+
+const R: u32 = 1 << 0;
+const I: u32 = 1 << 1;
+const P: u32 = 1 << 2;
+const G: u32 = 1 << 3;
+const T: u32 = 1 << 4;
+const S: u32 = 1 << 5;
+const H: u32 = 1 << 6;
+const F: u32 = 1 << 7;
+const X: u32 = 1 << 8;
+const C: u32 = 1 << 9;
+const M: u32 = 1 << 10;
+const Z: u32 = 1 << 11;
+const Q: u32 = 1 << 12;
+const A: u32 = 1 << 13;
+const B: u32 = 1 << 14;
+const E: u32 = 1 << 15;
+const Y: u32 = 1 << 16;
+const J: u32 = 1 << 17;
+const K: u32 = 1 << 18;
+const L: u32 = 1 << 19;
+const N: u32 = 1 << 20;
+const O: u32 = 1 << 21;
+
+const OP_PROPERTIES: [(u32, u8); Op::COUNT] = [
+    (I|J, 0), (R|I|G|T|S|H|F|C|Z|Q, 1), (R|I|G|T|S|H|F|C|Z|Q, 1),
+    (R|I|G|T|S|H|F|C|Z|Q, 1), (R|I|G|T|S|H|F|C|Z|Q, 1), (R|I|G|C, 1),
+    (R|I|G|T|F|C|Q, 1), (R|I|T|Q, 1), (R|I|P|G|T|S|H|F, 1),
+    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 4), (R|I|P|G|T|S|H|F, 1),
+    (I|Y, 4), (I|Y, 4), (I|Y, 4), (I|Y, 4),
+    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
+    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
+    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
+    (R|I|P|G|S|H|F, 4), (R|I|P|G|S|H|F, 4), (R|I|P|G|S|F, 1),
+    (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1),
+    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
+    (R|I|P|G|T|S|H|F, 1), (R|I, 1), (R|I, 1), (R|I, 1), (R|I, 1),
+    (R|I, 4), (R|I, 4), (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1),
+    (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1),
+    (R|I|P|G|T|S|H|F|Q|J, 1), (R|I|P|G|S|H|F|Q, 1), (R|I|P|G|T|S|H|F|K, 1),
+    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
+    (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1), (R|I|P|G, 1), (R|I|P|G, 1),
+    (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1), (R|I|P|G|T|S|H|F, 1),
+    (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 4),
+    (R|I, 4), (R|I, 4), (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1),
+    (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1), (R|I|P|S|F, 1),
+    (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1), (R|I|P, 4), (R|I|P, 1),
+    (R|I|P, 1), (R|I|P, 1), (R|I|P, 1), (R|I|P, 1), (R|I|G|H, 4),
+    (R|G|H, 4), (R|I|G|T|S|J, 1), (I|J, 0), (R|I|G|T|S|H|L, 1),
+    (R|T|S, 1), (0, 1), (T, 1), (R|T|S|L, 1), (R|T|M|Q, 1), (R|T|M|Q, 1),
+    (T, 1), (R|I|G|T|M|Q|A|J, 1), (I|E|J, 0), (I|E|J, 0), (I|H|E|Y|J, 3),
+    (I|E|Y|K, 3), (E|Y|N, 3), (E|Y|N, 3), (E|Y|O, 3), (E|Y|N, 3),
+    (E|Y|J, 3), (E|Y|K, 3), (E|Y, 3), (E|Y, 3), (E, 3), (R|I|H, 2),
+    (R|I, 2), (R|I, 2), (R|I, 2), (I, 2), (R|I, 2), (R|I, 4), (R|I, 2),
+    (R|I, 2), (R|I, 2), (R|I, 2), (R|I, 2), (R|I, 2), (R|I, 2), (R|I, 2),
+    (R|I, 4), (R|I, 2), (R|I, 2), (R|I, 2), (E|Y|J, 3), (E|Y|K, 3),
+    (E|Y, 3), (E|Y, 3), (I|B|Y, 5), (B|Y, 5), (Y, 5), (X|Y, 5), (R|I, 1),
+    (X|A|J, 1), (X, 1), (X|A|J, 1), (I|J, 1), (I|K, 1), (I|K, 1), (I, 1),
+    (I|Y, 1), (I|Y, 1), (Y, 1), (B|Y, 5), (B|Y, 5), (I|X|B|Y, 5),
+    (X|B|Y, 5), (X|Y, 5), (X|Y, 1), (X|Y, 1), (0, 1), (E, 1), (0, 1),
+    (0, 1), (Y, 1), (0, 1), (0, 1), (0, 1), (X|A|E|Y, 1), (X|A|E|J, 1),
+    (X|E, 1),
+];
+
+#[cfg(test)]
+mod property_tests {
+    use super::*;
+    use crate::{Flags, Ty, fuel::op_cost, simplify::{dce, gemm, ifconv, jump_thread, sched, stream_fusion}};
+
+    #[test]
+    fn opcode_property_equivalence_oracle() {
+        for &op in Op::ALL {
+            let p = op.properties();
+            assert_eq!(p.removable, dce::removable(op), "{op:?}: removable");
+            assert_eq!(p.interpreter, crate::interp::supports_op(op), "{op:?}: interpreter");
+            assert_eq!(p.lcm_pure, crate::pre::is_lcm_pure_op(op), "{op:?}: lcm");
+            assert_eq!(p.gemm_pure, gemm::is_pure_op(op), "{op:?}: gemm");
+            assert_eq!(p.thread_pure, jump_thread::is_pure_thread_op(op), "{op:?}: thread");
+            assert_eq!(p.speculable, ifconv::is_speculable_pure(op, Flags::NONE), "{op:?}: speculate");
+            assert_eq!(p.schedulable, sched::is_schedulable_pure(op, Flags::NONE), "{op:?}: schedule");
+            assert_eq!(p.stream_pure, stream_fusion::is_stream_pure_op(op), "{op:?}: stream");
+            assert_eq!(p.forbids_splice, crate::summary::forbids_splice(op), "{op:?}: splice");
+            assert_eq!(p.constant, crate::fastpath::constant(op), "{op:?}: constant");
+            assert_eq!(p.rematerializable, crate::fastpath::remat(op), "{op:?}: remat");
+            assert_eq!(p.cost as u64, op_cost(op, Ty::I32), "{op:?}: cost");
+            assert_eq!(p.terminator, op.is_terminator(), "{op:?}: terminator");
+            assert_eq!(p.call, matches!(op.call_kind(), CallKind::DirectCall | CallKind::IndirectCall | CallKind::DirectInvoke | CallKind::IndirectInvoke | CallKind::DirectTailCall | CallKind::IndirectTailCall), "{op:?}: call");
+        }
+    }
+
+    #[test]
+    fn opcode_property_known_ops() {
+        assert!(Op::Add.properties().pure);
+        assert!(Op::Iconst.properties().constant);
+        assert!(Op::Udiv.properties().may_trap);
+        assert!(!Op::Udiv.properties().removable);
+        assert!(Op::Load.properties().memory);
+        assert!(Op::Call.properties().call);
+        assert!(Op::Return.properties().terminator);
+        assert_eq!(Op::Mul.properties().cost, 4);
+        assert_eq!(Op::Memcpy.properties().frame_escape, FrameEscape::Third);
+    }
+}
+
 /// [`Op::info`] of every operation, by its byte.
 pub const INFOS: [Info; Op::COUNT] = {
     let mut table = [*Op::Param.info(); Op::COUNT];
@@ -320,6 +454,37 @@ enum MemoryEffect {
 }
 
 impl Op {
+    /// Opcode-level facts shared by optimization and execution. The operand schema remains
+    /// available separately through [`Self::info`].
+    #[inline]
+    pub const fn properties(self) -> OpInfo {
+        let (flags, cost) = OP_PROPERTIES[self.to_byte() as usize];
+        OpInfo {
+            pure: flags & (P | C) != 0,
+            lcm_pure: flags & P != 0,
+            may_trap: flags & Y != 0,
+            memory: flags & E != 0,
+            call: flags & B != 0,
+            terminator: matches!(self.info().end, End::Yes),
+            removable: flags & R != 0,
+            speculable: flags & S != 0,
+            gemm_pure: flags & G != 0,
+            thread_pure: flags & T != 0,
+            schedulable: flags & H != 0,
+            stream_pure: flags & F != 0,
+            interpreter: flags & I != 0,
+            forbids_splice: flags & X != 0,
+            constant: flags & C != 0,
+            rematerializable: flags & (C | M) != 0,
+            zero_cost_const: flags & Z != 0,
+            zero_pressure: flags & Q != 0,
+            frame_address: flags & A != 0,
+            frame_escape: if flags & J != 0 { FrameEscape::None } else if flags & K != 0 { FrameEscape::First }
+                else if flags & L != 0 { FrameEscape::Second } else if flags & N != 0 { FrameEscape::Third }
+                else if flags & O != 0 { FrameEscape::SecondAndThird } else { FrameEscape::All },
+            cost,
+        }
+    }
     pub fn name(self) -> &'static str {
         self.info().name
     }
@@ -499,7 +664,7 @@ impl Op {
     }
 
     /// Whether the operation ends its block.
-    pub fn is_terminator(self) -> bool {
+    pub const fn is_terminator(self) -> bool {
         matches!(self.info().end, End::Yes)
     }
 

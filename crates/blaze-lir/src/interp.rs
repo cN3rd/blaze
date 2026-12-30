@@ -1308,7 +1308,7 @@ fn unmodelled_float_flags(op: Op, flags: Flags) -> bool {
 /// Operations eligible for isolated direct execution of verified LIR bodies.
 /// The caller must bound frame storage and resolve
 /// every direct call to a signature-compatible body in the same closed program.
-fn supports_op(op: Op) -> bool {
+pub(crate) fn supports_op(op: Op) -> bool {
     match op {
         Op::Iconst
         | Op::IconstWide

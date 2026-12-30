@@ -155,7 +155,7 @@ fn match_bool_not(view: &View<'_>, val: u32) -> Option<u32> {
 /// Pure, deterministic operations safe to speculate with defined strict operands and
 /// promise flags dropped to `Flags::NONE`.
 #[inline]
-const fn is_stream_pure_op(op: Op) -> bool {
+pub(crate) const fn is_stream_pure_op(op: Op) -> bool {
     matches!(
         op,
         Op::Iconst

@@ -277,11 +277,11 @@ fn needs_frame(view: View<'_>, inst: usize) -> bool {
     }
 }
 
-fn constant(op: Op) -> bool {
+pub(crate) fn constant(op: Op) -> bool {
     matches!(op, Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null)
 }
 
-fn remat(op: Op) -> bool {
+pub(crate) fn remat(op: Op) -> bool {
     constant(op) || matches!(op, Op::DataAddr | Op::FuncAddr | Op::SlotAddr)
 }
 

@@ -179,7 +179,7 @@ fn is_zero_cost_const(op: Op) -> bool {
 }
 
 #[inline]
-fn is_speculable_pure(op: Op, flags: Flags) -> bool {
+pub(crate) fn is_speculable_pure(op: Op, flags: Flags) -> bool {
     // Speculation must first satisfy DCE's exhaustive effect classification.
     if !removable(op) || op.info().flags.meanings_only(flags).0 != 0 {
         return false;

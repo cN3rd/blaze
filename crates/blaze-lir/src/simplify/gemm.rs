@@ -162,7 +162,7 @@ fn same_val_or_const(view: &View<'_>, a: u32, b: u32) -> bool {
 
 /// Pure, non-trapping, side-effect-free operation permitted inside a recognized GEMM loop nest.
 #[inline]
-fn is_pure_op(op: Op) -> bool {
+pub(crate) fn is_pure_op(op: Op) -> bool {
     matches!(
         op,
         Op::Iconst

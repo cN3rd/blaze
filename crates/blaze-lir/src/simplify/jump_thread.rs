@@ -2650,7 +2650,7 @@ fn compute_global_vals(
 
 /// Whether `op` is strictly pure and non-trapping, safe to bypass when threading around a block `M`.
 #[inline]
-fn is_pure_thread_op(op: Op) -> bool {
+pub(crate) fn is_pure_thread_op(op: Op) -> bool {
     match op {
         Op::Iconst
         | Op::IconstWide
