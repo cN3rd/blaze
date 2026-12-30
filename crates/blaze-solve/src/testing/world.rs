@@ -583,13 +583,6 @@ impl Names {
         s.node(k).map_err(|x| solve_err(line, x))
     }
 
-    fn tys<S: Sink>(&self, s: &mut S, sc: ScopeLookup<'_>, line: u32, xs: &[TyA]) -> Parsed<List> {
-        let mut v = Vec::new();
-        for x in xs {
-            v.push(self.ty(s, sc, line, x)?);
-        }
-        s.list(&v).map_err(|x| solve_err(line, x))
-    }
 
     /// `self_ty: b` as predicates: the trait predicate, then one projection per binding.
     fn bound<S: Sink>(&self, s: &mut S, sc: ScopeLookup<'_>, line: u32, self_ty: Ty, b: &BoundA, out: &mut Vec<Pred>) -> Parsed<()> {
