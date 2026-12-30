@@ -319,14 +319,9 @@ impl body_ids::Form for RetiredForm<'_> {
 }
 
 fn emitted_row(row: usize, symbol: [u8; 32], result: CompileSuccess) -> WalkCompletion {
-    let content = match &result {
-        CompileSuccess::Made(bytes) => blaze_ladder::code_records::content_key(bytes),
-        CompileSuccess::VerifiedHit { under, .. } => *under,
-    };
     WalkCompletion {
         row,
         symbol,
-        content_key: Some(content),
         result: Ok(result),
         adopted_handoff: false,
         pending: None,

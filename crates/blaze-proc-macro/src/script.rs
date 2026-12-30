@@ -1906,7 +1906,7 @@ impl Drop for TempDirGuard {
 /// The sandbox's deferred requests and the `OUT_DIR` states they saw, into `outputs`, after
 /// its files (blaze-build-script outputs.rs, THE C INPUTS): a state's file whose bytes are the
 /// record's own file of that name is [`Snap::Final`], any other held once by digest.
-pub(crate) fn c_inputs(sandbox: &ScriptSandbox, outputs: &mut Outputs) {
+#[cfg(test)] pub(crate) fn c_inputs(sandbox: &ScriptSandbox, outputs: &mut Outputs) {
     use blaze_build_script::outputs::{CRequest, CState, CTree, Snap, snap_digest};
     for (argv, state) in &sandbox.c_requests {
         outputs.c_requests.push(CRequest { argv: String::from(argv), state: *state });

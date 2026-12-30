@@ -101,22 +101,7 @@ pub(crate) enum BuildPhase {
 impl BuildPhase {
 
 
-    #[inline]
-    const fn byte(self) -> u8 {
-        match self {
-            Self::Idle => 0,
-            Self::Check => 1,
-            Self::Opt => 2,
-            Self::Codegen => 3,
-            Self::Commit => 4,
-            Self::Link => 5,
-        }
-    }
 
-    #[inline]
-    pub(crate) const fn index(self) -> usize {
-        self.byte() as usize
-    }
 
     #[inline]
     pub(crate) const fn as_str(self) -> &'static str {

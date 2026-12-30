@@ -56,7 +56,7 @@ pub(crate) struct MacroSide<'s, 'p> {
 #[derive(Debug)]
 pub(crate) enum MakeError {
     /// The binary was built without the `sandbox` feature: no proc macro can run.
-    NoSandbox,
+    #[cfg_attr(target_os = "linux", allow(dead_code))] NoSandbox,
     /// No home: the module store is under it.
     NoHome,
     /// The module store could not be listed (its git folders).

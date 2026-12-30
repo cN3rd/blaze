@@ -791,7 +791,7 @@ fn listing(root: &Path, path: &str) -> Result<ContentId, CliError> {
 pub(crate) enum Served<'f> {
     /// The checkout's root, absolute, every link resolved.
     Root(&'f script_sandbox::RealRoot),
-    /// A simulated world: no checkout on disk to serve.
+    #[cfg(test)]
     Simulated,
 }
 
@@ -811,6 +811,7 @@ impl<'f> Served<'f> {
     pub(crate) fn root_text(self) -> Option<&'f str> {
         match self {
             Served::Root(root) => root.path().to_str(),
+            #[cfg(test)]
             Served::Simulated => None,
         }
     }
@@ -818,6 +819,7 @@ impl<'f> Served<'f> {
     pub(crate) fn owned_root(self) -> Option<script_sandbox::RealRoot> {
         match self {
             Served::Root(root) => Some(root.clone()),
+            #[cfg(test)]
             Served::Simulated => None,
         }
     }
@@ -1237,6 +1239,7 @@ impl CheckoutSweep {
                 let root_abs = root.path().to_str().map(str::to_owned);
                 Some(Self { root_abs, ..Self::new(script_sandbox::dir_tree(root)) })
             }
+            #[cfg(test)]
             Served::Simulated => None,
         }
     }

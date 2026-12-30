@@ -82,7 +82,7 @@ impl crate::engine_scripts::ScriptRunner for Double {
         }
         let pooled = |did: crate::scripts::Ran, checkout| crate::scripts::PooledScript {
             did: Ok(did),
-            used: 0,
+
             checkout,
             unkept: None,
         };
@@ -429,7 +429,7 @@ mod same_wave_given_conflict {
             );
             crate::scripts::PooledScript {
                 did: Ok(did),
-                used: 0,
+
                 checkout: cells,
                 unkept: None,
             }
@@ -574,7 +574,7 @@ mod parallel {
                             words: b"fixture producer a refused its input".to_vec(),
                             hole: true,
                         }),
-                        used: 0,
+
                         checkout,
                         unkept: None,
                     };
@@ -641,7 +641,7 @@ mod parallel {
                 "fixture",
             );
             self.spans.lock().expect("spans lock").push((name, start, Instant::now()));
-            crate::scripts::PooledScript { did: Ok(did), used: 0, checkout, unkept: None }
+            crate::scripts::PooledScript { did: Ok(did),  checkout, unkept: None }
         }
     }
 
@@ -959,7 +959,7 @@ mod status_after {
                 &outputs,
                 "a member 0.1.0",
             );
-            crate::scripts::PooledScript { did: Ok(did), used: 0, checkout, unkept: None }
+            crate::scripts::PooledScript { did: Ok(did),  checkout, unkept: None }
         }
     }
 

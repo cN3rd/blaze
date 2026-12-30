@@ -398,8 +398,8 @@ struct ActiveSlot<'s> {
 pub(crate) struct JitCompletedTest {
     pub(crate) row: u32,
     pub(crate) test: TestId,
-    pub(crate) route: IsolationRoute,
-    pub(crate) passed: bool,
+
+
     pub(crate) elapsed: Nanos,
     pub(crate) outcome: TestExecOutcome,
 }
@@ -500,8 +500,8 @@ impl<'s> JitPoolCore<'s> {
             self.completed.push(JitCompletedTest {
                 row: spec.row,
                 test: spec.test,
-                route: spec.route,
-                passed,
+
+
                 elapsed,
                 outcome,
             });

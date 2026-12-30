@@ -1100,7 +1100,7 @@ impl ExportLtoSyncReader for HomeLtoSyncReader {
 /// parallel commits (`EXPORT_LTO_COMMIT_BYTES`), and tracking every read/written key so
 /// `checkpoint_export_roots` roots them against GC (Rule 16, Rule 21, Rule 51).
 pub(super) struct HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> {
-    workers: core::num::NonZeroU32,
+
     lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
     sync_reader: Option<HomeLtoSyncReader>,
     walk: &'w Walk,
@@ -1125,7 +1125,6 @@ impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g>
         reason = "local LTO cache borrows cx, worker cap, store, walk, outcomes, ids, precomputed keys, progress sink, producer digest, clock, and allocators"
     )]
     pub(super) fn new(
-        workers: core::num::NonZeroU32,
         lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
         walk: &'w Walk,
         outcomes: &'o [RowOutcome],
@@ -1161,7 +1160,6 @@ impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g>
             }
         };
         Self {
-            workers,
             lent,
             sync_reader,
             walk,
@@ -1701,7 +1699,6 @@ pub(super) fn run_export_lto_phase<'n>(
         lto_workers,
     );
     let lto_cache = HomeLtoCache::new(
-        workers,
         lent,
         &*walk,
         outcomes.as_slice(),
@@ -2132,7 +2129,6 @@ mod tests {
                 lse: true,
             });
             let cache = HomeLtoCache::new(
-                workers,
                 &lent,
                 &walk,
                 &[],
@@ -2234,7 +2230,6 @@ mod tests {
                 opts.tier_policy = AotTierPolicy::OptAll;
                 let run = || {
                     let cache = HomeLtoCache::new(
-                        workers,
                         &lent,
                         &walk,
                         outcomes.as_slice(),

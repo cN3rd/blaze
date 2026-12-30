@@ -164,7 +164,7 @@ pub(crate) enum Effect {
     /// Open the suite's records; answer [`Event::Opened`].
     Open { suite: SuiteId },
     /// Answer the head's asks now; answer [`Event::Moved`].
-    Moved { suite: SuiteId },
+    Moved {  },
     /// Answer the test's last asks (its head row's) now, look the address up; answer
     /// [`Event::Looked`].
     Look { suite: SuiteId, test: TestId, row: u32 },
@@ -752,7 +752,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         });
         if has_head {
             self.phase = Phase::Moving(suite);
-            {  out.push(Effect::Moved { suite }); }
+            {  out.push(Effect::Moved {  }); }
             return Ok(());
         }
         // Nothing kept: nothing moved that matters.

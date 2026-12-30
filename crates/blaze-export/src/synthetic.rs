@@ -22,15 +22,6 @@ pub(crate) enum Synthetic<'n> {
     Segment { segment: &'n [u8], end: bool },
 }
 
-/// `name` as a linker-defined name of `platform`'s images (platform-mangled spelling, with optional
-/// leading `VERBATIM` `0x01`), or `None` for an ordinary name.
-pub(crate) fn of(platform: Platform, name: &[u8]) -> Option<Synthetic<'_>> {
-    match platform {
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => elf(name),
-        Platform::WindowsArm64 | Platform::WindowsX86_64 => None,
-        Platform::MacosArm64 => macho(name),
-    }
-}
 
 /// `name` as a linker-defined name from an unmangled Rust `extern` / `#[link_name]` declaration
 /// (no extra Mach-O leading `_`, unless prefixed with `VERBATIM` `0x01`), or `None` for an

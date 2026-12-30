@@ -26,9 +26,6 @@ use crate::resolve::{TokenRecorder, render_with};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-fn heap() -> &'static crate::resolve::ScopeStorage<'static> {
-    crate::tests::retained()
-}
 
 /// The objc2 shape: `a!` hands `$crate::inner` to `b!` as a `path`, `b!` calls it.
 const OBJC2_DEP: &str = "#![no_core]

@@ -1857,12 +1857,11 @@ pub struct Met {
 /// form (`blaze_tier::record::MAGIC`) declares its targets as the run path will (`blaze_tier::record::declare`
 /// before the seal, D106). The declarations are the receiver's to keep.
 pub struct SeenInstance<'s> {
-    /// As the program names it.
-    pub(crate) function: &'s str,
+
     pub symbol: Symbol,
     pub func: Verified<'s>,
-    pub(crate) names: &'s InstanceNames<'s>,
-    pub(crate) routines: blaze_tier::RoutinePlaces,
+
+
 
 }
 

@@ -79,9 +79,6 @@ impl<const N: usize> SmallStr<N> {
         Ok(text)
     }
 
-    const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
 }
 
 impl<const N: usize> fmt::Display for SmallStr<N> {

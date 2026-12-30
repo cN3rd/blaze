@@ -186,7 +186,7 @@ pub struct ImplTablesDone {
     /// [`TableRead::of`] and its cell [`TableRead::cell`]; its digest is decided by the merge
     /// from the same tables a later run checks it against (names_cells.rs `seen_in`).
     pub reads: CapVec<TableRead>,
-    pub(crate) counts: FileCounts,
+
     pub failed: Option<ImplTablesFailed>,
 }
 
@@ -216,7 +216,7 @@ pub fn impl_tables_task<'n>(records: &'n Records<'n>, krate: usize, rows: &[Impl
             let out = impl_tables_out(&t.records);
             let mut defines = { CapVec::with_capacity(t.defines.len()) };
             defines.extend(t.defines.iter().map(|(cell, digest)| (drive::Cell(*cell), *digest)));
-            return ImplTablesDone { name: impl_tables_name(t.krate), key: drive::Key(t.key), out, records: Some(t.records), defines, reads, counts: t.counts, failed: None };
+            return ImplTablesDone { name: impl_tables_name(t.krate), key: drive::Key(t.key), out, records: Some(t.records), defines, reads,  failed: None };
         }
         (Err(e), _) => ImplTablesFailed::Tables(e),
         (Ok(_), Err(e)) => ImplTablesFailed::Reads(e),
@@ -230,7 +230,7 @@ pub fn impl_tables_task<'n>(records: &'n Records<'n>, krate: usize, rows: &[Impl
         records: None,
         defines: CapVec::new(),
         reads: CapVec::new(),
-        counts: FileCounts::default(),
+
         failed: Some(failed),
     }
 }
@@ -2000,6 +2000,7 @@ pub struct SharedAnyFilter {
     all_unread_reads: Vec<BucketRead>,
     unread_positions: Vec<usize>,
     by_trait_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState>,
+    #[cfg(test)]
     by_bucket_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState>,
 }
 
@@ -2028,6 +2029,7 @@ impl SharedAnyFilter {
             u64,
             Vec<usize>,
             foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
+        #[cfg(test)]
         let mut by_bucket_mark: hashbrown::HashMap<
             u64,
             Vec<usize>,
@@ -2053,6 +2055,7 @@ impl SharedAnyFilter {
                         .push(pos);
                 }
             }
+            #[cfg(test)]
             for &bmark in filter.bucket_marks() {
                 by_bucket_mark
                     .entry(bmark)
@@ -2066,6 +2069,7 @@ impl SharedAnyFilter {
             all_unread_reads,
             unread_positions,
             by_trait_mark,
+            #[cfg(test)]
             by_bucket_mark,
         })
     }
@@ -2080,6 +2084,7 @@ struct AnyFilterCache {
     all_unread_reads: CapVec<BucketRead>,
     unread_positions: CapVec<usize>,
     by_trait_mark: Map<u64, CapVec<usize>, foldhash::fast::FixedState>,
+    #[cfg(test)]
     by_bucket_mark: Map<u64, CapVec<usize>, foldhash::fast::FixedState>,
     traits: Map<LibKey, CachedTraitAny, foldhash::fast::FixedState>,
 }
@@ -2273,6 +2278,7 @@ impl<'a> TableSet<'a> {
         let mut all_unread_reads = { CapVec::with_capacity(linked.len()) };
         let mut unread_positions = CapVec::new();
         let mut by_trait_mark = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        #[cfg(test)]
         let mut by_bucket_mark = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for (pos, &(key, _)) in linked.iter().enumerate() {
             let filter = read_no_impls_of(self, key)?;
@@ -2291,6 +2297,7 @@ impl<'a> TableSet<'a> {
                     by_trait_mark.entry(mark).or_insert_with(|| CapVec::new()).push(pos);
                 }
             }
+            #[cfg(test)]
             for &bmark in filter.bucket_marks() {
                 by_bucket_mark.entry(bmark).or_insert_with(|| CapVec::new()).push(pos);
             }
@@ -2301,6 +2308,7 @@ impl<'a> TableSet<'a> {
             all_unread_reads,
             unread_positions,
             by_trait_mark,
+            #[cfg(test)]
             by_bucket_mark,
             traits: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         });

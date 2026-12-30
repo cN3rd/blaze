@@ -762,9 +762,7 @@ pub(crate) enum ScopeReadsAs {
     /// Goldilocks 3-grain interface cells (`ModNames` / `ModExports` / `CrateMeta` + 128-bit
     /// `ModBloom` filters): the one default production path.
     Interface,
-    /// [`Whole`].
     Whole,
-    /// [`Cells`].
     Cells,
     /// PLANTED BUG, tests only: [`PlantedCells`].
     #[cfg(test)]

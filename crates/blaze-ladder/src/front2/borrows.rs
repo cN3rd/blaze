@@ -2042,7 +2042,7 @@ impl LocalMethodViews {
 struct Method {
     key: tc::ItemKey,
     lib: blaze_ids::id::ItemKey,
-    adt: tc::ItemKey,
+
     whole: tc::FieldView,
 }
 
@@ -2069,7 +2069,7 @@ fn inferable_receiver<'n>(
     let Some(&receiver) = f.inputs.first() else { return Ok(None) };
     let Ok(tc::PNode::Ref(kind, _)) = tys.node(receiver) else { return Ok(None) };
     let whole = if kind == tc::Mutbl::Mut { tc::FieldView::WHOLE_MUT } else { tc::FieldView::WHOLE_SHARED };
-    Ok(Some(Method { key, lib: f.lib, adt, whole }))
+    Ok(Some(Method { key, lib: f.lib,  whole }))
 }
 
 struct ViewUse {
@@ -4527,7 +4527,6 @@ pub(crate) type CallObserver<'a> = dyn FnMut(tc::ExprId, tc::ItemKey, Option<&tc
 enum Inspection<'a, 'v> {
     None,
     Flow(&'a mut (dyn core::fmt::Write + 'v)),
-    Calls(&'a mut CallObserver<'v>),
 }
 
 /// The move and borrow check of `body`, whose type check gave `done`: the facts gathered, the
@@ -4542,10 +4541,9 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     inspection: Inspection<'_, '_>,
     plant: FactsPlant,
 ) -> BorrowVerdict {
-    let (mut show, observe) = match inspection {
-        Inspection::None => (None, None),
-        Inspection::Flow(out) => (Some(out), None),
-        Inspection::Calls(visit) => (None, Some(visit)),
+    let mut show = match inspection {
+        Inspection::None => None,
+        Inspection::Flow(out) => Some(out),
     };
     let mut verdict = BorrowVerdict::new();
     if !done.diags.is_empty() {
@@ -4626,13 +4624,6 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         };
         &replay
     };
-    if let Some(visit) = observe {
-        for (&call, &key) in done.callees.column::<0>().iter().zip(done.callees.column::<1>().iter()) {
-            if let Some(head) = r.store.fns.get(&key) {
-                visit(call, key, calls.binding_plan(call), head.default_scalars.as_slice());
-            }
-        }
-    }
     lowering.bind_calls(calls);
     // Each closure's and nested async block's body first, innermost first (borrows_nested.rs
     // `nested_inner_first`): an outlives result of one between two positions of its value (or

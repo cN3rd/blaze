@@ -13792,7 +13792,7 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     }
     let prepared = rq.bodies.prepare(&mut *store, &mut *read, &handles, &body_tasks, &engine.view(), &mut decided, request_heads.as_ref(), listings, frame)?;
     // 5. The drive, on the command's workers.
-    let mut pool = crate::engine_ready_check::Workers { clock, start: std::time::Instant::now(), workers: rq.workers };
+    let mut pool = crate::engine_ready_check::Workers { start: std::time::Instant::now() };
     let by_need = prepared.scope_records();
     let scopes = prepared.member_scope_storages();
     let stages = crate::engine_ready_check::Stages {

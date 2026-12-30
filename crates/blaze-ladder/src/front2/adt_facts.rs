@@ -783,8 +783,7 @@ impl AdtFactsTable {
         }
     }
 
-    /// Why `adt` has no variances, then why it has no requirements (`None`: it has them, or
-    /// was not given).
+    #[cfg(test)]
     pub(crate) fn refused(&self, adt: u128) -> (Option<AdtFactsRefusal>, Option<AdtFactsRefusal>) {
         let Some(r) = self.row(adt) else { return (None, None) };
         let why = |s: RowState| match s {

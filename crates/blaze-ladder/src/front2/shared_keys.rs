@@ -192,28 +192,8 @@ pub trait Relative {
     fn relative(&self, key: u128) -> u128;
 }
 
-/// THE END STATE: once blaze-scope's `key_of` hashes the parent's relative bytes, two units of
-/// one source key an item alike but for the crate prefix (bytes 0..8), which is swapped for
-/// [`SELF_PREFIX`].
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct PrefixSwap {
-    /// The unit's crate prefix, as a key's high 64 bits.
-    pub(crate) own: u64,
-    /// The unit's crate key's first 16 bytes (a `CrateBucket` fact's key).
-    pub(crate) own_crate: u128,
-}
 
-impl Relative for PrefixSwap {
-    fn relative(&self, key: u128) -> u128 {
-        if key == self.own_crate {
-            return SELF_CRATE;
-        }
-        match ((key >> 64) as u64) == self.own {
-            true => (u128::from(SELF_PREFIX) << 64) | (key & u128::from(u64::MAX)),
-            false => key,
-        }
-    }
-}
+
 
 /// TODAY'S FORM: each own item's checker key mapped through its place: its file's path and its
 /// item chain (blaze-zir `item_chain`), sorted by key for a binary search. An item a macro

@@ -613,7 +613,6 @@ fn a_body_whose_owners_are_not_known_today_names_them() {
 fn an_unsorted_today_is_refused() {
     let name = Name::unit_graph();
     match SortedToday::new(&[(name, GRAPH_OUT), (name, OWNERS_OUT)]) {
-        Err(RunIdsError::TodayUnsorted { at: 1 }) => {}
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("a repeated name was taken"),
     }

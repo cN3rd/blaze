@@ -532,10 +532,6 @@ impl<'b> ZirBodyView<'b> {
         Err(TextAt::Malformed(r))
     }
 
-    /// The text of the expansions lowered in place, after the item's own.
-    pub(crate) fn expanded(&self) -> &'b [u8] {
-        self.expanded
-    }
 
     /// The read list of the expansions: each body macro call's range, beside
     /// [`ZirBodyView::expansion_keys`].

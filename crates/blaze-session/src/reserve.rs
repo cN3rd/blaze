@@ -210,9 +210,6 @@ impl Reserve {
         self.step
     }
 
-    pub(crate) fn room(&self) -> u64 {
-        self.room
-    }
 
     fn error(&self, why: Why) -> ReserveError {
         // clone: a refcount, the name the error carries.

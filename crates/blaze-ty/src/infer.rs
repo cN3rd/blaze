@@ -26,7 +26,6 @@ pub(crate) enum Table {
 }
 
 impl Table {
-    const ALL: [Table; 4] = [Table::Ty, Table::Int, Table::Float, Table::Const];
 
     const fn code(self) -> u8 {
         match self {

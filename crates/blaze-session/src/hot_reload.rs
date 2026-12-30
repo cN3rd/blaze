@@ -99,7 +99,6 @@ pub(crate) struct CompiledCandidate {
 pub(crate) struct ReloadBatch {
     pub(crate) paths: std::vec::Vec<PathBuf>,
     pub(crate) overflowed: bool,
-    pub(crate) started_ns: u64,
 }
 
 /// Summary of diffing a recompile's candidates against the live child's slot table.
@@ -513,7 +512,7 @@ impl LiveReloadSession {
         }
         paths.sort();
         paths.dedup();
-        Ok(Some(ReloadBatch { paths, overflowed, started_ns: now_ns }))
+        Ok(Some(ReloadBatch { paths, overflowed }))
     }
 
     /// Synchronizes newly published function slots from `Needs` into `self.slot_state`,
@@ -1040,7 +1039,7 @@ mod tests {
         let drained = session.stats_snapshot().delta_items_drained;
         fs::write(&path, "fn tick() -> u32 { 2 }").expect("edit body");
         let edit = session.inspect_batch_changes(&ReloadBatch {
-            paths: vec![path.clone()], overflowed: false, started_ns: 1,
+            paths: vec![path.clone()], overflowed: false,
         }).expect("stage edit");
         assert_eq!(session.source_snapshots[&path], original);
         assert_eq!(session.stats_snapshot().delta_items_drained, drained);
@@ -1057,7 +1056,7 @@ mod tests {
         assert_eq!(session.source_snapshots[&path], original);
         assert_eq!(session.slot_state[&[0; 32]].record_id, RecordId([0; 32]));
         assert_eq!(session.stats_snapshot().delta_items_drained, drained);
-        let retry = ReloadBatch { paths: vec![], overflowed: false, started_ns: 3 };
+        let retry = ReloadBatch { paths: vec![], overflowed: false,  };
         let edit = session.inspect_batch_changes(&retry).expect("stage refused edit again");
         let (txn, frames) = dispatch_batch(&mut session, edit);
         assert_eq!(frames, 1, "retry reuses the child's retained bytes");
@@ -1132,13 +1131,13 @@ mod tests {
         fs::write(&a, modified).expect("edit a");
         fs::write(&b, "fn value() { let x = ; }").expect("break b");
         assert!(session.inspect_batch_changes(&ReloadBatch {
-            paths: vec![a.clone(), b.clone()], overflowed: false, started_ns: 1,
+            paths: vec![a.clone(), b.clone()], overflowed: false,
         }).is_err());
         assert_eq!(session.source_snapshots[&a], original_a);
         assert_eq!(session.last_delta_items(), 0);
 
         fs::write(&b, modified).expect("repair b");
-        let batch = ReloadBatch { paths: vec![b.clone()], overflowed: false, started_ns: 2 };
+        let batch = ReloadBatch { paths: vec![b.clone()], overflowed: false,  };
         let edit = session.inspect_batch_changes(&batch).expect("retry both files");
         assert_eq!(edit.changed_fns.len(), 2);
         assert_eq!(session.last_delta_items(), 0);
@@ -1153,7 +1152,7 @@ mod tests {
 
         fs::write(&a, "").expect("remove function without removing file");
         let removed = session.inspect_batch_changes(&ReloadBatch {
-            paths: vec![a.clone(), a.clone()], overflowed: false, started_ns: 3,
+            paths: vec![a.clone(), a.clone()], overflowed: false,
         }).expect("function removal");
         assert_eq!(removed.changed_fns.len(), 1);
         assert_eq!(removed.changed_fns[0].0, a);
@@ -1162,7 +1161,7 @@ mod tests {
         session.defer_edit(removed);
         assert!(session.retry_paths.contains(&a));
         let overflow_err = session.inspect_batch_changes(&ReloadBatch {
-            paths: vec![], overflowed: true, started_ns: 4,
+            paths: vec![], overflowed: true,
         }).expect_err("lost events must stop reload");
         assert!(std::format!("{overflow_err}").contains("restart required"));
         assert!(session.poll_ready_batch(5).expect("disabled watcher").is_none());
@@ -1204,7 +1203,7 @@ mod tests {
             let batch = ReloadBatch {
                 paths: vec![dir.join(&paths[0]), dir.join(&paths[1])],
                 overflowed: false,
-                started_ns: 1,
+
             };
             for path in &batch.paths {
                 fs::write(path, "fn value() -> u32 { 2 }\n").expect("modify watched file");
@@ -1334,7 +1333,7 @@ mod tests {
         );
         assert!(out.is_empty());
         assert!(session.retry_paths.contains(&main_rs));
-        let retry = ReloadBatch { paths: vec![], overflowed: false, started_ns: 0 };
+        let retry = ReloadBatch { paths: vec![], overflowed: false,  };
         let edit = session.inspect_batch_changes(&retry).expect("retry unpatched body");
         let diff = session
             .diff_and_emit_patch(edit, &candidates, &mut out, &mut seq, 100_000_000)
@@ -1414,7 +1413,7 @@ mod tests {
             .inspect_batch_changes(&ReloadBatch {
                 paths: vec![main_rs.clone()],
                 overflowed: false,
-                started_ns: 200_000_000,
+
             })
             .expect_err("broken syntax must report error");
         assert!(std::format!("{err}").contains("live process untouched"), "{err}");

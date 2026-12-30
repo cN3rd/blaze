@@ -13,8 +13,8 @@ use super::{Checked, View};
 use super::engine_check_tests::{self, TestWorld, check_world as check, stdout, write};
 
 #[derive(Clone, Copy)]
-struct Checkout { dir: &'static str, shown: &'static str }
-const EXT_WS: Checkout = Checkout { dir: "a/ws", shown: "/a/ws" };
+struct Checkout { dir: &'static str,  }
+const EXT_WS: Checkout = Checkout { dir: "a/ws",  };
 
 /// A member at `crates/a` whose body reads `text` (statement calls), beside `other-dir/file.txt`
 /// at the workspace root and `crates/a/assets/own.json` in its package.
@@ -272,8 +272,8 @@ fn missing_external_include_errors_cleanly_and_recovers_when_created() {
 #[test]
 fn external_include_keys_have_no_machine_path_and_share_across_checkouts() {
     let io = TestWorld::new();
-    const WS1: Checkout = Checkout { dir: "p1/a/ws", shown: "/p1/a/ws" };
-    const WS2: Checkout = Checkout { dir: "p2/b/ws", shown: "/p2/b/ws" };
+    const WS1: Checkout = Checkout { dir: "p1/a/ws",  };
+    const WS2: Checkout = Checkout { dir: "p2/b/ws",  };
     let manifest = "[package]\nname = \"i1638_share\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
     let lib = "#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include { () => {} }\ninclude!(\"../../../far/code.rs\");\npub fn caller() -> u32 { shared() }\n";
     let ext = b"pub fn shared() -> u32 { 55 }\n";
@@ -305,8 +305,8 @@ fn external_include_keys_have_no_machine_path_and_share_across_checkouts() {
 #[test]
 fn sibling_path_deps_and_repo_internal_path_attr_check_end_to_end_and_refuse_escape() {
     let io = TestWorld::new();
-    const REPO_A: Checkout = Checkout { dir: "repo_a", shown: "/repo_a" };
-    const REPO_B: Checkout = Checkout { dir: "repo_b", shown: "/repo_b" };
+    const REPO_A: Checkout = Checkout { dir: "repo_a",  };
+    const REPO_B: Checkout = Checkout { dir: "repo_b",  };
     let coord_v2_toml = "\
 [package]
 name = \"coordinator-v2\"
@@ -407,7 +407,7 @@ pub fn sum() -> u32 {
     assert!((recovered.failures, recovered.errors) == (0, 0), "recovered sibling repo must pass cleanly:\n{}", recovered.profile);
 
     // Negative security control: escaping `#[path = "../../../../../../etc/passwd"]` is refused cleanly.
-    const EVIL: Checkout = Checkout { dir: "sec/evil", shown: "/sec/evil" };
+    const EVIL: Checkout = Checkout { dir: "sec/evil",  };
     write_in(&io, EVIL, "Cargo.toml", "[package]\nname = \"evil\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write_in(&io, EVIL, "src/lib.rs", "#![no_core]\n#[path = \"../../../../../../etc/passwd\"]\nmod passwd;\n");
     let seen = stdout(&io).len();

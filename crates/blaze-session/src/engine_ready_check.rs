@@ -666,7 +666,7 @@ pub(crate) fn drive_edit<'a, 'f, 'r>(
     given_entering: &[Name],
     outlined: &[Outlined],
     stages: Stages<'_, 'f, '_>,
-    pool: &mut Workers<'_>,
+    pool: &mut Workers,
 ) -> Result<Driven<'f, 'r>, CliError> {
     let sink: Sink<'f> = Sink::new(stages.decided);
     // The kinds borrow the sink for the drive alone: it is taken whole after it.
@@ -705,10 +705,8 @@ pub(crate) fn drive_edit<'a, 'f, 'r>(
 }
 
 /// The ready shell's job runner; each task is timed and a panic fails that task alone.
-pub(crate) struct Workers<'c> {
-    pub(crate) clock: &'c std::time::Instant,
+pub(crate) struct Workers {
     pub(crate) start: std::time::Instant,
-    pub(crate) workers: core::num::NonZeroU32,
 }
 
 /// `now` on the request's clock: nanoseconds from `start`.
@@ -716,7 +714,7 @@ fn at(start: std::time::Instant, now: std::time::Instant) -> blaze_engine::code_
     blaze_engine::code_pool::Time(crate::engine_times::ns(now.saturating_duration_since(start)))
 }
 
-impl<'a> blaze_engine::shell::Pool<'a> for Workers<'_> {
+impl<'a> blaze_engine::shell::Pool<'a> for Workers {
     type Cx = ();
 
     fn now(&self) -> blaze_engine::code_pool::Time {
@@ -771,7 +769,7 @@ mod tests {
         decided.push(Done { name, key: tasks[0].key, out: source, defines, reads: SVec::new(), findings: 0, failed: false }, Stands::ByReads);
         let lints = LintsStage::new(None, source);
         let stages = Stages { lints: &lints, root: &root, runner: None, decided, pre_heads: &[], head_entering: &[] };
-        let mut workers = Workers { clock: &clock, start: Instant::now(), workers: core::num::NonZeroU32::MIN };
+        let mut workers = Workers { start: Instant::now() };
         let driven = drive_edit(engine, &[], &[], &[], stages, &mut workers, ).expect("ready drive");
         assert!(driven.panicked.is_empty());
         assert_eq!(driven.finished.entered.as_slice(), &[name]);

@@ -166,8 +166,7 @@ pub(crate) struct NestedExport<'a> {
     pub(crate) symbol: &'a str,
     pub(crate) form: ExportForm,
     pub(crate) name: &'a str,
-    /// Its whole text, attributes included.
-    pub(crate) text: &'a str,
+
     pub(crate) key: Result<LibKey, Unkeyed>,
     /// The encloser it is declared in (an index of [`Walk::bodies`]).
     pub(crate) within: u32,
@@ -178,8 +177,10 @@ pub(crate) struct NestedExport<'a> {
 /// front2/program/lazy/locate.rs). Its key is derived by the one rule ([`local_key`]).
 #[derive(Clone, Copy, Debug)]
 pub struct NestedLocal<'a> {
+    #[cfg(test)]
     pub(crate) name: &'a str,
-    pub(crate) kind: LocalKind,
+    #[cfg(not(test))]
+    _lifetime: core::marker::PhantomData<&'a ()>,
     pub key: Result<LibKey, Unkeyed>,
     /// The encloser it is declared in (an index of [`Walk::bodies`]).
     pub(crate) within: u32,
@@ -569,10 +570,14 @@ impl<'a, 'c> Walker<'a, 'c> {
                         Err(u) => Err(u),
                     };
                     if let (Some(symbol), Some(form), false) = (symbol, form, in_written) {
-                        self.out.exports.push(NestedExport { symbol, form, name, text: item_text, key, within: at });
+                        self.out.exports.push(NestedExport { symbol, form, name,  key, within: at });
                     }
                     if self.every {
-                        self.out.locals.push(NestedLocal { name, kind, key, within: at });
+                        self.out.locals.push(NestedLocal {
+                            #[cfg(test)] name,
+                            #[cfg(not(test))] _lifetime: core::marker::PhantomData,
+                            key, within: at,
+                        });
                     }
                     if entry.body.is_some() && (self.every || mentions(item_text)) {
                         self.out.bodies.push(Encloser { name, parent: Some(at), key, text: item_text, form: Form::Body });
@@ -614,7 +619,11 @@ impl<'a, 'c> Walker<'a, 'c> {
                                 Ok((crate_key, body)) => Ok(local_key(crate_key, body, kind.tag(), d.name, ordinal)),
                                 Err(u) => Err(u),
                             };
-                            self.out.locals.push(NestedLocal { name: d.name, kind, key, within: at });
+                            self.out.locals.push(NestedLocal {
+                                #[cfg(test)] name: d.name,
+                                #[cfg(not(test))] _lifetime: core::marker::PhantomData,
+                                key, within: at,
+                            });
                         }
                     }
                 }
@@ -656,7 +665,7 @@ impl<'a, 'c> Walker<'a, 'c> {
                             None
                         };
                         if let (Some(symbol), Some(form)) = (symbol, form) {
-                            self.out.exports.push(NestedExport { symbol, form, name, text: item_text, key: Err(Unkeyed::InContainer), within: at });
+                            self.out.exports.push(NestedExport { symbol, form, name,  key: Err(Unkeyed::InContainer), within: at });
                         }
                         if entry.body.is_some() && mentions(item_text) {
                             self.out.bodies.push(Encloser { name, parent: Some(at), key: Err(Unkeyed::InContainer), text: item_text, form: Form::Body });

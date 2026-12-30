@@ -121,9 +121,6 @@ fn failed(said: &'static str, needs: Option<Want>) -> FailedEntry<'static> {
     FailedEntry { want: cell(), cause, needs, reads: &[], heads: &[] }
 }
 
-fn heap() -> std::alloc::Global {
-    std::alloc::Global
-}
 
 /// Expected: passes. Equal failures: one entry, the second counted; other words, another need,
 /// or a frozen put of a failed cell: typed refusals; a failed cell is answered by its words.

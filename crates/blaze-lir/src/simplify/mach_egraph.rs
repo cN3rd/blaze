@@ -3999,7 +3999,7 @@ type FastSig = [u64; 4];
 struct MitmEntry {
     sig: FastSig,
     inst: SynthInst,
-    cost: u32,
+
 }
 
 #[inline]
@@ -4110,7 +4110,7 @@ fn synthesize_dag(
     }
 
     let mut mitm =
-        [MitmEntry { sig: [0; 4], inst: SynthInst::NOP, cost: INF_COST }; MAX_MITM_STATES];
+        [MitmEntry { sig: [0; 4], inst: SynthInst::NOP,  }; MAX_MITM_STATES];
     let mut mitm_len = 0usize;
 
     let push_mitm = |mitm: &mut [MitmEntry; MAX_MITM_STATES],
@@ -4126,7 +4126,7 @@ fn synthesize_dag(
                 return;
             }
         }
-        set_at(mitm, *mitm_len, MitmEntry { sig, inst, cost });
+        set_at(mitm, *mitm_len, MitmEntry { sig, inst,  });
         *mitm_len += 1;
     };
 

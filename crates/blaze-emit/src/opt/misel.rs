@@ -334,7 +334,7 @@ pub fn emit_mfunc_ssa_a64_with_pgo(
 /// Inner V3 pipeline driver with explicit `verify_intermediate` control so release builds skip
 /// redundant intermediate `mverify` passes (keeping the mandatory final post-RA `mverify` right
 /// before `mencode_preverified`) while debug builds and causal unit tests can exercise both modes.
-pub(crate) fn emit_mfunc_ssa_a64_with_verify(
+#[cfg(test)] pub(crate) fn emit_mfunc_ssa_a64_with_verify(
     verified: Verified<'_>,
     names: &dyn Names,
     opts: MIseOpts<'_>,

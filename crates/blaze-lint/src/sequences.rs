@@ -839,7 +839,7 @@ pub(crate) const LT: u8 = W + 9;
 /// Any other token, a word no rule reads, and a hole: no sequence has it, so it ends every match.
 pub(crate) const OTHER: u8 = W + 10;
 /// The size of the compact `SEQ_DFA` alphabet (`SEQ_WORD_COUNT + 11 <= 255`).
-pub(crate) const SYMS: usize = byte_index(OTHER) + 1;
+#[cfg(test)] pub(crate) const SYMS: usize = byte_index(OTHER) + 1;
 
 const _: () = assert!(SEQ_WORD_COUNT + 11 <= byte_index(u8::MAX), "SEQ_DFA symbols fit in a u8");
 

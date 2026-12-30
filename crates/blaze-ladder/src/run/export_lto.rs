@@ -1544,6 +1544,7 @@ pub struct LtoBodyOut {
     /// Row index in `Walk`.
     pub row: usize,
     /// Instance symbol.
+    #[cfg(test)]
     pub(crate) symbol: Symbol,
     /// Encoded sealed canonical `CodeRecord` bytes (ready for `CodeView::read` and
     /// `materialize_positionless`).

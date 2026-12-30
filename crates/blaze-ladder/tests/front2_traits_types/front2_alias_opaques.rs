@@ -80,9 +80,6 @@ pub struct LazyHolder { pub lock: LazyLock<u8, Hidden> }
 const FILES: [(&str, &str); 3] = [("/user/src/lib.rs", USER), ("/dep/src/lib.rs", DEP), ("/core/src/lib.rs", CORE)];
 const LANG: &[usize] = &[0, 1, 2];
 
-fn alloc() -> std::alloc::Global {
-    std::alloc::Global
-}
 
 struct Texts { dep: &'static str }
 

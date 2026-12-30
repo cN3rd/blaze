@@ -2282,7 +2282,7 @@ pub fn try_patch_macho_in_place(
 /// Events name completed phases and the exact byte ranges written by the patcher.
 pub(crate) enum PatchEvent {
     Validated,
-    Written { offset: usize, len: usize },
+    Written {  #[cfg_attr(target_os = "linux", allow(dead_code))] len: usize },
     SlotsPatched,
     UuidUpdated,
     Signed,
@@ -2367,7 +2367,7 @@ fn patch_macho_in_place(
         };
         if let Some(dst) = existing_image.get_mut(off..end) {
             dst.copy_from_slice(bytes);
-            observe(PatchEvent::Written { offset: off, len: bytes.len() });
+            observe(PatchEvent::Written {  len: bytes.len() });
             mark_dirty_pages(off, bytes.len(), parsed.page_bytes, &mut dirty_pages);
         }
     }
@@ -2391,7 +2391,7 @@ fn patch_macho_in_place(
             if let Some(uuid_slot) = existing_image.get_mut(uoff..uend) {
                 if let Some(first16) = digest.get(..16) {
                     uuid_slot.copy_from_slice(first16);
-                    observe(PatchEvent::Written { offset: uoff, len: 16 });
+                    observe(PatchEvent::Written {  len: 16 });
                     mark_dirty_pages(uoff, 16, parsed.page_bytes, &mut dirty_pages);
                 }
             }
@@ -2413,7 +2413,7 @@ fn patch_macho_in_place(
         let Some(written) = sign::refresh_page(existing_image, parsed.code_limit, parsed.hash_table_off, page, parsed.page_bytes) else {
             return Ok(PatchOutcome::NeedFullLink { reason: PatchSkipReason::SignatureMissing });
         };
-        observe(PatchEvent::Written { offset: written.start, len: written.len() });
+        observe(PatchEvent::Written {  len: written.len() });
     }
     observe(PatchEvent::Signed);
 

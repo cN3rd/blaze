@@ -674,7 +674,7 @@ pub(crate) struct CompileOutcome<B = ()> {
     pub(crate) wave_calls: Option<Vec<[u8; 32]>>,
     /// Publish only after the coordinator accepts this result with `Walk::finish`.
     pub(crate) poly_artifact: Option<blaze_ladder::code_records::PolyCanonicalArtifact>,
-    pub(crate) content_key: Option<CodeKey>,
+
     pub(crate) built_lir_key: Option<[u8; 32]>,
     pub(crate) dep_body_ir: Option<DepBodyIrRecord>,
     /// Hits for this job alone, even when the worker keeps its maker across jobs.
@@ -725,7 +725,7 @@ pub(crate) struct CachedLirWork<'t> {
 #[derive(Clone, Copy)]
 pub(crate) struct TierUpOutcome<'t> {
     pub(crate) worker: TierUpWorkerId,
-    pub(crate) slot: Slot,
+    #[cfg(test)] pub(crate) slot: Slot,
     pub(crate) symbol: [u8; 32],
     pub(crate) base_key: [u8; 32],
     pub(crate) compiled: Option<([u8; 32], &'t [u8])>,
@@ -1209,7 +1209,7 @@ fn failed_walk<B>(
             lir_bytes: None,
             wave_calls: None,
             poly_artifact: None,
-            content_key: None,
+
             built_lir_key: None,
             dep_body_ir: None,
             quotient_hits: 0,
@@ -1225,7 +1225,7 @@ type TierTicket = (Slot, [u8; 32], [u8; 32]);
 
 fn cancelled_tier_up<'t>(worker: TierUpWorkerId, (slot, symbol, base_key): TierTicket) -> TierUpOutcome<'t> {
     TierUpOutcome {
-        worker, slot, symbol, base_key, compiled: None, built_lir: None,
+        worker, #[cfg(test)] slot, symbol, base_key, compiled: None, built_lir: None,
         inlined_callees: &[], cancelled: true,
     }
 }
@@ -1254,7 +1254,7 @@ fn compile_cached_tier_up<'t>(
         Err(_) => return cancelled_tier_up(worker, (slot, symbol, base_key)),
     };
     TierUpOutcome {
-        worker, slot, symbol, base_key, compiled, built_lir: None, inlined_callees,
+        worker, #[cfg(test)] slot, symbol, base_key, compiled, built_lir: None, inlined_callees,
         cancelled: false,
     }
 }
@@ -1559,16 +1559,15 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
         };
 
         let pending = source.take_pending(maker.typing());
-        let (content_key_val, built_lir_key) = match &result {
+        let built_lir_key = match &result {
             Ok(CompileSuccess::Made(entry_bytes)) => {
                 let ck = content_key(entry_bytes.as_slice());
-                let blk = lir_bytes.as_ref()
+                lir_bytes.as_ref()
                     .and(job.lir_key_spec.as_ref())
                     .filter(|spec| !spec.reads.is_empty())
-                    .map(|spec| spec.as_ctx().key_for(ck));
-                (Some(ck), blk)
+                    .map(|spec| spec.as_ctx().key_for(ck))
             }
-            Ok(CompileSuccess::VerifiedHit { .. }) | Err(_) => (None, None),
+            Ok(CompileSuccess::VerifiedHit { .. }) | Err(_) => None,
         };
 
         let was_panicked = matches!(&result, Err(CompileError::Panicked(_)));
@@ -1584,7 +1583,7 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
                     lir_bytes,
                     wave_calls,
                     poly_artifact,
-                    content_key: content_key_val,
+
                     built_lir_key,
                     dep_body_ir,
                     quotient_hits: maker.poly_stats().quotient_hits - hits_before,
@@ -1877,7 +1876,7 @@ fn run_tier_up_epoch<'w, 'e: 'w, 't, S: WorkerSource>(
                         if !inbox.complete(
                             TierUpOutcome {
                                 worker,
-                                slot,
+                                #[cfg(test)] slot,
                                 symbol,
                                 base_key,
                                 compiled,

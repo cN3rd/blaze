@@ -2690,11 +2690,11 @@ fn finish_code_record<'d>(
         let function = format!("{}", function_name());
         crate::code_records::instance_declares(&declared, names, built_vtables, ground.view(), &routines).map_err(fail)?;
         let instance = crate::code_records::SeenInstance {
-            function: &function,
+
             symbol: parts.symbol,
             func,
-            names,
-            routines: *routines.places(),
+
+
         };
         seen.seen(instance);
         run.met.push(crate::code_records::Met { symbol: parts.symbol, key, parts, function: function.into_boxed_str(), found: false });

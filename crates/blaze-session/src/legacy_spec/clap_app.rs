@@ -9,7 +9,6 @@ fn hint(hint: ValueHint) -> clap::ValueHint {
         ValueHint::Any => clap::ValueHint::Unknown,
         ValueHint::FilePath => clap::ValueHint::FilePath,
         ValueHint::DirPath => clap::ValueHint::DirPath,
-        ValueHint::Host => clap::ValueHint::Hostname,
     }
 }
 
@@ -145,7 +144,7 @@ pub(crate) struct Parsed<'a> {
     matches: ArgMatches,
     words: std::vec::Vec<&'a str>,
     command: &'static CommandSpec<'static>,
-    command_path: std::vec::Vec<&'static str>,
+
     positionals: std::vec::Vec<&'a str>,
     passthrough_start: usize,
 }
@@ -297,7 +296,7 @@ pub(crate) fn parse<'a>(words: &[&'a str]) -> Result<Parsed<'a>, clap::Error> {
     if let Some(separator) = words.iter().position(|word| *word == "--") {
         positionals.extend_from_slice(&words[separator + 1..]);
     }
-    Ok(Parsed { matches, words: words.to_vec(), command: active, command_path, positionals, passthrough_start })
+    Ok(Parsed { matches, words: words.to_vec(), command: active,  positionals, passthrough_start })
 }
 
 #[cfg(test)]

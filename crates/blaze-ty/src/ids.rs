@@ -421,14 +421,6 @@ impl Variance {
         }
     }
 
-    pub(crate) const fn code(self) -> u32 {
-        match self {
-            Variance::Covariant => 0,
-            Variance::Invariant => 1,
-            Variance::Contravariant => 2,
-            Variance::Bivariant => 3,
-        }
-    }
 }
 
 /// An inference variable of a type.

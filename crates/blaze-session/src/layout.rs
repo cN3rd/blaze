@@ -75,7 +75,7 @@ impl fmt::Display for Why {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Shape {
     Folder,
-    File,
+
 }
 
 /// One row of the layout.

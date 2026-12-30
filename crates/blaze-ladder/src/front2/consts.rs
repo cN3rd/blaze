@@ -1111,7 +1111,7 @@ pub struct Consts<'n> {
 /// An instance's arguments refer to this evaluator's ground table. Only the
 /// content-keyed record leaves it.
 struct Evaluated {
-    instance: blaze_build::Instance,
+
     record: ConstRecord,
     inputs: Option<super::heads::ConstInputs>,
 }
@@ -1834,7 +1834,7 @@ impl<'n> Consts<'n> {
         }
         ix.record_by_key.insert(key, at);
         ix.record_by_instance.entry(instance).or_insert(at);
-        self.records.push(Evaluated { instance, record, inputs });
+        self.records.push(Evaluated {  record, inputs });
         key
     }
 

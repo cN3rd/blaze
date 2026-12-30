@@ -635,9 +635,6 @@ impl X64InstTable {
     }
 
 
-    fn hint(&self) -> &[u8] {
-        &self.hint
-    }
 
 
 
@@ -678,9 +675,6 @@ impl X64BlockTable {
 
 
 
-    fn byte_off(&self) -> &[usize] {
-        &self.byte_off
-    }
 
 }
 

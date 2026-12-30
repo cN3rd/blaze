@@ -1442,7 +1442,7 @@ impl Unstable {
 pub(crate) struct AdtDeclaration {
     pub(crate) kind: tc::AdtKind,
     pub(crate) generics: u32,
-    pub(crate) lifetimes: u32,
+
     pub(crate) marks: CoherenceMarks,
     /// True when the ADT is guaranteed `Sized` without lowering field types (enum, union,
     /// empty struct, or struct whose tail field is an array, ref, raw ptr, fn ptr, `!`, or `()`).
@@ -6107,7 +6107,7 @@ impl<'n> Store<'n> {
                 variant_names.push(var.name);
             }
         }
-        self.adt_declarations.insert(ck, AdtDeclaration { kind: row.kind, generics: row.generics, lifetimes: row.lifetimes, marks: row.marks, always_sized: row.always_sized, variant_names })?;
+        self.adt_declarations.insert(ck, AdtDeclaration { kind: row.kind, generics: row.generics,  marks: row.marks, always_sized: row.always_sized, variant_names })?;
         self.maps.const_params.insert(key, const_params)?;
         self.field_defaults.insert(ck, field_defaults)?;
         self.file_head_preds(ck, Want::Adt(key), preds)?;
@@ -6741,7 +6741,7 @@ impl<'n> Store<'n> {
                 variant_names.push(Name::of(name));
             }
         }
-        self.adt_declarations.insert(checker_of(key), AdtDeclaration { kind, generics: g, lifetimes, marks: coherence, always_sized, variant_names })?;
+        self.adt_declarations.insert(checker_of(key), AdtDeclaration { kind, generics: g,  marks: coherence, always_sized, variant_names })?;
         // L1b: heads_regions call point (an ADT head: `adt_regions`, its fields' columns and
         // clauses, filed under `checker_of(key)`).
         self.maps.generics.insert(key, (g, defaults))?;

@@ -774,7 +774,7 @@ impl crate::engine_scripts::ScriptRunner for StaticScriptReadRunner {
         use crate::engine_script_reads::{self as reads, ReadKind};
         let (_, _, answer) = reads::now(root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "pkg/data/in.txt", None)
             .expect("script read answered");
-        let pooled = |did: crate::scripts::Ran, checkout| crate::scripts::PooledScript { did: Ok(did), used: 0, checkout, unkept: None };
+        let pooled = |did: crate::scripts::Ran, checkout| crate::scripts::PooledScript { did: Ok(did),  checkout, unkept: None };
         let (stage_plant, _) = kept.expect("script runner has kept reads");
         let subject = "file:pkg/data/in.txt";
         let digest = (answer != reads::NONE).then_some(answer);
@@ -1189,7 +1189,7 @@ impl crate::engine_scripts::ScriptRunner for ToggleFailScriptRunner {
                     words: std::vec::Vec::new(),
                     hole: false,
                 }),
-                used: 0,
+
                 checkout: cells,
                 unkept: None,
             };
@@ -1198,8 +1198,8 @@ impl crate::engine_scripts::ScriptRunner for ToggleFailScriptRunner {
         let outputs = blaze_build_script::outputs::Outputs::read(b"", "/out", blaze_build_script::instr::OutputLimits::DEFAULT)
             .expect("script output reads");
         match crate::scripts::outputs_record(name, &read_rows[..], crate::scripts::RanAs::Native, &outputs, "p") {
-            made @ crate::scripts::Ran::Made(_) => crate::scripts::PooledScript { did: Ok(made), used: 0, checkout: cells, unkept: None },
-            failed => crate::scripts::PooledScript { did: Ok(failed), used: 0, checkout: reads::ReadList::new_in(std::alloc::Global), unkept: None },
+            made @ crate::scripts::Ran::Made(_) => crate::scripts::PooledScript { did: Ok(made),  checkout: cells, unkept: None },
+            failed => crate::scripts::PooledScript { did: Ok(failed),  checkout: reads::ReadList::new_in(std::alloc::Global), unkept: None },
         }
     }
 }

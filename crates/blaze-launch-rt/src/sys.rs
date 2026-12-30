@@ -1320,7 +1320,7 @@ impl Code {
     /// # Safety
     /// No thread may be executing inside, unwinding through, or holding a pointer into either
     /// mapping. The caller must settle all guest epochs before releasing the code area.
-    pub(crate) unsafe fn release(self) {
+    #[cfg_attr(target_os = "linux", allow(dead_code))] pub(crate) unsafe fn release(self) {
         // SAFETY: this owns both original complete mappings after every user has stopped.
         // Unmap each once even if the first fails, so a retry cannot unmap a reused address.
         unsafe {

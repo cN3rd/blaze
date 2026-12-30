@@ -53,7 +53,7 @@ fn sanitize_package_name(stem: &str) -> String {
 }
 
 /// Mirror the parser's `using_brace` lookahead just after the opening brace.
-fn using_brace(tail: &str) -> bool {
+#[cfg(test)] fn using_brace(tail: &str) -> bool {
     use rustc_lexer::TokenKind;
 
     let mut tokens = significant_tokens(tail).peekable();

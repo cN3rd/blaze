@@ -73,7 +73,7 @@ pub(crate) enum SupersetFrom<'w> {
     /// The concrete body records the solver imports to construct this hidden term.
     /// A nested opaque stays opaque and supplies its own facts when selection needs it.
     Import(crate::world::Hidden<'w>),
-    Record(ItemKey, u32),
+
 }
 
 /// The first coroutine record reached from `from` whose interior is a superset
@@ -95,14 +95,6 @@ pub(crate) fn superset_record<'w, W: World>(
     match from {
         SupersetFrom::Type(t, types) => work.push((t, types)),
         SupersetFrom::Import(h) => work.push((h.ty, h.types)),
-        SupersetFrom::Record(owner, ordinal) => {
-            if let Some(f) = reads.coroutine_record(owner, ordinal)? {
-                if f.is == crate::world::InteriorIs::Superset {
-                    return Ok(Some((owner, ordinal)));
-                }
-                work.push((f.interior, f.types));
-            }
-        }
     }
     while let Some((t, table)) = work.pop() {
         if !seen.insert((table.identity(), t)) {

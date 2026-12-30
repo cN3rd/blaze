@@ -296,9 +296,9 @@ pub(crate) fn glob_vs_expanded() -> (World, GlobExpanded) {
 }
 
 pub(crate) struct Negative {
-    pub(crate) root: ItemKey,
-    pub(crate) dep_root: ItemKey,
-    pub(crate) prelude: ItemKey,
+
+
+
 }
 
 /// A `#[macro_use]` crate `dep` with no `pm`, and a prelude with a bang macro `pm`; the main
@@ -313,11 +313,11 @@ pub(crate) fn negative() -> (World, Negative) {
     w.cr(root).macro_use.push_all(dep_root);
     w.cr(root).head.prelude = Some(prelude);
     w.call(root, "pm", CallShape::FnLike);
-    (w, Negative { root, dep_root, prelude })
+    (w, Negative {    })
 }
 
 pub(crate) struct FailedImport {
-    pub(crate) a: ItemKey,
+
 
 }
 
@@ -335,7 +335,7 @@ pub(crate) fn failed_import(fresh: bool) -> (World, FailedImport) {
     if fresh {
         w.fun(a, "fresh", V::Priv);
     }
-    (w, FailedImport { a })
+    (w, FailedImport {  })
 }
 
 /// Every fixture's world: what the determinism property permutes.

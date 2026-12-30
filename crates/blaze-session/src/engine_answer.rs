@@ -1997,7 +1997,7 @@ pub(crate) enum WhyWhole {
     /// command committed between this one's read and its write.
     NotLast,
     /// The planted control ([`Rekey::All`]).
-    Planted,
+    #[cfg(test)] Planted,
 }
 
 impl fmt::Display for Rekeyed {

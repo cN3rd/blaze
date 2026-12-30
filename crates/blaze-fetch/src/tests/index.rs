@@ -33,9 +33,6 @@ use crate::index::{
 };
 use crate::{Limits, NetFailure};
 
-fn alloc() -> Global {
-    Global
-}
 
 fn shown(value: &impl core::fmt::Display) -> std::string::String {
     let mut out = OwnString::new();

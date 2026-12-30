@@ -63,10 +63,6 @@ impl PatEpochSet {
         }
     }
 
-    #[inline]
-    pub(crate) fn insert(&mut self, p: PatId) {
-        let _ = self.insert_checked(p);
-    }
 
     #[inline]
     pub(crate) fn insert_checked(&mut self, p: PatId) -> bool {

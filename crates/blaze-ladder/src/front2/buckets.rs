@@ -630,7 +630,6 @@ fn written_shape<'n, S: NamesSource<'n>>(names: S, module: LibKey, params: &[(Na
     match shape_step(names, module, params, v, t) {
         None => Ok(None),
         Some(Written::Shape(s)) => Ok(Some(s)),
-        Some(Written::NoCheckerType) => Err(NoCheckerType),
         Some(Written::Alias(k)) => alias_shape(names, k),
     }
 }
@@ -654,7 +653,6 @@ fn alias_shape<'n, S: NamesSource<'n>>(names: S, mut alias: LibKey) -> Result<Op
         let Some(step) = alias_step(names, alias) else { return Ok(None) };
         match step {
             Written::Shape(s) => return Ok(Some(s)),
-            Written::NoCheckerType => return Err(NoCheckerType),
             Written::Alias(k) => alias = k,
         }
     }
@@ -693,7 +691,7 @@ fn alias_step<'n, S: NamesSource<'n>>(names: S, alias: LibKey) -> Option<Written
 enum Written {
     Shape(Shape),
     Alias(LibKey),
-    NoCheckerType,
+
 }
 
 fn shape_step<'n, S: NamesSource<'n>>(names: S, module: LibKey, params: &[(Name, u32)], v: &ZirBodyView<'_>, mut t: lf::TypeId) -> Option<Written> {
@@ -1662,7 +1660,7 @@ fn push<K: core::hash::Hash + Eq, V>(m: &mut Map<K, CapVec<V>, foldhash::fast::F
 /// A failed insert cannot leave metadata for an unanswered question.
 struct TraitAnswer {
     items: Vec<ItemKey>,
-    fingerprints: Vec<blaze_solve::prefilter::Fingerprint>,
+    #[cfg(test)] fingerprints: Vec<blaze_solve::prefilter::Fingerprint>,
     failed: Option<LibKey>,
 }
 
@@ -2710,12 +2708,14 @@ impl Buckets {
             }
         }
         let mut got = Vec::with_capacity(rows.len());
+        #[cfg(test)]
         let mut fps = Vec::with_capacity(rows.len());
         for &(key, h) in rows.iter() {
             got.push(key);
+            #[cfg(test)]
             fps.push(blaze_typeck::infer::fingerprint_portable_impl(view, h.self_ty, h.trait_args.list()));
         }
-        let answer = TraitAnswer { items: got, fingerprints: fps, failed: first_failed };
+        let answer = TraitAnswer { items: got, #[cfg(test)] fingerprints: fps, failed: first_failed };
         self.answers.insert(asked, answer).map_err(Unfilled::Rows)?;
         if home.all == Home::Scoped {
             {

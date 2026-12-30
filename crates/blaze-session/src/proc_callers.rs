@@ -78,7 +78,7 @@ impl<'w, P: Packages<'w>> Packages<'w> for Placing<'_, 'w, P> {
 /// `tree_of`), a fetched package's record at `/package` (blaze-world procs/files.rs). The
 /// files' `seen()` is the one value both the mount and `CARGO_MANIFEST_DIR` are read from.
 /// `Err`: a member dir no sandbox can mount, named (D96).
-pub(crate) fn shown(
+#[cfg(test)] pub(crate) fn shown(
     place: Place<'static>,
     checkout: &str,
 ) -> Result<blaze_proc_macro::sandbox::Files, ShownError> {
@@ -111,8 +111,7 @@ pub(crate) fn shown_checkout(dir: &str, checkout: &str, member: bool) -> Result<
 pub(crate) enum ShownError {
     /// A member's dir no sandbox can mount (D96).
     MemberDir(String),
-    /// A file of a fetched package's record could not be listed from it (blaze-world
-    /// `procs::files::sandbox_files`).
+    #[cfg(test)]
     Files(blaze_world::procs::files::SandboxFilesError),
 }
 
@@ -126,6 +125,7 @@ impl core::fmt::Display for ShownError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             ShownError::MemberDir(error) => write!(f, "{error}"),
+            #[cfg(test)]
             ShownError::Files(error) => write!(f, "{error}"),
         }
     }

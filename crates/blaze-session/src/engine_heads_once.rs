@@ -465,7 +465,7 @@ impl ReadSink for TeeSink<'_, '_> {
 pub(crate) struct TrackedOwners<'a> {
     inner: BothOwners<'a>,
     once: &'a HeadsOnce,
-    clock: &'a std::time::Instant,
+
     /// Project reads relative to the frozen cell's crate, including recursive requests.
     interface_reads: bool,
     stack: RefCell<std::vec::Vec<(Want, bool)>>,
@@ -487,7 +487,7 @@ impl<'a> TrackedOwners<'a> {
         TrackedOwners {
             inner,
             once,
-            clock,
+
             interface_reads,
             stack: RefCell::new(std::vec::Vec::new()),
             refusal: LocalCell::new(None),

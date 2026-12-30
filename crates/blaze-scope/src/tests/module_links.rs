@@ -13,10 +13,6 @@ use super::{N, V, World};
 use crate::links::{CellRead, Hop, LinkTables, Record, TextualHop, links_agree, lookup, lookup_textual, module_records};
 use crate::{Def, Edition, Namespace, Visibility};
 
-/// The tests' allocator: the test heap's, named here.
-fn heap() -> &'static crate::resolve::ScopeStorage<'static> {
-    crate::tests::retained()
-}
 
 /// One module's records as plain bytes.
 struct Bytes {

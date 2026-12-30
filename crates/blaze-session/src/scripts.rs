@@ -2142,7 +2142,7 @@ impl Ran {
 /// What the pool hands back.
 pub(crate) struct PooledScript {
     pub(crate) did: Result<Ran, blaze_drive::Why>,
-    pub(crate) used: usize,
+
 
     /// The run's reads of the checkout as cells, its record's `Given` reads in the same order:
     /// filled only for a kept member run ([`CheckoutReads::Kept`]) that made its record.
@@ -2169,7 +2169,7 @@ pub(crate) fn pooled(job: &ScriptJob<'_>) -> PooledScript {
     if !matches!(did, Ok(Ran::Made(_) | Ran::FastPath(_))) {
         unkept = None;
     }
-    PooledScript { did, used: 0, checkout, unkept }
+    PooledScript { did,  checkout, unkept }
 }
 
 /// A run's failure with its words; `hole` when its cause is outside its key and its reads (it is

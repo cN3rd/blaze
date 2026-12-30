@@ -41,7 +41,7 @@ const NEW: NewFront<'static> =
 
 #[derive(Clone)]
 struct KeptCrate<'a> {
-    key: blaze_ids::id::CrateItemKey,
+
     names: &'a [u8],
     items: &'a [u8],
     path: &'a str,
@@ -85,7 +85,7 @@ fn keep<'a>(names: &Names<'a>, storage: &'a ScopeStorage<'_>) -> Kept<'a> {
         .map(|c| {
             let file = &c.files[0];
             KeptCrate {
-                key: c.key,
+
                 names: aligned(
                     &names_record::encode(c).must("names record"),
                     storage,

@@ -57,7 +57,9 @@ const TEXT: usize = 32 << 10;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Plant {
     None,
+    #[cfg(test)]
     StopAfter { stage: Stage, done: u64, by: By },
+    #[cfg(test)]
     StatusAfter { stage: Stage, done: u64, by: By },
 }
 
@@ -317,6 +319,7 @@ pub(crate) struct Running<'b> {
 pub(crate) struct ActivityGuard<'b> {
     board: &'b Board<'b>,
     slot: Option<usize>,
+    #[cfg(test)]
     ticket: usize,
 }
 
@@ -592,7 +595,7 @@ impl<'r> Board<'r> {
             Some((at, ticket)) => (Some(at), ticket),
             None => (None, 0),
         };
-        ActivityGuard { board: self, slot, ticket }
+        ActivityGuard { board: self, slot, #[cfg(test)] ticket }
     }
 
     fn claim_slot(&self, mut entry: Slot) -> Option<(usize, usize)> {
@@ -687,9 +690,13 @@ impl<'b> Running<'b> {
             counts.cpu_ns.fetch_add(elapsed_ns, Ordering::AcqRel);
             let done = counts.done.fetch_add(1, Ordering::AcqRel) + 1;
             match board.plant {
+                #[cfg(test)]
                 Plant::StopAfter { stage, done: at, by } if stage == self.stage && done == at => board.own.ask_stop(by),
+                #[cfg(test)]
                 Plant::StatusAfter { stage, done: at, by } if stage == self.stage && done == at => board.own.ask_status(by),
-                Plant::None | Plant::StopAfter { .. } | Plant::StatusAfter { .. } => {}
+                Plant::None => {}
+                #[cfg(test)]
+                Plant::StopAfter { .. } | Plant::StatusAfter { .. } => {}
             }
         }
         // Cold path only: when a watched task finishes in >= SLOW_ITEM_MIN_NS (200 ms), pop its

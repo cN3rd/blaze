@@ -112,8 +112,7 @@ impl ActiveWorkerSlots {
 
 /// Unified live progress sink for any closure walk (native AOT, proc-macro, `build.rs`).
 pub(crate) enum WalkProgress<'a> {
-    /// Unwatched: zero atomics, zero formatting, zero locks.
-    None,
+
     /// Updates one `Board` slot in place (`<prefix> · <phase> <done>/<total> · <slowest_item>`).
     /// Used by `native_module_compile.rs` (`proc-macro` and `build.rs` inside `engine_scripts.rs`).
     Slot {
@@ -136,7 +135,6 @@ impl WalkProgress<'_> {
     #[inline]
     pub(crate) fn is_active(&self) -> bool {
         match self {
-            WalkProgress::None => false,
             WalkProgress::Slot { handle, .. } => handle.is_watched(),
             WalkProgress::Screen { watch, .. } => watch.paths(),
         }
@@ -279,7 +277,6 @@ impl<'a> ProgressReporter<'a> {
     ) {
         let (top, active_slots) = slots.sample_top(now_ms);
         match &self.progress {
-            WalkProgress::None => {}
             WalkProgress::Slot { handle, prefix, phase } => {
                 let mut item_label = Label::EMPTY;
                 if let Some((row, _)) = top[0] {

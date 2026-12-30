@@ -3257,7 +3257,7 @@ struct Crc32Plan {
     iv_kind: CrcIvKind,
     preheader: u32,
     header: u32,
-    body: u32,
+
     iv_pos: usize,
     iv_init: u32,
     iv_next: u32,
@@ -3883,7 +3883,7 @@ fn find_crc32_table_loop(view: &View<'_>, cfg: &CfgInfo) -> Option<Crc32Plan> {
             iv_kind,
             preheader,
             header,
-            body,
+
             iv_pos,
             iv_init,
             iv_next,

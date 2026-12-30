@@ -77,15 +77,6 @@ impl Scheme {
         }
     }
 
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Scheme::For => "for",
-            Scheme::Linear => "linear",
-            Scheme::Rle => "rle",
-            Scheme::Delta => "delta",
-            Scheme::Delta2 => "delta2",
-        }
-    }
 }
 
 /// Bytes of a directory entry: `base` (8), `slope` (8), `at` (4: the body's start, counted

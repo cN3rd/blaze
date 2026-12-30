@@ -2257,6 +2257,7 @@ pub(crate) struct TestCache<'a, 'm> {
     /// inventory pool (`SuiteId(u32::MAX)`) calls `Answers::answer`.
     owners: Vec<(TestId, SuiteId)>,
     read_source: &'a dyn ReadSource,
+    #[cfg(test)]
     rehashed_fns: usize,
     #[cfg(test)]
     plant: TestCachePlant,
@@ -2450,6 +2451,7 @@ impl<'a, 'm> TestCache<'a, 'm> {
                 suites,
                 owners: Vec::new(),
                 read_source: opts.reads,
+                #[cfg(test)]
                 rehashed_fns,
                 #[cfg(test)]
                 plant: opts.plant,

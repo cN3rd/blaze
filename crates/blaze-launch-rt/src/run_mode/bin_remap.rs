@@ -79,7 +79,7 @@ struct RemapTable {
     dir_entries: Vec<Entry>,
     /// Common host root prefix corresponding to `/target/debug/bin` (without trailing slash),
     /// derived from `entries` when all stubs share `<host_root>/<package>/<bin>`.
-    host_root: Vec<u8>,
+    #[cfg_attr(target_os = "linux", allow(dead_code))] host_root: Vec<u8>,
     slots: &'static ScratchPool,
 }
 
@@ -559,7 +559,7 @@ fn rewrite_bytes(
 
 /// Rewrites colon-separated `PATH` / `execvP` `search_path` entries replacing `/target/debug/bin`
 /// (or `/target/debug/bin/...`) with `<host_root>` (or `<host_root>/...`) into `scratch`.
-fn rewrite_search_path(
+#[cfg_attr(target_os = "linux", allow(dead_code))] fn rewrite_search_path(
     input: &[u8],
     host_root: &[u8],
     scratch: &mut [u8],

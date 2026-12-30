@@ -6466,6 +6466,7 @@ fn materialize_dedup_duplicates<C: ExportLtoCache>(
                 }
                 Some(LtoRowResult::Inline(body)) => Some(LtoRowResult::Inline(LtoBodyOut {
                     row: dup_row,
+                    #[cfg(test)]
                     symbol: dup_sym,
                     record: body.record.clone(),
                     vtable_data: body.vtable_data.clone(),
@@ -7237,6 +7238,7 @@ fn absorb_emitted<'w>(
     } else {
         out_rows.push(LtoRowResult::Inline(LtoBodyOut {
             row: item.row,
+            #[cfg(test)]
             symbol: item.symbol,
             record: item.record,
             vtable_data: item.vtable_data,

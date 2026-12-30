@@ -119,14 +119,8 @@ pub(crate) const GRAIN: Grain = Grain::OnePerAdt;
 pub struct FnLife {
     /// The regions of every input's positions, in order, then the output's.
     pub regions: List<Region>,
-    /// Per input, where its regions end in `regions`; the output's are the rest.
-    pub(crate) ends: List<u32>,
-    /// `(a, b)`: `a: b` is declared, by the container (first) or the fn.
+    #[cfg(test)]
     pub(crate) bounds: List<(Region, Region)>,
-    /// How many of the `Named` regions are the container's (`Named(0..container)`).
-    pub(crate) container: u32,
-    /// How many `Named` regions there are in all.
-    pub(crate) named: u32,
 }
 
 /// A variance (the Reference, "Subtyping and Variance").
@@ -2319,7 +2313,7 @@ fn read_fn<'n, S: NamesSource<'n>>(
         }
     }
     filled(&regions)?;
-    Ok(FnLife { regions, ends, bounds, container: container_named, named: r.named })
+    Ok(FnLife { regions, #[cfg(test)] bounds })
 }
 
 /// An impl's (`self_ty` its head's self type) or a trait's (`None`) lifetime part, from its

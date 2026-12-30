@@ -136,7 +136,7 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-fn a() -> std::alloc::Global {
+#[cfg(test)] fn a() -> std::alloc::Global {
     std::alloc::Global
 }
 

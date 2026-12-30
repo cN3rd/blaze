@@ -217,7 +217,7 @@ fn fn_named(f: &Fixture, name: &str) -> ItemKey {
 }
 
 #[derive(Clone, Copy)]
-struct FixtureGrant;
+#[cfg_attr(target_os = "linux", allow(dead_code))] struct FixtureGrant;
 impl Grant for FixtureGrant {}
 
 fn walk_has_witness_body_for(walk: &Walk, owner: ItemKey) -> usize {
