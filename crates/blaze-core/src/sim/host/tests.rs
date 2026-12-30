@@ -497,7 +497,6 @@ fn dirs(seed: u64, plant: Option<Plant>) -> Result<(), String> {
                     | Effect::Times { .. }
                     | Effect::Clone { .. }
                     | Effect::CopyData { .. }
-                    | Effect::Prewarm { .. }
                     | Effect::Link { .. }
                     | Effect::Stat { .. }
                     | Effect::Lstat { .. }
@@ -521,7 +520,6 @@ fn dirs(seed: u64, plant: Option<Plant>) -> Result<(), String> {
                     | Effect::Recv { .. }
                     | Effect::Send { .. }
                     | Effect::Hangup { .. }
-                    | Effect::Pressure { .. }
                     | Effect::Bind { .. }
                     | Effect::SendTo { .. }
                     | Effect::RecvFrom { .. }
@@ -586,7 +584,6 @@ fn dirs(seed: u64, plant: Option<Plant>) -> Result<(), String> {
                 | Effect::Times { .. }
                 | Effect::Clone { .. }
                 | Effect::CopyData { .. }
-                | Effect::Prewarm { .. }
                 | Effect::Link { .. }
                 | Effect::Stat { .. }
                 | Effect::Lstat { .. }
@@ -610,7 +607,6 @@ fn dirs(seed: u64, plant: Option<Plant>) -> Result<(), String> {
                 | Effect::Recv { .. }
                 | Effect::Send { .. }
                 | Effect::Hangup { .. }
-                | Effect::Pressure { .. }
                 | Effect::Bind { .. }
                 | Effect::SendTo { .. }
                 | Effect::RecvFrom { .. }

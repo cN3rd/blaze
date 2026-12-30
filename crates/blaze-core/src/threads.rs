@@ -1167,8 +1167,7 @@ pub(crate) fn changes(effect: &Effect) -> [Option<crate::FileName>; 2] {
         | Effect::TruncateExisting { file, .. }
         | Effect::SyncExisting { file, .. }
         | Effect::Allocate { file, .. }
-        | Effect::Remove { file, .. }
-        | Effect::Prewarm { file, .. } => [Some(file.clone()), None],
+        | Effect::Remove { file, .. } => [Some(file.clone()), None],
         Effect::RemoveDir { dir, .. } => [Some(dir.clone()), None],
         Effect::Rename { from, to, .. } | Effect::RenameUnsynced { from, to, .. } => {
             [Some(from.clone()), Some(to.clone())]
@@ -1195,7 +1194,6 @@ pub(crate) fn changes(effect: &Effect) -> [Option<crate::FileName>; 2] {
         | Effect::Recv { .. }
         | Effect::Send { .. }
         | Effect::Hangup { .. }
-        | Effect::Pressure { .. }
         | Effect::Bind { .. }
         | Effect::SendTo { .. }
         | Effect::RecvFrom { .. }
@@ -1531,10 +1529,6 @@ fn run_kept(root: &Path, kept: &Descriptors, effect: Effect) -> io::Result<Done>
             let bytes = at(root, &to, |to| fs::copy_data(from, to))?;
             Ok(Done::Copied { bytes })
         }),
-        Effect::Prewarm { like, file, .. } => at(root, &like, |like| {
-            let bytes = at(root, &file, |file| fs::prewarm(like, file, crate::PREWARM_MOST))?;
-            Ok(Done::Prewarmed { bytes })
-        }),
         Effect::ReadAdvise { file, offset, len, .. } => at(root, &file, |path| {
             fs::read_advise(path, offset, len)?;
             Ok(Done::Advised)
@@ -1611,7 +1605,6 @@ fn run_kept(root: &Path, kept: &Descriptors, effect: Effect) -> io::Result<Done>
         | Effect::Recv { .. }
         | Effect::Send { .. }
         | Effect::Hangup { .. }
-        | Effect::Pressure { .. }
         | Effect::Bind { .. }
         | Effect::SendTo { .. }
         | Effect::RecvFrom { .. }
@@ -2512,13 +2505,6 @@ impl Driver for Threads {
                         self.tell(tag, Done::Failed(IoError(no_watch(watch))));
                     }
                 }
-                // The asker can continue without memory-pressure notifications.
-                Effect::Pressure { tag } => self.tell(
-                    tag,
-                    Done::Failed(IoError(
-                        "the threads driver does not watch memory pressure".to_owned(), // alloc: an error path.
-                    )),
-                ),
                 // A lock never waits, so it is taken here rather than on an IO thread.
                 Effect::Lock { file, mode, tag } => {
                     let done = self.locks.lock(&self.shared.root, &file, mode, tag);

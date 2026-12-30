@@ -1653,7 +1653,6 @@ mod tests {
                     | Done::Timed
                     | Done::Cloned
                     | Done::Copied { .. }
-                    | Done::Prewarmed { .. }
                     | Done::Linked
                     | Done::Stat(_)
                     | Done::Removed
@@ -1665,7 +1664,6 @@ mod tests {
                     | Done::Stamped(_)
                     | Done::Entries(_)
                     | Done::Unwatched
-                    | Done::Pressed { .. }
                     | Done::Flushed
                     | Done::Fired
                     | Done::Mapped(_)

@@ -474,7 +474,6 @@ impl Sim {
             | Effect::Times { .. }
             | Effect::Clone { .. }
             | Effect::CopyData { .. }
-            | Effect::Prewarm { .. }
             | Effect::Link { .. }
             | Effect::Stat { .. }
             | Effect::Lstat { .. }
@@ -498,7 +497,6 @@ impl Sim {
             | Effect::Recv { .. }
             | Effect::Send { .. }
             | Effect::Hangup { .. }
-            | Effect::Pressure { .. }
             | Effect::MakeDir { .. }
             | Effect::RemoveDir { .. }
             | Effect::Ancestors { .. }
@@ -1017,7 +1015,6 @@ impl Sim {
             | Effect::Seal { .. }
             | Effect::Private { .. }
             | Effect::Times { .. }
-            | Effect::Prewarm { .. }
             | Effect::Stat { .. }
             | Effect::Lstat { .. }
             | Effect::Remove { .. }
@@ -1038,7 +1035,6 @@ impl Sim {
             | Effect::Recv { .. }
             | Effect::Send { .. }
             | Effect::Hangup { .. }
-            | Effect::Pressure { .. }
             | Effect::Bind { .. }
             | Effect::SendTo { .. }
             | Effect::RecvFrom { .. }

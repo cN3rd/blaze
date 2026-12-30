@@ -330,7 +330,6 @@ impl Pages {
                     | Done::Timed
                     | Done::Cloned
                     | Done::Copied { .. }
-                    | Done::Prewarmed { .. }
                     | Done::Linked
                     | Done::Stat(_)
                     | Done::Removed
@@ -342,7 +341,6 @@ impl Pages {
                     | Done::Stamped(_)
                     | Done::Entries(_)
                     | Done::Unwatched
-                    | Done::Pressed { .. }
                     | Done::Flushed
                     | Done::Fired
                     | Done::Mapped(_)

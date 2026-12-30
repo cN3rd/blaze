@@ -307,7 +307,6 @@ fn tell(sim: &Sim, world: &mut Disk, flying: Flying, done: &Done) -> Result<(), 
             | Effect::Times { .. }
             | Effect::Clone { .. }
             | Effect::CopyData { .. }
-            | Effect::Prewarm { .. }
             | Effect::Link { .. }
             | Effect::Stat { .. }
             | Effect::Lstat { .. }
@@ -331,7 +330,6 @@ fn tell(sim: &Sim, world: &mut Disk, flying: Flying, done: &Done) -> Result<(), 
             | Effect::Recv { .. }
             | Effect::Send { .. }
             | Effect::Hangup { .. }
-            | Effect::Pressure { .. }
             | Effect::Bind { .. }
             | Effect::SendTo { .. }
             | Effect::RecvFrom { .. }
@@ -460,7 +458,6 @@ fn ask_of(effect: &Effect) -> Option<Ask> {
         | Effect::Times { .. }
         | Effect::Clone { .. }
         | Effect::CopyData { .. }
-        | Effect::Prewarm { .. }
         | Effect::Link { .. }
         | Effect::Stat { .. }
         | Effect::Lstat { .. }
@@ -483,7 +480,6 @@ fn ask_of(effect: &Effect) -> Option<Ask> {
         | Effect::Recv { .. }
         | Effect::Send { .. }
         | Effect::Hangup { .. }
-        | Effect::Pressure { .. }
         | Effect::Bind { .. }
         | Effect::SendTo { .. }
         | Effect::RecvFrom { .. }
@@ -621,7 +617,6 @@ fn answer(
             | Effect::Times { .. }
             | Effect::Clone { .. }
             | Effect::CopyData { .. }
-            | Effect::Prewarm { .. }
             | Effect::Link { .. }
             | Effect::Stat { .. }
             | Effect::Lstat { .. }
@@ -645,7 +640,6 @@ fn answer(
             | Effect::Recv { .. }
             | Effect::Send { .. }
             | Effect::Hangup { .. }
-            | Effect::Pressure { .. }
             | Effect::Bind { .. }
             | Effect::SendTo { .. }
             | Effect::RecvFrom { .. }
@@ -882,7 +876,6 @@ fn told_to(
             | Effect::Times { .. }
             | Effect::Clone { .. }
             | Effect::CopyData { .. }
-            | Effect::Prewarm { .. }
             | Effect::Link { .. }
             | Effect::Stat { .. }
             | Effect::Lstat { .. }
@@ -906,7 +899,6 @@ fn told_to(
             | Effect::Recv { .. }
             | Effect::Send { .. }
             | Effect::Hangup { .. }
-            | Effect::Pressure { .. }
             | Effect::Bind { .. }
             | Effect::SendTo { .. }
             | Effect::RecvFrom { .. }

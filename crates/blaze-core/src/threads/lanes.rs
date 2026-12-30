@@ -33,7 +33,7 @@ pub(crate) enum Lane {
     /// page cache, renames with no sync, stats, listings.
     Fast,
     /// What waits on the drive: a sync, a barrier, a write-back, a durable write or rename (a
-    /// sync of the file or its directory each), a copy or a prewarm as long as its file.
+    /// sync of the file or its directory each), or a copy as long as its file.
     Device,
 }
 

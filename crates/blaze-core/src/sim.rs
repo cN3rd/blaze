@@ -47,22 +47,17 @@
 //! [`Sim::bytes_forced`], so a test of a path that must wait for no disk asserts that it forced
 //! none. A write-back makes nothing durable (a crash tears what it covered as before); it and
 //! a sync leave the file clean.
-//! [`Sim::bytes_written`] and [`Sim::bytes_read`] count the bytes effects wrote and read, for a
-//! test that an operation touches only what it must.
+//! [`Sim::bytes_written`] counts bytes effects wrote, for a test that an operation touches only
+//! what it must.
 //!
 //! Targeted faults, each until a crash: [`Sim::fail_syncs`] (a disk gone bad),
-//! [`Sim::hold_syncs`] (a disk that stopped answering), [`Sim::slow_writes`],
-//! [`Sim::hold_lists`] and [`Sim::fail_lists`], [`Sim::hold_sends`], [`Sim::fill`] (a disk
-//! out of room: what does not fit fails with ENOSPC, an append keeping the part that fits), and
-//! [`Sim::stall_holders`] (a lock holder descheduled or paging mid critical section: a test's
-//! holder runs its section through [`Sim::critical_section`], or [`Sim::hold_for`] when other
-//! actors step while it holds, and once in a while it stalls on the virtual clock).
+//! [`Sim::hold_syncs`] (a disk that stopped answering), and [`Sim::fill`] (a disk out of room:
+//! what does not fit fails with ENOSPC, an append keeping the part that fits).
 //!
 //! A waker, asked for ([`Sim::give_wakers`]): other threads' wakes are entries of the timeline
 //! ([`Sim::wake_at`]) that land before a poll looks, between its look and its park, or while it
 //! is parked, as the seed and the times place them; [`Sim::lose_wakes_while_parked`] plants a
-//! lost wake; [`Sim::other_process`] is a second process on the machine, such as a test's
-//! server beside a loop that polls on its own (`sim/wake.rs`).
+//! lost wake (`sim/wake.rs`).
 //!
 //! UDP sockets, the standard streams, the wall clock, random bytes and directories made empty
 //! are the host's (`sim/host.rs`): datagrams lost, doubled and reordered at [`Sim::datagrams`]'
@@ -214,7 +209,7 @@ struct End {
     closed: bool,
     /// The other end hung up.
     peer_closed: bool,
-    /// Its sends are held, in flight and never done, until it hangs up ([`Sim::hold_sends`]).
+    /// Its sends are held, in flight and never done, until it hangs up.
     holds_sends: bool,
 }
 
@@ -323,7 +318,7 @@ struct SimFile {
     barriers: Vec<(usize, u64)>,
     /// The sectors of it that hold blocks ([`SECTOR`] each, by index): what a write covered,
     /// less what a cut dropped. A cut that grows the file, and every byte no write covered,
-    /// is a hole, which reads as zeros and takes no block ([`Sim::allocated`]). A copy of
+    /// is a hole, which reads as zeros and takes no block. A copy of
     /// its data ([`Effect::CopyData`]) and a clone keep its holes; a whole-file write has
     /// none. What a crash tears is not taken back out: it says what was ever written.
     blocks: std::collections::BTreeSet<u64>,
@@ -798,7 +793,7 @@ pub struct Sim {
     /// The syncs it holds, never told, each with the writes it covers as it was held; a crash
     /// drops them as it does every op in flight.
     held: Vec<(Effect, Coverage)>,
-    /// The sends [`Sim::hold_sends`] holds: in flight, never done until their end hangs up.
+    /// Sends held in flight, never done until their end hangs up.
     held_sends: Vec<(Conn, Tag, Vec<u8>)>,
     /// Syncs of files under this directory fail ([`Sim::fail_syncs`]): a disk that went bad.
     fail_syncs: Option<FileName>,
@@ -812,14 +807,14 @@ pub struct Sim {
     /// Reads into memory of files under this directory end short once in `.1`
     /// ([`Sim::short_reads`]).
     short_reads: Option<(FileName, u32)>,
-    /// Lists of this directory wait until [`Sim::release_lists`] ([`Sim::hold_lists`]).
+    /// Lists of this directory wait until released.
     hold_lists: Option<FileName>,
     /// The lists it holds, each listed as the directory is when released.
     held_lists: Vec<(crate::DirName, Tag)>,
-    /// The next this many lists of this directory fail ([`Sim::fail_lists`]).
+    /// The next this many lists of this directory fail.
     fail_lists: Option<(FileName, u32)>,
     /// Writes, truncates and syncs of files under this directory each take this long
-    /// ([`Sim::slow_writes`]): a disk that is slow but moving.
+    /// A disk that is slow but moving.
     slow: Option<(FileName, Duration)>,
     /// Completions of writes and syncs of files under these directories, in the order told,
     /// with the clock then ([`Sim::record`]).
@@ -836,20 +831,16 @@ pub struct Sim {
     unlinked: Vec<Tag>,
     /// The locks another process holds ([`Sim::hold_lock`]).
     outside: Map<FileName, LockMode, FixedState>,
-    /// The tags of each [`Effect::Pressure`] in flight, in the order asked: each is told of
-    /// the memory pressure a test makes ([`Sim::press`]).
-    pressures: Vec<Tag>,
-    /// A critical section stalls once in `.0` (never 0), for a drawn time up to `.1`
-    /// ([`Sim::stall_holders`]).
+    /// A critical section stalls once in `.0` (never 0), for a drawn time up to `.1`.
     stall_holders: Option<(u32, Duration)>,
     /// Bytes the effects that completed wrote to files ([`Sim::bytes_written`]) and read from
-    /// them ([`Sim::bytes_read`]).
+    /// them.
     bytes_written: u64,
     bytes_read: u64,
     /// Files mapped for writing ([`Effect::MapWrite`]) whose mapping may still be held: folded
     /// into their file by [`Sim::fold_drawn`] once it is dropped; forgotten at a crash.
     drawn: Vec<(FileName, Drawn)>,
-    /// Data bytes kernel copies copied ([`Sim::bytes_copied`]).
+    /// Data bytes kernel copies copied.
     bytes_copied: u64,
     /// UDP sockets, the standard streams, the wall clock and directories made (`sim/host.rs`).
     host: host::Host,
@@ -980,8 +971,6 @@ impl Sim {
             // alloc: none until a locked file is removed.
             unlinked: Vec::new(),
             outside: Map::with_hasher(FixedState::default()),
-            // alloc: none until memory pressure is watched.
-            pressures: Vec::new(),
             stall_holders: None,
             bytes_written: 0,
             bytes_read: 0,
@@ -1040,21 +1029,6 @@ impl Sim {
     /// disk: on one, that forced write is what the path would have waited for.
     pub(crate) fn bytes_forced(&self) -> u64 {
         self.bytes_forced
-    }
-
-    /// The bytes every effect that completed read from files, ever: reads, reads into memory
-    /// and whole files mapped (whose asker reads them). A clone reads none.
-    pub(crate) fn bytes_read(&self) -> u64 {
-        self.bytes_read
-    }
-
-    /// The system says memory is short: each [`Effect::Pressure`] in flight is told
-    /// [`Done::Pressed`], `critical` as given, after a delay drawn as any completion's.
-    pub(crate) fn press(&mut self, critical: bool) {
-        for at in 0..self.pressures.len() {
-            let Some(&tag) = self.pressures.get(at) else { break };
-            self.tell(tag, Done::Pressed { critical }, Of::Op);
-        }
     }
 
     /// `effect` ready `after` from now.
@@ -1217,7 +1191,6 @@ impl Sim {
         self.spawns.clear();
         self.watches.clear();
         self.ending = 0;
-        self.pressures.clear();
         self.told.clear();
         self.listens.clear();
         self.ends.clear();
@@ -1410,47 +1383,6 @@ impl Sim {
         self.hold_syncs = Some(dir);
     }
 
-    /// From now on, each send on the simulation's end `conn` is taken and stays in flight,
-    /// never done, until that end hangs up, when it fails: a peer that stopped reading with
-    /// its socket's buffer full. For a test of what a send that never ends holds up.
-    pub(crate) fn hold_sends(&mut self, conn: Conn) {
-        if let Some(end) = self.ends.get_mut(end_of(conn)) {
-            end.holds_sends = true;
-        }
-    }
-
-    /// The sends held so far and still in flight ([`Sim::hold_sends`]).
-    pub(crate) fn held_sends(&self) -> usize {
-        self.held_sends.len()
-    }
-
-    /// From now on, a list of `dir` is taken and waits, not in flight, until
-    /// [`Sim::release_lists`]: a slow walk of a large directory, for a test of what may happen
-    /// while it runs.
-    pub(crate) fn hold_lists(&mut self, dir: FileName) {
-        self.hold_lists = Some(dir);
-    }
-
-    /// The lists held so far ([`Sim::hold_lists`]).
-    pub(crate) fn lists_held(&self) -> usize {
-        self.held_lists.len()
-    }
-
-    /// Each held list answered with the directory as it is now, and lists no longer held.
-    pub(crate) fn release_lists(&mut self) {
-        self.hold_lists = None;
-        for (dir, tag) in mem::take(&mut self.held_lists) {
-            let done = self.list(&dir);
-            self.tell(tag, done, Of::Op);
-        }
-    }
-
-    /// The next `times` lists of `dir` fail, as a directory the user may not read does, until a
-    /// crash. For a test of a look that is asked again, and of one that never succeeds.
-    pub(crate) fn fail_lists(&mut self, dir: FileName, times: u32) {
-        self.fail_lists = Some((dir, times));
-    }
-
     /// From now on, a sync of any file under `dir` fails, until repair or a crash: what it covers stays
     /// unsynced. For a test of a store that breaks.
     pub fn fail_syncs(&mut self, dir: FileName) {
@@ -1533,13 +1465,6 @@ impl Sim {
         self.outside.remove(file);
     }
 
-    /// From now on, each write, truncate and sync of a file under `dir` completes `by` after it
-    /// is submitted, until a crash: a slow disk that still moves. For a test that a store's
-    /// commit taking long, step by step, is waited for.
-    pub(crate) fn slow_writes(&mut self, dir: FileName, by: Duration) {
-        self.slow = Some((dir, by));
-    }
-
     /// Lets the syncs held so far go, each completing `after` from now, and holds no more: a
     /// disk that stopped and came back.
     pub(crate) fn release_held(&mut self, after: Duration) {
@@ -1573,41 +1498,6 @@ impl Sim {
     /// The syncs held so far ([`Sim::hold_syncs`]).
     pub(crate) fn held_syncs(&self) -> usize {
         self.held.len()
-    }
-
-    /// From now on, once in `one_in` critical sections ([`Sim::critical_section`],
-    /// [`Sim::hold_for`]), chosen by the seed, the holder stalls for a time drawn up to `most`
-    /// on top of its work, until a crash or a call with `one_in` 0: a lock holder descheduled,
-    /// paging or preempted by a signal handler while it holds the lock. For a test that a slow
-    /// holder never holds up what must not wait on it (a turn loop), and that its waiters say
-    /// who they waited behind.
-    pub(crate) fn stall_holders(&mut self, one_in: u32, most: Duration) {
-        self.stall_holders = (one_in > 0).then_some((one_in, most));
-    }
-
-    /// How long a lock holder's critical section of `work` takes, a stall drawn by
-    /// [`Sim::stall_holders`] included, without moving the clock: for a test that steps other
-    /// actors while the holder holds, and lets it go at the virtual time this returns past its
-    /// start. Draws from the seed only while stalls are on, so a test that never turns them on
-    /// sees the same numbers it did before.
-    pub(crate) fn hold_for(&mut self, work: Duration) -> Duration {
-        let Some((one_in, most)) = self.stall_holders else { return work };
-        if crate::sim::random::below(&mut self.rng, u64::from(one_in)) != 0 {
-            return work;
-        }
-        let most = u64::try_from(most.as_nanos()).unwrap_or(u64::MAX);
-        let stall =
-            Duration::from_nanos(crate::sim::random::below(&mut self.rng, most.saturating_add(1)));
-        work.saturating_add(stall)
-    }
-
-    /// A lock holder's critical section of `work`, run now: the clock moves on by
-    /// [`Sim::hold_for`]`(work)` (a stall included, once in a while), which it returns. The
-    /// holder lets go after it, at the clock's new now.
-    pub(crate) fn critical_section(&mut self, work: Duration) -> Duration {
-        let took = self.hold_for(work);
-        self.advance(took);
-        took
     }
 
     /// The virtual clock moved on by `by`, with nothing done: time a test lets pass while
@@ -1682,19 +1572,6 @@ impl Sim {
         self.made(to);
         *file_mut(&mut self.files, to) = SimFile { mode, link, blocks, ..SimFile::whole(bytes) };
         self.changed(to);
-    }
-
-    /// The bytes of `file` that hold blocks: its sectors a write covered, less what a cut
-    /// dropped; a hole (a cut that grew it, a run no write covered) holds none. 0 for a file
-    /// that is not there. For a test that a place keeps a file's holes holes.
-    pub(crate) fn allocated(&self, file: &FileName) -> u64 {
-        self.files.get(file).map_or(0, |it| wide_len(it.blocks.len()) * wide_len(SECTOR))
-    }
-
-    /// The data bytes copies made by the kernel copied, ever ([`Effect::CopyData`]): not in
-    /// [`Sim::bytes_written`], as no byte of them passed through the asker.
-    pub(crate) fn bytes_copied(&self) -> u64 {
-        self.bytes_copied
     }
 
     /// Where the symbolic link `file` leads, followed as the system opens a file (`None` when
@@ -2468,7 +2345,7 @@ impl Sim {
         Ok(Conn(ends.insert(Some(End { peer, ..End::default() })).data().as_ffi()))
     }
 
-    /// The sends held on `conn` ([`Sim::hold_sends`]) end, failed: its end hung up.
+    /// The sends held on `conn` end, failed: its end hung up.
     fn let_go_sends(&mut self, conn: Conn) {
         let mut at = 0;
         while let Some((held, _, _)) = self.held_sends.get(at) {
@@ -2709,17 +2586,6 @@ impl Sim {
                 }
             }
             Effect::ReadMany { parts, cache, .. } => self.complete_read_many(parts, cache),
-            // A hint to the page cache, which the simulation has none of: the file to read
-            // ahead in is there (one it is like that is not holds nothing), and nothing of
-            // either changes. What the order of it is to the rename
-            // that follows is the asker's to hold (`blaze_cas::publish::Writing`).
-            Effect::Prewarm { like, file, .. } => {
-                let _ = like;
-                match self.files.contains_key(&file) {
-                    true => Done::Prewarmed { bytes: 0 },
-                    false => Done::Failed(IoError(format!("{file}: no such file"))),
-                }
-            }
             Effect::ReadAdvise { file, .. } => match self.followed(&file) {
                 Err(why) => Done::Failed(why),
                 Ok(followed) => {
@@ -3052,7 +2918,6 @@ impl Sim {
             },
             Effect::Watch { .. }
             | Effect::Journal { .. }
-            | Effect::Pressure { .. }
             | Effect::Unwatch { .. }
             | Effect::Flush { .. }
             | Effect::Unlock { .. }
@@ -3468,19 +3333,6 @@ impl Sim {
                     self.tell(tag, Done::Journaled(Box::new(batch)), Of::Change(id));
                 }
             }
-            Effect::Pressure { tag } => match self.pressures.contains(&tag) {
-                true => self.tell(
-                    tag,
-                    Done::Failed(IoError(format!("memory pressure is watched as {tag:?} already"))),
-                    Of::Op,
-                ),
-                false => self.pressures.push(tag),
-            },
-            // A watch of memory pressure ends after every pressure told it.
-            Effect::Unwatch { tag } if self.pressures.contains(&tag) => {
-                self.pressures.retain(|&it| it != tag);
-                self.tell_after(tag, tag, Done::Unwatched, Of::Op);
-            }
             Effect::Unwatch { tag } => {
                 let ended = match self.watches.get_mut(tag) {
                     Some(watch) if !watch.ending => {
@@ -3599,7 +3451,6 @@ impl Sim {
             | Effect::ReadLink { .. }
             | Effect::ReadInto { .. }
             | Effect::ReadMany { .. }
-            | Effect::Prewarm { .. }
             | Effect::ReadAdvise { .. }
             | Effect::Map { .. }
             | Effect::WriteFrom { .. }
@@ -4368,10 +4219,7 @@ impl Driver for Sim {
         let ending = self.told.iter().filter(|it| {
             !matches!(
                 it.completion.done,
-                Done::Changed { .. }
-                    | Done::Journaled(_)
-                    | Done::Accepted { .. }
-                    | Done::Pressed { .. }
+                Done::Changed { .. } | Done::Journaled(_) | Done::Accepted { .. }
             )
         });
         self.pending.len()
@@ -4379,7 +4227,6 @@ impl Driver for Sim {
             + (self.watches.len() - self.ending)
             + self.listens.len()
             + self.receiving.len()
-            + self.pressures.len()
             + self.host_in_flight()
             + ending.count()
     }
@@ -5480,7 +5327,6 @@ mod tests {
                 | Done::Timed
                 | Done::Cloned
                 | Done::Copied { .. }
-                | Done::Prewarmed { .. }
                 | Done::Linked
                 | Done::Stat(_)
                 | Done::Removed
@@ -5490,7 +5336,6 @@ mod tests {
                 | Done::Journaled(_)
                 | Done::Stamped(_)
                 | Done::Entries(_)
-                | Done::Pressed { .. }
                 | Done::Flushed
                 | Done::Fired
                 | Done::Mapped(_)
@@ -6110,7 +5955,6 @@ mod tests {
                     | Done::Timed
                     | Done::Cloned
                     | Done::Copied { .. }
-                    | Done::Prewarmed { .. }
                     | Done::Linked
                     | Done::Stat(_)
                     | Done::Removed
@@ -6122,7 +5966,6 @@ mod tests {
                     | Done::Stamped(_)
                     | Done::Entries(_)
                     | Done::Unwatched
-                    | Done::Pressed { .. }
                     | Done::Flushed
                     | Done::Fired
                     | Done::Mapped(_)

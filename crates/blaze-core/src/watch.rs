@@ -180,7 +180,6 @@ pub(crate) fn looks_under(effect: &crate::Effect, mut under: impl FnMut(&str) ->
         | Effect::Times { .. }
         | Effect::Clone { .. }
         | Effect::CopyData { .. }
-        | Effect::Prewarm { .. }
         | Effect::Link { .. }
         | Effect::Remove { .. }
         | Effect::Lock { .. }
@@ -200,7 +199,6 @@ pub(crate) fn looks_under(effect: &crate::Effect, mut under: impl FnMut(&str) ->
         | Effect::Recv { .. }
         | Effect::Send { .. }
         | Effect::Hangup { .. }
-        | Effect::Pressure { .. }
         | Effect::Bind { .. }
         | Effect::SendTo { .. }
         | Effect::RecvFrom { .. }

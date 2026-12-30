@@ -858,12 +858,12 @@ fn out_of_lock_sidecar_compaction_crash_safety_and_unsealed_housekeeping() {
                     | Effect::SyncDir { .. } | Effect::Truncate { .. } | Effect::Write { .. } | Effect::WriteUnsynced { .. }
                     | Effect::List { .. } | Effect::WriteAt { .. } | Effect::Rename { .. } | Effect::RenameUnsynced { .. }
                     | Effect::Mode { .. } | Effect::Seal { .. } | Effect::Private { .. } | Effect::Times { .. } | Effect::Clone { .. }
-                    | Effect::CopyData { .. } | Effect::Prewarm { .. } | Effect::Link { .. } | Effect::Stat { .. } | Effect::Lstat { .. }
+                    | Effect::CopyData { .. } | Effect::Link { .. } | Effect::Stat { .. } | Effect::Lstat { .. }
                     | Effect::Remove { .. } | Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Watch { .. } | Effect::Journal { .. }
                     | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. } | Effect::Flush { .. } | Effect::Timer { .. }
                     | Effect::Map { .. } | Effect::MapWrite { .. } | Effect::Spawn { .. } | Effect::Kill { .. } | Effect::Listen { .. }
                     | Effect::Unlisten { .. } | Effect::Connect { .. } | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-                    | Effect::Pressure { .. } | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. } | Effect::Unbind { .. }
+                    | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. } | Effect::Unbind { .. }
                     | Effect::Resolve { .. } | Effect::ReadStdin { .. } | Effect::WriteOut { .. } | Effect::Now { .. } | Effect::Random { .. }
                     | Effect::Roots { .. } | Effect::MakeDir { .. } | Effect::RemoveDir { .. } | Effect::Ancestors { .. }
                     | Effect::Above { .. } | Effect::Allocate { .. } | Effect::Discard { .. } | Effect::ReadAdvise { .. } | Effect::Swap { .. }

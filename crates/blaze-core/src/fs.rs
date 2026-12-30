@@ -867,97 +867,6 @@ pub(crate) fn write_back(path: &Path) -> io::Result<()> {
     OpenOptions::new().write(true).open(path)?.sync_data()
 }
 
-/// [`crate::Effect::Prewarm`]: the parts of `like` the page cache holds asked to be read into
-/// `file`'s cache, up to `most` bytes from the start; the bytes asked for. `like` is mapped to
-/// be asked about (`mincore`), never read through the mapping, and each run of pages it holds
-/// is handed to the system's read-ahead for `file` (`F_RDADVISE` on macOS,
-/// `posix_fadvise(POSIX_FADV_WILLNEED)` on Linux), which returns once the read is begun.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[expect(unsafe_code, reason = "mmap, mincore and the read-ahead call, which std does not wrap")]
-pub(crate) fn prewarm(like: &Path, file: &Path, most: u64) -> io::Result<u64> {
-    let file = File::open(file)?;
-    // A `like` that is not there (the first file placed at a path) holds nothing in memory.
-    let like = match File::open(like) {
-        Ok(like) => like,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
-        Err(error) => return Err(error),
-    };
-    // What both hold: a range past either's end is no page of `like` to ask about or no byte
-    // of `file` to read.
-    let common = like.metadata()?.len().min(file.metadata()?.len());
-    let Ok(len) = usize::try_from(common) else {
-        return Err(io::Error::other("a file longer than this machine's address space"));
-    };
-    if len == 0 {
-        return Ok(0);
-    }
-    let page = rustix::param::page_size();
-    // SAFETY: the kernel chooses the address, and nothing accesses the shared file through a reference.
-    let at = unsafe {
-        rustix::mm::mmap(
-            core::ptr::null_mut(),
-            len,
-            rustix::mm::ProtFlags::READ,
-            rustix::mm::MapFlags::SHARED,
-            &like,
-            0,
-        )
-    }
-    .map_err(io::Error::from)?;
-    // alloc: a byte a page of the file, once a prewarm (10 KiB for 158 MB of 16 KiB pages)
-    let mut held = vec![0u8; crate::chunks_for(len, page)];
-    // SAFETY: the whole mapping is live and `held` has one writable byte per page.
-    let asked = unsafe { libc::mincore(at, len, held.as_mut_ptr().cast()) };
-    let asked = if asked < 0 { Err(io::Error::last_os_error()) } else { Ok(()) };
-    // SAFETY: the mapping made above, whole, used by nothing after this.
-    let unmapped = unsafe { rustix::mm::munmap(at, len) }.map_err(io::Error::from);
-    asked.and(unmapped)?;
-    // Each run of pages the cache holds, asked for in `file`, inside `like`'s data extents
-    // only: a hole of `like` is a hole of its clone, which reads as zeros with no read of the
-    // device, so a read-ahead of it only fills the cache with zero pages. Measured
-    // 2026-11-12 on xfs (hello world's 158 MB dev executable): the first edit after a place
-    // read ahead 158 MB, the whole file, of which 134 MB are its two 64 MiB reserves of
-    // zeros, holes on the disk. Bounded: one turn a page of the data, and one an extent.
-    let mut bytes = 0u64;
-    data_extents(&like, common, |data, hole| {
-        let data = usize::try_from(data).map_err(io::Error::other)?;
-        let hole = usize::try_from(hole).map_err(io::Error::other)?;
-        let (mut next, end) = (data / page, crate::chunks_for(hole, page).min(held.len()));
-        let resident = |index: usize| {
-            held.get(index)
-                .map(|byte| byte & 1 != 0)
-                .ok_or_else(|| io::Error::other("missing page status"))
-        };
-        while next < end && bytes < most {
-            if !resident(next)? {
-                next += 1;
-                continue;
-            }
-            let first = next;
-            while next < end && resident(next)? {
-                next += 1;
-            }
-            let from = (first * page).max(data);
-            let to = next.saturating_mul(page).min(hole);
-            let run = crate::wide_len(to - from).min(most - bytes);
-            read_advise_fd(&file, crate::wide_len(from), run)?;
-            bytes += run;
-        }
-        Ok(())
-    })?;
-    Ok(bytes)
-}
-
-/// [`crate::Effect::Prewarm`] where no call that says which ranges of a file the cache holds
-/// is used (Windows, WASI): nothing is asked for, and the completion says 0 bytes.
-/// Both files are opened, so one that is not there fails as elsewhere.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(crate) fn prewarm(like: &Path, file: &Path, most: u64) -> io::Result<u64> {
-    let _ = (most, like);
-    std::fs::File::open(file)?;
-    Ok(0)
-}
-
 /// [`crate::Effect::SyncDir`]: the names in the directory at `path` made durable.
 #[cfg(target_os = "linux")]
 pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
@@ -2324,7 +2233,7 @@ mod tests {
         write_unsynced_via_temporary, write_via_temporary,
     };
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    use super::{open_source, prewarm};
+    use super::open_source;
     use crate::{ok, some};
 
     #[test]
@@ -2411,32 +2320,6 @@ mod tests {
         assert_eq!(ok(std::fs::metadata(&target)).permissions().mode() & 0o777, 0o644);
         ok(seal(&target, 0o444));
         assert_eq!(ok(std::fs::metadata(&target)).permissions().mode() & 0o777, 0o444);
-        ok(std::fs::remove_dir_all(root));
-    }
-
-    /// [`prewarm`] asks for what the cache holds of `like`, and no more than `most`: a file
-    /// just written is held whole, so all of it is asked for in the other; a `most` under its
-    /// length is all that is asked for; a file that holds nothing in memory to learn from (it
-    /// is empty, or is not there) asks for nothing; and a file to read ahead in that is not
-    /// there fails.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[test]
-    fn a_prewarm_asks_for_what_the_cache_holds_up_to_its_most() {
-        let root = dir("prewarm");
-        let (like, file) = (root.join("like"), root.join("file"));
-        let bytes: Vec<u8> = (0..251).cycle().take(1 << 20).collect();
-        ok(std::fs::write(&like, &bytes));
-        ok(std::fs::write(&file, &bytes));
-        assert_eq!(ok(prewarm(&like, &file, u64::MAX)), crate::wide_len(bytes.len()));
-        assert_eq!(ok(prewarm(&like, &file, 4096)), 4096);
-        // What both hold: a shorter `file` is asked for no more than its length.
-        ok(std::fs::write(&file, &bytes[..12345]));
-        assert_eq!(ok(prewarm(&like, &file, u64::MAX)), 12345);
-        ok(std::fs::write(&file, b""));
-        assert_eq!(ok(prewarm(&like, &file, u64::MAX)), 0);
-        // A `like` that is not there holds nothing; a `file` that is not there fails.
-        assert_eq!(ok(prewarm(&root.join("none"), &file, u64::MAX)), 0);
-        assert!(prewarm(&like, &root.join("none"), u64::MAX).is_err());
         ok(std::fs::remove_dir_all(root));
     }
 

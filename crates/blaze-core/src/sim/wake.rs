@@ -27,12 +27,6 @@
 //! thread's work), and is not delivered to the poller as a completion, so a separate list
 //! sorted by time is the one place it has, and the poll reads both.
 //!
-//! [`Sim::other_process`] is a second process on the same machine: the completions of its tags
-//! go to it inside the poll, never to the poller, and the effects it asks are submitted at
-//! once, so a test's scripted server shares the simulated network with a loop the test does
-//! not drive itself (blaze-http's `serve`), as a server process does on a real one. Its
-//! effects count in [`crate::Driver::in_flight`], which is the machine's.
-
 use std::{
     ops::Range,
     sync::{
@@ -65,7 +59,7 @@ struct Post {
     post: Box<dyn FnOnce() + Send>,
 }
 
-/// Another process on the machine ([`Sim::other_process`]).
+/// Another process on the machine.
 struct Other {
     tags: Range<u64>,
     // dyn: a test's process, given once and called once per completion of its own.
@@ -173,22 +167,6 @@ impl Sim {
     /// message the wake was for stays queued, read at the loop's next turn, whenever that is.
     pub(crate) fn lose_wakes_while_parked(&mut self) {
         self.wakes_mut().lose_parked = true;
-    }
-
-    /// A second process on this machine, owning the tags `tags`: each completion of one of
-    /// them is handed to `step` inside the poll, with the virtual time then, never to the
-    /// poller, and the effects `step` pushes are submitted at once. Its first effects are
-    /// submitted by the test with [`crate::Driver::submit`] like any other, and its effects
-    /// count in [`crate::Driver::in_flight`]. A process with deadlines of its own (a QUIC
-    /// endpoint) arms them as timers, whose completions step it. A crash ends it with the
-    /// machine. Earlier registrations own overlapping tags.
-    pub(crate) fn other_process(
-        &mut self,
-        tags: Range<u64>,
-        step: impl FnMut(Duration, Completion, &mut Vec<Effect>) + Send + 'static,
-    ) {
-        let others = &mut self.wakes_mut().others;
-        others.push(Other { tags, step: Box::new(step) });
     }
 
     /// Runs the acts due by now that land at `lands`: every one for [`Lands::BeforePark`] and

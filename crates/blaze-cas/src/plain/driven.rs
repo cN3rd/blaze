@@ -1762,9 +1762,9 @@ impl<D: Driver> ExclusiveLock<D> {
                     Done::Read(..) | Done::ReadInto { .. } | Done::ReadMany(..) | Done::Appended | Done::Synced
                     | Done::Ordered | Done::WrittenBack | Done::Truncated | Done::Written | Done::Listed(..)
                     | Done::Renamed | Done::Moded | Done::Private(..) | Done::Timed | Done::Cloned | Done::Copied { .. }
-                    | Done::Prewarmed { .. } | Done::Linked | Done::Stat(..) | Done::Removed | Done::Unlocked
+                    | Done::Linked | Done::Stat(..) | Done::Removed | Done::Unlocked
                     | Done::Changed { .. } | Done::Journaled(..) | Done::Stamped(..) | Done::Entries(..) | Done::Unwatched
-                    | Done::Pressed { .. } | Done::Flushed | Done::Fired | Done::Mapped(..) | Done::MappedWrite(..)
+                    | Done::Flushed | Done::Fired | Done::Mapped(..) | Done::MappedWrite(..)
                     | Done::Exited(..) | Done::Accepted { .. } | Done::Connected { .. } | Done::Unlistened
                     | Done::Sent(..) | Done::HungUp | Done::Bound { .. } | Done::Datagrams(..) | Done::SentDatagrams(..)
                     | Done::DatagramsFailed { .. } | Done::Unbound | Done::Resolved(..) | Done::Unresolved(..)
@@ -2303,13 +2303,13 @@ mod sota10_commit_floor_tests {
                         | Effect::List { .. } | Effect::WriteAt { .. } | Effect::Rename { .. }
                         | Effect::RenameUnsynced { .. } | Effect::Mode { .. } | Effect::Seal { .. }
                         | Effect::Private { .. } | Effect::Times { .. } | Effect::Clone { .. } | Effect::CopyData { .. }
-                        | Effect::Prewarm { .. } | Effect::Link { .. } | Effect::Stat { .. } | Effect::Lstat { .. }
+                        | Effect::Link { .. } | Effect::Stat { .. } | Effect::Lstat { .. }
                         | Effect::Remove { .. } | Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Watch { .. }
                         | Effect::Journal { .. } | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. }
                         | Effect::Flush { .. } | Effect::Timer { .. } | Effect::Map { .. } | Effect::MapWrite { .. }
                         | Effect::Spawn { .. } | Effect::Kill { .. } | Effect::Listen { .. } | Effect::Unlisten { .. }
                         | Effect::Connect { .. } | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-                        | Effect::Pressure { .. } | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. }
+                        | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. }
                         | Effect::Unbind { .. } | Effect::Resolve { .. } | Effect::ReadStdin { .. }
                         | Effect::WriteOut { .. } | Effect::Now { .. } | Effect::Random { .. } | Effect::Roots { .. }
                         | Effect::MakeDir { .. } | Effect::RemoveDir { .. } | Effect::Ancestors { .. }

@@ -3946,9 +3946,9 @@ fn failed(done: &Done) -> Option<String> {
         Done::Broken { error, .. } => Some(error.0.clone()),
         Done::Read(..) | Done::ReadInto { .. } | Done::ReadMany(..) | Done::Appended | Done::Synced | Done::Ordered
         | Done::WrittenBack | Done::Truncated | Done::Written | Done::Listed(..) | Done::Renamed | Done::Moded
-        | Done::Private(..) | Done::Timed | Done::Cloned | Done::Copied { .. } | Done::Prewarmed { .. } | Done::Linked
+        | Done::Private(..) | Done::Timed | Done::Cloned | Done::Copied { .. } | Done::Linked
         | Done::Stat(..) | Done::Removed | Done::Locked | Done::Contended | Done::Unlocked | Done::Changed { .. }
-        | Done::Journaled(..) | Done::Stamped(..) | Done::Entries(..) | Done::Unwatched | Done::Pressed { .. }
+        | Done::Journaled(..) | Done::Stamped(..) | Done::Entries(..) | Done::Unwatched
         | Done::Flushed | Done::Fired | Done::Mapped(..) | Done::MappedWrite(..) | Done::Exited(..)
         | Done::Accepted { .. } | Done::Connected { .. } | Done::Unlistened | Done::Sent(..) | Done::HungUp
         | Done::Bound { .. } | Done::Datagrams(..) | Done::SentDatagrams(..) | Done::DatagramsFailed { .. }

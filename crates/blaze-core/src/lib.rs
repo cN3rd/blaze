@@ -534,11 +534,6 @@ impl fmt::Display for Under<'_> {
     }
 }
 
-/// The most bytes one [`Effect::Prewarm`] asks the system to read ahead: what a program's last
-/// run held of its image is a few MiB to tens; a file held whole (one just written) is asked
-/// for up to this from its start, so no prewarm reads a large image from the disk whole.
-pub(crate) const PREWARM_MOST: u64 = 256 << 20;
-
 /// What an [`Effect::Clone`] whose source is a symbolic link fails with, after the source's
 /// name: a clone is made of a file, never through a link. Every driver says it the same, so an
 /// asker can tell this refusal (the name is something other than the file it made) from a file
@@ -864,30 +859,6 @@ pub enum Effect {
         to: FileName,
         tag: Tag,
     },
-    /// The parts of `like` that the system's page cache holds are asked to be read into the
-    /// cache of `file`, which holds the same bytes there (a clone of it, [`Effect::Clone`]):
-    /// a clone shares its source's blocks and none of its cached pages, so the first run of a
-    /// program from a clone of its last image read from the disk every page the last run had
-    /// in memory (measured 2026-11-11 on APFS, hello world's 158 MB dev image: 755 pages in 93
-    /// runs, 30 to 45 ms of the first `exec`, against 4 ms for the file it was cloned from;
-    /// asked for those ranges first, 7 ms). The read is the system's own read-ahead and is not
-    /// waited for: the completion, [`Done::Prewarmed`], says how many bytes were asked for, and
-    /// comes once they are asked. Which pages `like` holds is read as the effect is carried
-    /// out, so it is asked before `like`'s name is given to another file. Only what lies in
-    /// `like`'s data extents is asked for (`lseek` `SEEK_DATA`/`SEEK_HOLE`): its holes are
-    /// the clone's, which read as zeros from no device (measured 2026-11-12 on xfs: a first
-    /// edit read ahead the whole 158 MB file, 134 MB of it two reserves of zeros). At most
-    /// [`PREWARM_MOST`] bytes are asked for, from the file's start. macOS: `mincore` of a
-    /// mapping of `like`, then `F_RDADVISE` a run; Linux: `mincore`, then
-    /// `posix_fadvise(WILLNEED)` a run; Windows asks for nothing and says 0 bytes (no call that
-    /// says which ranges of another file the cache holds is used there). A `like` that is not
-    /// there holds nothing, and 0 bytes are asked for (the first file placed at a path); a
-    /// `file` that is not there fails.
-    Prewarm {
-        like: FileName,
-        file: FileName,
-        tag: Tag,
-    },
     /// `to` made another name of `from`, for outputs nothing writes in place.
     Link {
         from: FileName,
@@ -1095,13 +1066,6 @@ pub enum Effect {
     /// `conn` closed; a receive in flight on it completes with nothing appended.
     Hangup {
         conn: Conn,
-        tag: Tag,
-    },
-    /// The system's memory pressure, watched: completes with [`Done::Pressed`] each time the
-    /// system says memory is short, until an [`Effect::Unwatch`] of the same tag ends it with
-    /// [`Done::Unwatched`]. The threads driver does not watch memory pressure and fails this
-    /// effect at once; the asker runs without it.
-    Pressure {
         tag: Tag,
     },
     /// A UDP socket bound at `at` (port 0: one the system picks), v4 or v6 by `at`'s family,
@@ -1318,7 +1282,6 @@ pub enum EffectKind {
     Times,
     Clone,
     CopyData,
-    Prewarm,
     Link,
     Stat,
     Lstat,
@@ -1342,7 +1305,6 @@ pub enum EffectKind {
     Recv,
     Send,
     Hangup,
-    Pressure,
     Bind,
     SendTo,
     RecvFrom,
@@ -1394,7 +1356,6 @@ impl Effect {
             Self::Times { tag, .. } => (EffectKind::Times, tag),
             Self::Clone { tag, .. } => (EffectKind::Clone, tag),
             Self::CopyData { tag, .. } => (EffectKind::CopyData, tag),
-            Self::Prewarm { tag, .. } => (EffectKind::Prewarm, tag),
             Self::Link { tag, .. } => (EffectKind::Link, tag),
             Self::Stat { tag, .. } => (EffectKind::Stat, tag),
             Self::Lstat { tag, .. } => (EffectKind::Lstat, tag),
@@ -1418,7 +1379,6 @@ impl Effect {
             Self::Recv { tag, .. } => (EffectKind::Recv, tag),
             Self::Send { tag, .. } => (EffectKind::Send, tag),
             Self::Hangup { tag, .. } => (EffectKind::Hangup, tag),
-            Self::Pressure { tag, .. } => (EffectKind::Pressure, tag),
             Self::Bind { tag, .. } => (EffectKind::Bind, tag),
             Self::SendTo { tag, .. } => (EffectKind::SendTo, tag),
             Self::RecvFrom { tag, .. } => (EffectKind::RecvFrom, tag),
@@ -1482,7 +1442,6 @@ impl EffectKind {
             Self::Times => "Times",
             Self::Clone => "Clone",
             Self::CopyData => "CopyData",
-            Self::Prewarm => "Prewarm",
             Self::Link => "Link",
             Self::Stat => "Stat",
             Self::Lstat => "Lstat",
@@ -1506,7 +1465,6 @@ impl EffectKind {
             Self::Recv => "Recv",
             Self::Send => "Send",
             Self::Hangup => "Hangup",
-            Self::Pressure => "Pressure",
             Self::Bind => "Bind",
             Self::SendTo => "SendTo",
             Self::RecvFrom => "RecvFrom",
@@ -2238,10 +2196,6 @@ pub enum Done {
     Copied {
         bytes: u64,
     },
-    /// Of an [`Effect::Prewarm`]: the bytes of the file asked to be read ahead.
-    Prewarmed {
-        bytes: u64,
-    },
     Linked,
     Stat(Option<Meta>),
     Removed,
@@ -2267,12 +2221,6 @@ pub enum Done {
     /// names' bytes ([`Listing`]). Boxed: a completion stays the size of a [`Done::Broken`].
     Entries(Box<Listing>),
     Unwatched,
-    /// Of an [`Effect::Pressure`]: the system said memory is short, `critical` when it said so
-    /// at its highest level (macOS's critical; PSI has one level, said as not critical). One
-    /// of many the effect gives: it stays in flight.
-    Pressed {
-        critical: bool,
-    },
     /// Of an [`Effect::Flush`]: the watch's changes queued when it was asked are all told.
     Flushed,
     Fired,
@@ -2374,7 +2322,6 @@ pub enum DoneKind {
     Timed,
     Cloned,
     Copied,
-    Prewarmed,
     Linked,
     Stat,
     Removed,
@@ -2386,7 +2333,6 @@ pub enum DoneKind {
     Stamped,
     Entries,
     Unwatched,
-    Pressed,
     Flushed,
     Fired,
     Mapped,
@@ -2440,7 +2386,6 @@ impl Done {
             Self::Timed { .. } => DoneKind::Timed,
             Self::Cloned { .. } => DoneKind::Cloned,
             Self::Copied { .. } => DoneKind::Copied,
-            Self::Prewarmed { .. } => DoneKind::Prewarmed,
             Self::Linked { .. } => DoneKind::Linked,
             Self::Stat { .. } => DoneKind::Stat,
             Self::Removed { .. } => DoneKind::Removed,
@@ -2452,7 +2397,6 @@ impl Done {
             Self::Stamped { .. } => DoneKind::Stamped,
             Self::Entries { .. } => DoneKind::Entries,
             Self::Unwatched { .. } => DoneKind::Unwatched,
-            Self::Pressed { .. } => DoneKind::Pressed,
             Self::Flushed { .. } => DoneKind::Flushed,
             Self::Fired { .. } => DoneKind::Fired,
             Self::Mapped { .. } => DoneKind::Mapped,
@@ -2508,7 +2452,6 @@ impl DoneKind {
             Self::Timed => "Timed",
             Self::Cloned => "Cloned",
             Self::Copied => "Copied",
-            Self::Prewarmed => "Prewarmed",
             Self::Linked => "Linked",
             Self::Stat => "Stat",
             Self::Removed => "Removed",
@@ -2520,7 +2463,6 @@ impl DoneKind {
             Self::Stamped => "Stamped",
             Self::Entries => "Entries",
             Self::Unwatched => "Unwatched",
-            Self::Pressed => "Pressed",
             Self::Flushed => "Flushed",
             Self::Fired => "Fired",
             Self::Mapped => "Mapped",

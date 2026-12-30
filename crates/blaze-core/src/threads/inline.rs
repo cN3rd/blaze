@@ -128,7 +128,6 @@ fn inline_span(effect: &Effect) -> Option<(&'static str, Option<&FileName>)> {
         | Effect::Recv { .. }
         | Effect::Send { .. }
         | Effect::Hangup { .. }
-        | Effect::Pressure { .. }
         | Effect::Bind { .. }
         | Effect::SendTo { .. }
         | Effect::RecvFrom { .. }
@@ -165,7 +164,6 @@ fn inline_span(effect: &Effect) -> Option<(&'static str, Option<&FileName>)> {
         | Effect::Times { .. }
         | Effect::Clone { .. }
         | Effect::CopyData { .. }
-        | Effect::Prewarm { .. }
         | Effect::Link { .. }
         | Effect::List { .. }
         | Effect::Remove { .. }
