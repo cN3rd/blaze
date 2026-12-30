@@ -100,7 +100,7 @@ fn file_read_exact_at(
 
 impl LocalDir {
     pub fn new(dir: impl Into<PathBuf>) -> LocalDir {
-        LocalDir::with_storage(dir, Arc::new(StdStorage))
+        LocalDir::with_storage(dir, Arc::new(StdStorage::default()))
     }
 
     /// Use the same source protocol against a fault-injected disk.
@@ -363,7 +363,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<Native, A> {
     pub fn open_with_par<P: Par>(root: &Path, settings: &Settings, alloc: A, par: &P) -> Result<Driven<Native, A>, StoreError> {
         let dir = FileName::new("plain").ok_or(StoreError::Other { what: "invalid plain store directory name" })?;
         let at = root.join(dir.as_str());
-        StdStorage.create_dir_all(&at).map_err(|e| StoreError::Io {
+        StdStorage::default().create_dir_all(&at).map_err(|e| StoreError::Io {
             doing: "creating the plain store's directory",
             file: StoreFile::Directory,
             error: format!("{}: {e}", at.display()),
@@ -443,14 +443,14 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<StorageDriver<St
     /// Open the store through the standard-library implementation of its storage boundary.
     pub fn open_on_storage<P: Par>(root: &Path, settings: &Settings, alloc: A, par: &P) -> Result<Self, StoreError> {
         let at = root.join("plain");
-        StdStorage.create_dir_all(&at).map_err(|e| StoreError::Io {
+        StdStorage::default().create_dir_all(&at).map_err(|e| StoreError::Io {
             doing: "creating the plain store's directory",
             file: StoreFile::Directory,
             error: format!("{}: {e}", at.display()),
         })?;
         exclude_from_backup(&at)?;
         let cfg = native_config(root, settings, alloc.clone())?;
-        let mut it = Self::with_par(StorageDriver::new(root, StdStorage), root, cfg, alloc, par)?;
+        let mut it = Self::with_par(StorageDriver::new(root, StdStorage::default()), root, cfg, alloc, par)?;
         it.set_pid(process::id());
         it.set_staged_owner_check(&OsPidCheck);
         Ok(it)

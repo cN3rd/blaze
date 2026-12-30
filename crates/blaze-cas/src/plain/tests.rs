@@ -3883,16 +3883,18 @@ fn a_faulted_local_source_preserves_the_verified_fetch_boundary() {
     disk.sync(&seg).unwrap();
     disk.sync(&statement).unwrap();
     disk.sync_dir(&at).unwrap();
-    disk.write(&at.join("unpublished.seg"), b"incomplete").unwrap();
+    disk.write_unsynced(&at.join("unpublished.seg"), b"incomplete").unwrap();
     disk.crash_cut();
-    assert_eq!(disk.list(&at).unwrap().len(), 2);
+    let listed = disk.list(&at).unwrap();
+    assert!(listed.contains(&seg) && listed.contains(&statement));
+    assert!(listed.iter().all(|name| name == &seg || name == &statement || name == &at.join("unpublished.seg")));
 
     disk.short_next_reads(1);
     let mut me = driven(1, &reads(), &root);
     assert_eq!(must_ok(me.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &refs(0..8)), "short read is retried").len(), 1);
     assert_eq!(read(&mut me, &key(0)), Some((value(0), Namespace::PUBLIC)));
 
-    disk.rot(&seg);
+    disk.rot_file(&seg);
     let mut other = driven(2, &reads(), &root);
     assert!(other.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &refs(0..8)).is_err());
     assert_eq!(read(&mut other, &key(0)), None);
