@@ -62,6 +62,16 @@ jobs:
       - name: clippy (report only)
         continue-on-error: true
         run: cargo clippy --workspace --all-targets --locked --keep-going
+      - name: sans-IO boundaries
+        run: >-
+          cargo clippy --locked --no-deps --lib
+          -p blaze-abi -p blaze-air -p blaze-answer -p blaze-cfg-layout -p blaze-code
+          -p blaze-comptime-sys -p blaze-cond -p blaze-drive -p blaze-enc-a64 -p blaze-enc-x64
+          -p blaze-engine -p blaze-format -p blaze-launch -p blaze-lib-features -p blaze-lir
+          -p blaze-machine -p blaze-native -p blaze-ra -p blaze-roots -p blaze-run -p blaze-tier
+          -p blaze-unwind -p edition -p rustc_lexer -p blaze-lazy-demand --
+          -A clippy::all -A clippy::needless_pass_by_value -A clippy::undocumented_unsafe_blocks
+          -D clippy::disallowed_methods -D clippy::disallowed_types
       - name: library tests (report only)
         continue-on-error: true
         run: cargo test --workspace --lib --locked --no-fail-fast

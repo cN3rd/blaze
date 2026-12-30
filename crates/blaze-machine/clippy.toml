@@ -1,0 +1,23 @@
+disallowed-methods = [
+    { path = "std::fs::read", reason = "sans-IO: receive bytes from the caller" },
+    { path = "std::fs::write", reason = "sans-IO: return bytes to the caller" },
+    { path = "std::fs::File::open", reason = "sans-IO: receive an opened input from the caller" },
+    { path = "std::fs::File::create", reason = "sans-IO: receive an opened output from the caller" },
+    { path = "std::fs::create_dir_all", reason = "sans-IO: let the caller create directories" },
+    { path = "std::fs::remove_file", reason = "sans-IO: let the caller remove files" },
+    { path = "std::fs::read_dir", reason = "sans-IO: receive directory entries from the caller" },
+    { path = "std::fs::metadata", reason = "sans-IO: receive file metadata from the caller" },
+    { path = "std::process::Command::new", reason = "sans-IO: let the caller launch processes" },
+    { path = "std::time::Instant::now", reason = "sans-IO: receive elapsed time from the caller" },
+    { path = "std::time::SystemTime::now", reason = "sans-IO: receive wall time from the caller" },
+    { path = "std::env::var", reason = "sans-IO: receive environment values from the caller" },
+    { path = "std::env::var_os", reason = "sans-IO: receive environment values from the caller" },
+    { path = "std::env::vars", reason = "sans-IO: receive environment entries from the caller" },
+    { path = "std::net::TcpStream::connect", reason = "sans-IO: let the caller connect sockets" },
+    { path = "std::net::TcpListener::bind", reason = "sans-IO: let the caller bind sockets" },
+    { path = "std::net::UdpSocket::bind", reason = "sans-IO: let the caller bind sockets" },
+]
+
+disallowed-types = [
+    { path = "std::collections::hash_map::RandomState", reason = "sans-IO: do not depend on process-random state" },
+]
