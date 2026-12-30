@@ -9,7 +9,6 @@ mod d106_intrinsic_fallback;
 mod d106_language_bodies;
 mod d106_records;
 mod entry_argv;
-mod expand_census;
 mod f20_read_lists;
 mod foreign_abi_everywhere;
 mod foreign_census_of_library;
