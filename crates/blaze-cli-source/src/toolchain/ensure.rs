@@ -973,19 +973,7 @@ mod tests {
     }
 
     impl TempDir {
-        fn new(label: &str) -> TempDir {
-            let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
-            let path = PathBuf::from(format!(
-                ".blaze-tc-ensure-{label}-{}-{seq}",
-                std::process::id()
-            ));
-            must_ok(std::fs::create_dir_all(&path), "create temp test dir");
-            TempDir { path }
-        }
 
-        fn path(&self) -> &Path {
-            self.path.as_path()
-        }
     }
 
     impl Drop for TempDir {

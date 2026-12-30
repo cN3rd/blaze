@@ -28,11 +28,4 @@ mod test_support {
         }
     }
 
-    #[track_caller]
-    pub(super) fn must_some<T>(option: Option<T>, context: &str) -> T {
-        match option {
-            Some(value) => value,
-            None => panic!("{context}"),
-        }
-    }
 }
