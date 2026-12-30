@@ -762,15 +762,15 @@ use alloc::{string::String, vec::Vec};
     }
 
     #[test]
-    fn outline_identity_includes_source_edition_and_extensions() {
+    fn outline_identity_includes_source_and_edition() {
         let src_a = "pub fn alpha(x: u32) -> u32 { x + 1 }\npub struct S;\n";
         let src_b = "pub fn beta() {}\n";
         let k_a_2021 = OutlineCacheKey::of(src_a, blaze_surface::Edition::E2021, blaze_zir::Extensions::NONE);
         let k_a_2024 = OutlineCacheKey::of(src_a, blaze_surface::Edition::E2024, blaze_zir::Extensions::NONE);
-        let k_a_ext = OutlineCacheKey::of(src_a, blaze_surface::Edition::E2021, blaze_zir::Extensions::ALL_BLAZE);
+        let k_a_same = OutlineCacheKey::of(src_a, blaze_surface::Edition::E2021, blaze_zir::Extensions::NONE);
         let k_b_2021 = OutlineCacheKey::of(src_b, blaze_surface::Edition::E2021, blaze_zir::Extensions::NONE);
         assert_ne!(k_a_2021, k_a_2024, "edition must be part of outline cache key");
-        assert_ne!(k_a_2021, k_a_ext, "extensions must be part of outline cache key");
+        assert_eq!(k_a_2021, k_a_same);
         assert_ne!(k_a_2021, k_b_2021, "source digest must be part of outline cache key");
     }
 

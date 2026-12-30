@@ -28,7 +28,7 @@ fn parse_with_extensions(
 
 #[test]
 fn elvis_is_removed_and_rust_try_is_preserved() {
-    for extensions in [Extensions::NONE, Extensions::BLAZE_2027] {
+    for extensions in [Extensions::NONE, Extensions::NONE] {
         for src in ["fn f() { x?:0 }", "fn f() { try { x? } ?: 1 }"] {
             let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, extensions);
             assert!(!errors.is_empty(), "{src}: {tree:#?}");
@@ -168,7 +168,7 @@ fn errdefer_block_and_expr_and_contextual_ident() {
 
 #[test]
 fn interpolated_strings_are_no_longer_literals() {
-    for extensions in [Extensions::NONE, Extensions::BLAZE_2027] {
+    for extensions in [Extensions::NONE, Extensions::NONE] {
         for src in [
             r#"fn f() { let s = f"hello {name}"; }"#,
             r#"fn f() { match x { f"hello" => 1 } }"#,
@@ -184,7 +184,7 @@ fn interpolated_strings_are_no_longer_literals() {
 }
 
 #[test]
-fn retired_named_call_arguments_are_rejected() { let (tree, errors) = parse_with_extensions("fn f() { foo(offset: x); }", Edition::Edition2024, Extensions::BLAZE_2027); assert!(!errors.is_empty()); assert!(!tree.iter().any(|it| it == "RECORD_EXPR_FIELD")); }
+fn retired_named_call_arguments_are_rejected() { let (tree, errors) = parse_with_extensions("fn f() { foo(offset: x); }", Edition::Edition2024, Extensions::NONE); assert!(!errors.is_empty()); assert!(!tree.iter().any(|it| it == "RECORD_EXPR_FIELD")); }
 
 #[test]
 fn retired_ownership_and_layout_syntax_is_rejected() {
@@ -199,7 +199,7 @@ fn retired_ownership_and_layout_syntax_is_rejected() {
         "fn f(x: A | B) {}",
         "type T = u8 is 0..10;",
     ] {
-        let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::BLAZE_2027);
+        let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
         assert!(!errors.is_empty(), "{src}: {tree:#?}");
     }
 }
@@ -207,7 +207,7 @@ fn retired_ownership_and_layout_syntax_is_rejected() {
 #[test]
 fn positional_arguments_keep_their_expression_shape() {
     let src = "fn f() { foo(bar::baz, 'a: { 1 }, 'b: loop { break 'b }, #[attr] 92, true); }";
-    for extensions in [Extensions::NONE, Extensions::BLAZE_2027] {
+    for extensions in [Extensions::NONE, Extensions::NONE] {
         let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, extensions);
         assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
         assert!(!tree.iter().any(|it| it == "RECORD_EXPR_FIELD"));
@@ -229,7 +229,7 @@ fn named_argument_gate_and_recovery() {
         }
     }
     for src in ["fn f() { foo(#[attr", "fn f() { foo(true: x); }"] {
-        let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::BLAZE_2027);
+        let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
         assert!(!errors.is_empty(), "{src}: {tree:#?}");
         assert!(!tree.iter().any(|it| it == "RECORD_EXPR_FIELD"));
     }

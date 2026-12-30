@@ -330,7 +330,7 @@ mod tests {
             ("fn f<comptime, out, inv>() {}", 3, 0),
             ("fn f<comptime: T, out: T, inv: T>() {}", 3, 0),
         ] {
-            let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::ALL_BLAZE);
+            let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
             assert!(errors.is_empty(), "{src}: {errors:?}");
             assert_eq!(tree.iter().filter(|s| s.as_str() == "TYPE_PARAM").count(), types, "{src}");
             assert_eq!(tree.iter().filter(|s| s.as_str() == "CONST_PARAM").count(), constants, "{src}");
@@ -341,7 +341,7 @@ mod tests {
             assert!(!errors.is_empty(), "{src}");
         }
         for src in ["struct S<inv T>;", "struct S<out T>;", "struct S<in T>;"] {
-            let (_, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::ALL_BLAZE);
+            let (_, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
             assert!(!errors.is_empty(), "{src}");
         }
     }
@@ -375,7 +375,7 @@ mod tests {
             panic!("missing trait item list reparser");
         };
         assert!(Reparser::for_node(ASSOC_ITEM_LIST, Some(L_CURLY), Some(IMPL)).is_none());
-        let ext = Extensions::ALL_BLAZE;
+        let ext = Extensions::NONE;
         for (entry, src) in [
             (Reparser::trait_item(), "law ok(): true;"),
             (list, "{ law ok(): true; }"),
@@ -394,7 +394,7 @@ mod tests {
         let (tree, errors) = parse_with_extensions(
             "impl T for S { prooff ok = auto; }",
             Edition::CURRENT,
-            Extensions::ALL_BLAZE,
+            Extensions::NONE,
         );
         assert!(!errors.is_empty(), "{tree:?}");
         assert!(!tree.iter().any(|node| node == "SPEC_CLAUSE"), "{tree:?}");
@@ -420,7 +420,7 @@ mod tests {
 
         {
             let (tree, errors) =
-                parse_with_extensions(src, Edition::Edition2024, Extensions::ALL_BLAZE);
+                parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
             assert!(!errors.is_empty(), "{errors:#?}\n{tree:#?}");
             assert!(!tree.iter().any(|it| *it == "SPEC_CLAUSE"), "{tree:#?}");
             assert_eq!(
@@ -477,7 +477,7 @@ mod tests {
             }
         "#;
 
-        let ext = Extensions::ALL_BLAZE;
+        let ext = Extensions::NONE;
         let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, ext);
         assert!(!errors.is_empty(), "{errors:#?}\n{tree:#?}");
         assert!(!tree.iter().any(|it| *it == "SPEC_CLAUSE"), "{tree:#?}");

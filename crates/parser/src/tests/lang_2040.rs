@@ -13,7 +13,7 @@ pub(super) fn blaze_steps(text: &str, mut visit: impl FnMut(StrStep<'_>)) {
     let lexed = LexedStr::new(Edition::CURRENT, text);
     assert!(lexed.errors().next().is_none(), "{text}");
     let input = lexed.to_input(Edition::CURRENT);
-    let output = TopEntryPoint::SourceFile.parse(input.tokens().with_extensions(Extensions::BLAZE_2027));
+    let output = TopEntryPoint::SourceFile.parse(input.tokens().with_extensions(Extensions::NONE));
     assert!(lexed.intersperse_trivia(&output, &mut visit), "{text}");
 }
 

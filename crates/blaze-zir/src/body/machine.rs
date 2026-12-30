@@ -268,11 +268,8 @@ const F_ATTRS: u32 = 1 << 19;
 const F_INLINE: u32 = 1 << 20;
 /// The root FN has consumed its direct `fn` keyword.
 const F_SEEN_FN_KW: u32 = 1 << 21;
-/// The restriction's identifier carries its own Blaze syntax mark.
-const F_MARKED_VIS: u32 = 1 << 22;
 /// Past `where` in `REFINED_TYPE`/`PATTERN_TYPE`/`SPEC_CLAUSE`, or past `if` before `=>`/`->` in `MACHINE_TRANSITION`.
 const F_WHERE: u32 = 1 << 23;
-const F_BLAZE_ROW: u32 = 1 << 24;
 /// Still on the positive spine of an if/while condition or a match guard.
 const F_CONDITION: u32 = 1 << 25;
 /// A binary ancestor on the condition spine has not seen its operator yet.
@@ -1739,31 +1736,6 @@ impl<'t, 'c> Machine<'t, 'c> {
             }
             return;
         }
-        // A macro can supply a Blaze visibility path in plain Rust. Keep
-        // the identifier's marks on its visibility until the path closes.
-        if kind == IDENT && self.extensions.is_none()
-            && word.and_then(super::word_extensions).is_some_and(|marks| !marks.is_none())
-        {
-            if let [.., vis, inner, path, segment, name] = self.buffers.frames.as_mut_slice() {
-                if (vis.kind, inner.kind, path.kind, segment.kind, name.kind)
-                    == (VISIBILITY, VISIBILITY_INNER, PATH, PATH_SEGMENT, NAME_REF)
-                {
-                    vis.flags |= F_MARKED_VIS;
-                }
-            }
-        }
-        // Each macro token keeps its writer's syntax. Only this row's slash
-        // can add extensions to the enclosing item's defaults.
-        if kind == SLASH && self.buffers.frames.last().is_some_and(|f| f.kind == EFFECT_ROW) {
-            let mut extensions = self.extensions;
-            if let Some(raw) = word {
-                let Some(marks) = super::word_extensions(raw) else { self.parse_error(); return };
-                extensions = extensions.with(marks);
-            }
-            if extensions == parser::Extensions::ALL_BLAZE {
-                self.set_frame_flags(F_BLAZE_ROW);
-            }
-        }
         self.on_token(kind, range);
         if kind == ENSURES_KW
             && self.mode == Mode::Body
@@ -2955,7 +2927,6 @@ impl<'t, 'c> Machine<'t, 'c> {
             NodeDispatch::EffectRow => {
                 let braced = self.has_tok(f, L_CURLY);
                 let is_slash = self.has_tok(f, SLASH);
-                let check_capabilities = f.flags & F_BLAZE_ROW != 0;
                 let mut entries = alloc::vec::Vec::<(Node, Range)>::new();
                 let mut after_tail = !braced;
                 for i in usize::try_from(f.base).unwrap_or(0)..self.vals.len() {
@@ -2964,15 +2935,6 @@ impl<'t, 'c> Machine<'t, 'c> {
                         V::Tok(PIPE) | V::Tok(DOT2) => after_tail = true,
                         V::NameRef(_) => {
                             let kind = if after_tail { EffectEntryKind::RowVar } else { EffectEntryKind::Concrete };
-                            if check_capabilities && kind == EffectEntryKind::Concrete {
-                                match v.range.get(self.text()) {
-                                    Some(raw) if CapabilityWord::parse(raw).is_some() => {
-                                        self.diag(DiagKind::CapabilityInEffectRow, v.range);
-                                    }
-                                    Some(_) => {}
-                                    None => self.parse_error(),
-                                }
-                            }
                             entries.push((EffectEntry { name: NameIdx(v.id), kind }.encode(), v.range));
                         }
                         V::Tok(_) | V::Expr | V::Pat | V::Type | V::Stmt | V::Name | V::Lifetime | V::Lit | V::Seg
@@ -3313,10 +3275,7 @@ impl<'t, 'c> Machine<'t, 'c> {
                 // Check the exact spelling before any raw-identifier normalization.
                 // In particular `pub(in pkg)` is an ordinary restricted path.
                 let path = self.first(f, V::Path);
-                let package = (!self.extensions.is_none() || f.flags & F_MARKED_VIS != 0)
-                    && !self.has_tok(f, IN_KW)
-                    && self.has_tok(f, L_PAREN) && self.has_tok(f, SyntaxKind::R_PAREN)
-                    && path.is_some_and(|p| p.range.get(self.text()) == Some("pkg"));
+                let package = false;
                 let vis = match path {
                     None if self.has_tok(f, L_PAREN) => Vis::Private,
                     None => Vis::Pub,
@@ -6295,23 +6254,6 @@ mod verification_tests {
     }
 
     #[test]
-    fn typed_wildcard_cannot_cover_all_union_members() -> Result<(), &'static str> {
-        let body = crate::body::lower_body_with_extensions(
-            "fn f(_: A, x: E) { match x { _: A => 1, _ => 2 } }",
-            Edition::E2024, parser::Extensions::ERROR_UNIONS, &mut Verify, &mut NoModule,
-        ).map_err(|_| "body")?;
-        let v = body.view();
-        assert!(v.diags.is_empty(), "{:?}", v.diags);
-        let mut refused = v.unhandled();
-        assert_eq!(crate::syntax_kind(refused.next().ok_or("typed wildcard")?.syntax), parser::SyntaxKind::WILDCARD_PAT);
-        assert!(refused.next().is_none());
-        assert!(matches!(v.pat(super::PatId(0)), Ok(super::Pat::Wild)));
-        assert!(matches!(v.pat(super::PatId(2)), Ok(super::Pat::Missing)));
-        assert!(matches!(v.pat(super::PatId(3)), Ok(super::Pat::Wild)));
-        Ok(())
-    }
-
-    #[test]
     fn generator_bodies_keep_their_signature_and_coroutine_kind() -> Result<(), &'static str> {
         use super::{Closure, CoroutineKind, NONE, head};
         let mask = sig::ASYNC | sig::GEN;
@@ -6368,7 +6310,7 @@ mod verification_tests {
         use parser::SyntaxKind::{ASYNC_KW, BLOCK_EXPR, FN, FN_KW, GEN_KW};
         let mut cfg = Verify;
         let mut machine = Machine::new(
-            "fn async gen {}", Mode::Body, Edition::E2024, parser::Extensions::ALL_BLAZE,
+            "fn async gen {}", Mode::Body, Edition::E2024, parser::Extensions::NONE,
             &mut cfg, None,
         );
         machine.enter(FN);

@@ -4351,11 +4351,10 @@ fn mut_ref_deprecated_with_autofix() {
     assert!(Step::Edition.rules().runs(rule), "Step::Edition runs mut-ref deprecation");
     assert!(!Step::Rust.rules().runs(rule));
 
-    // RootMarks turns on mut-ref via `#![blaze::uniq]` or `#![deny(blaze::mut_ref)]`.
+    // The retired uniq switch does not turn on mut-ref; an explicit lint level still does.
     let uniq_marks = RootMarks::read("#![blaze::uniq]\nfn f() {}");
-    assert!(uniq_marks.uniq);
-    assert!(uniq_marks.rules(Step::Rust.rules()).runs(rule));
-    assert_ne!(uniq_marks.key(), RootMarks::NONE.key());
+    assert!(!uniq_marks.rules(Step::Rust.rules()).runs(rule));
+    assert_eq!(uniq_marks.key(), RootMarks::NONE.key());
 
     let deny_marks = RootMarks::read("#![deny(blaze::mut_ref)]\nfn f() {}");
     assert!(deny_marks.denies(rule));

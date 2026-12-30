@@ -880,7 +880,7 @@ impl<'b> ZirBodyView<'b> {
     }
 
     /// Classify the written return type of a function signature without resolving aliases.
-    /// Recognizes bare `Result`, `bstd::Result`, and the `result::Result` paths in core, std and bstd.
+    /// Recognizes bare `Result` and the `result::Result` paths in core and std.
     pub fn fn_result_error(&self) -> Result<FnResultError, TextAt> {
         if self.head_opt(head::MODE) != Some(0)
             || self.head_opt(head::SYNTAX) != Some(u32::from(u16::from(parser::SyntaxKind::FN)))
@@ -909,11 +909,11 @@ impl<'b> ZirBodyView<'b> {
         }
         let valid_prefix = match prefix {
             [] => !path.absolute,
-            [root] => self.result_prefix_name(Segment::decode(*root)?, result)? == Some("bstd"),
+            [_] => false,
             [root, module] => {
                 let root = Segment::decode(*root)?;
                 let module = Segment::decode(*module)?;
-                matches!(self.result_prefix_name(root, module)?, Some("core" | "std" | "bstd"))
+                matches!(self.result_prefix_name(root, module)?, Some("core" | "std"))
                     && self.result_prefix_name(module, result)? == Some("result")
             }
             [_, _, _, ..] => false,
@@ -1477,13 +1477,13 @@ mod tests {
     #[test]
     fn package_marker_requires_crate_visibility() -> Result<(), &'static str> {
         let mut sig = lower_signature_with_extensions(
-            "pub(pkg) struct S(pub(pkg) u8);", Edition::E2024, Extensions::ALL_BLAZE, &mut TestCfg,
+            "pub(crate) struct S(pub(crate) u8);", Edition::E2024, Extensions::NONE, &mut TestCfg,
         ).map_err(|_| "lower package visibility")?;
         let view = sig.view();
-        assert_eq!(view.vis_is_pkg(), Some(true));
+        assert_eq!(view.vis_is_pkg(), Some(false));
         let &[mut field] = view.rows(view.list(head::FIELDS)).map_err(|_| "field rows")?
             else { return Err("expected one field") };
-        assert_eq!(view.field_vis_is_pkg(field), Some(true));
+        assert_eq!(view.field_vis_is_pkg(field), Some(false));
         field.flags = (1 << 4) | 1;
         assert!(crate::body::Field::decode(field).is_err());
         assert_eq!(view.field_vis_is_pkg(field), None);

@@ -73,7 +73,7 @@ const fn known(name: &'static str, planned: Stage) -> KnownAttr {
 
 /// Every `blaze::` attribute this build knows, sorted by name. When a stage starts
 /// checking an attribute or removes it, update its `state` here.
-pub const KNOWN: [KnownAttr; 76] = {
+pub const KNOWN: [KnownAttr; 73] = {
     use Stage::{Codegen, Comptime, Effects, Ownership, Proofs, Syntax, Traits};
     [
         known("answers_request", Effects),
@@ -125,7 +125,6 @@ pub const KNOWN: [KnownAttr; 76] = {
         known("early_drop", Ownership),
         known("edition", Syntax),
         known("effects", Effects),
-        known("error_unions", Syntax),
         // MarksReader reads exact rows and bounds on functions and type parameters.
         KnownAttr { name: "expect", state: State::Checked(Effects), planned: Effects },
         // Inert generational handle token (`#[blaze::handle]` on ADTs): allowed inside
@@ -189,7 +188,6 @@ pub const KNOWN: [KnownAttr; 76] = {
         // Pure function (`#[blaze::pure]` on fns): checked by effect analysis (`TypeAttrs::PURE`).
         KnownAttr { name: "pure", state: State::Checked(Effects), planned: Effects },
         known("query", Proofs),
-        known("records", Syntax),
         // Comptime field reflection (`#[blaze::reflect]` on structs/records): emits deterministic
         // field metadata (`name`, `index`, `offset`, `size`, `align`, `ty_name`, `type_tag`) for
         // `inline for`, `bstd::ecs::reflect`, and zero-copy schema derivation (`TypeAttrs::REFLECT`).
@@ -217,7 +215,6 @@ pub const KNOWN: [KnownAttr; 76] = {
         // `#[blaze::trust(unsafe, reason = "..")]`: canonical irreducible FFI or hardware trust
         // boundary discharging `blaze::unproven_unsafe` and audited by `blaze prove --tcb-audit`.
         known("trust", Effects),
-        known("uniq", Syntax),
         known("views", Syntax),
         // Compiler-verified all-zeroes bit-pattern validity (`#[blaze::zeroable]` on ADTs):
         // every field must permit the all-zero bit pattern (`blaze-typeck` rules/pod_check.rs).

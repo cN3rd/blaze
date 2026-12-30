@@ -1860,7 +1860,7 @@ Held by the outgoing lane, not written elsewhere:
   examples/check.rs are deleted; examples/tempo_front.rs is front2's census of heads and bodies.
 - **The `Cx` case** (sent to the names lane 03:20): `mixcheck.sh blaze-ladder run names
   /Volumes/Projects/tmp/hello-world`, tree 1577bc4b5f: crate 0 `Implicit{std:
-  Bstd(Blaze2026_11), prelude: Blaze(..)}`, deps []; `Sysroot{core: 3, alloc: 1, std: None,
+  Bstd(Retired), prelude: Blaze(..)}`, deps []; `Sysroot{core: 3, alloc: 1, std: None,
   bstd: 32}`; crate 0's one note `Root(NoStdPrelude)`; `Cx`, `Io`, `std::cx::Cx`,
   `bstd::cx::Cx` "segment 0: not found", `core::option::Option` resolves. **Likely cause, a
   bug in src/crates.rs** (the names lane's reading, not run): `Toolchain::open` keeps only

@@ -10,7 +10,7 @@ fn check_replayed_signature(
     src: &str,
     check: impl Fn(body::ZirBodyView<'_>) -> Result<(), alloc::string::String>,
 ) -> Result<(), alloc::string::String> {
-    let ext = Extensions::BLAZE_2027;
+    let ext = Extensions::NONE;
     let direct = body::lower_signature_with_extensions(
         src, body::Edition::E2024, ext, &mut TestCfg,
     ).map_err(test_error)?;
@@ -96,7 +96,7 @@ fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), alloc
     for modifier in ["foo", "r#inv", "r#out"] {
         let src = std::format!("struct Holder<{modifier} T>;");
         let invalid = body::lower_signature_with_extensions(
-            &src, body::Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg,
+            &src, body::Edition::E2024, Extensions::NONE, &mut TestCfg,
         ).map_err(test_error)?;
         let diag = invalid.view().diags().next().ok_or("missing variance diagnostic")?.map_err(test_error)?;
         assert_eq!(diag.kind, body::DiagKind::Syntax, "{src}");
@@ -110,11 +110,11 @@ fn generic_modifiers_preserve_names_and_defaults_on_replay() -> Result<(), alloc
 #[test]
 fn package_visibility_replays_on_items_and_fields() -> Result<(), alloc::string::String> {
     for (scope, pkg) in [
-        ("pub(pkg)", true), ("pub(crate)", false), ("pub(in pkg)", false), ("pub(r#pkg)", false), ("pub", false),
+        ("pub(crate)", false), ("pub(in pkg)", false), ("pub", false),
     ] {
         let src = std::format!("{scope} struct S({scope} u32);");
         let file = {
-            lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027)
+            lower_file(src.as_bytes(), Edition::CURRENT, Extensions::NONE)
         }.map_err(test_error)?;
         let item = file.view().outline().item(ItemIdx(0)).ok_or("missing struct")?;
         assert_eq!(item.vis_is_pkg(), pkg, "{src}");
@@ -125,7 +125,7 @@ fn package_visibility_replays_on_items_and_fields() -> Result<(), alloc::string:
             assert_eq!(view.field_vis_is_pkg(row), Some(pkg), "{src}");
             let field = body::Field::decode(row).map_err(test_error)?;
             for vis in [view.vis(), field.vis] {
-                if matches!(scope, "pub(in pkg)" | "pub(r#pkg)") {
+                if scope == "pub(in pkg)" {
                     assert!(matches!(vis, body::Vis::In(_)));
                 } else {
                     assert_eq!(vis, if scope == "pub" { body::Vis::Pub } else { body::Vis::Crate });
@@ -215,7 +215,7 @@ fn expanding_begins_once_for_lexed_and_folded_paths() -> Result<(), alloc::strin
         let mut begins = Begins(0);
         let plain = body::lower_body(text, body::Edition::E2024, &mut TestCfg, &mut body::NoModule).map_err(test_error)?;
         let expanded = body::lower_body_expanding_with_extensions(
-            text, body::Edition::E2024, Extensions::RECORDS, &mut TestCfg, &mut body::NoModule, &mut begins,
+            text, body::Edition::E2024, Extensions::NONE, &mut TestCfg, &mut body::NoModule, &mut begins,
         ).map_err(test_error)?;
         assert_eq!(begins.0, 1);
         let (a, b) = (plain.view(), expanded.view());
@@ -1306,7 +1306,7 @@ mod effects {
         let ty = lower_type_text("Result<Config, _>", Edition::E2024, &mut TestCfg)
             .map_err(test_error)?;
         let alias = lower_signature_with_extensions(
-            "type Out = Result<Config, _>;", Edition::E2024, Extensions::BLAZE_2027, &mut TestCfg,
+            "type Out = Result<Config, _>;", Edition::E2024, Extensions::NONE, &mut TestCfg,
         ).map_err(test_error)?;
         for view in [ty.view(), alias.view()] {
             assert!(view.diags.is_empty(), "{:?}", view.diags);
@@ -1320,13 +1320,15 @@ mod effects {
     fn result_error_and_effects_survive_signature_replay() -> Result<(), String> {
         use crate::{FnResultError, lower_file};
 
-        let ext = Extensions::BLAZE_2027;
+        let ext = Extensions::NONE;
         let inferred = Some(("Config", "_"));
         for (ret, expected) in [
             ("-> Result<Config, _>", inferred),
             ("-> core::result::Result<Config, _>", inferred),
             ("-> std::result::Result<Config, _>", inferred),
             ("-> std::Result<Config, _>", None),
+            ("-> bstd::Result<Config, _>", None),
+            ("-> bstd::result::Result<Config, _>", None),
             ("-> std /* . */ :: /* . */ Result<Config, _>", None),
             ("-> core::other::Result<Config, _>", None),
             ("-> core::result::Other<Config, _>", None),
@@ -1555,28 +1557,6 @@ fn test_error(e: impl core::fmt::Debug) -> alloc::string::String {
     std::format!("{e:?}")
 }
 
-fn check_replayed_body(
-    src: &str,
-    check: impl Fn(body::ZirBodyView<'_>) -> Result<(), alloc::string::String>,
-) -> Result<(), alloc::string::String> {
-    let ext = Extensions::BLAZE_2027;
-    let direct = body::lower_body_with_extensions(
-        src, body::Edition::E2024, ext, &mut TestCfg, &mut body::NoModule,
-    ).map_err(test_error)?;
-    let file = {
-        lower_file(src.as_bytes(), Edition::CURRENT, ext)
-    }.map_err(test_error)?;
-    assert_eq!(file.view().outline().errors().count(), 0, "{src}");
-    let replay = file.lower_item_body(0, &mut TestCfg, &mut body::NoModule)
-        .map_err(test_error)?;
-    for view in [direct.view(), replay.view()] {
-        assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
-        assert!(view.body().is_some(), "{src}");
-        check(view)?;
-    }
-    Ok(())
-}
-
 #[test]
 fn bare_pattern_paths_decode_every_segment() -> Result<(), alloc::string::String> {
     use body::{Pat, Segment, ValueName, ValueNames};
@@ -1609,264 +1589,26 @@ fn bare_pattern_paths_decode_every_segment() -> Result<(), alloc::string::String
 
 
 
-#[test]
-fn boolean_is_matches_are_reachable_and_postordered() -> Result<(), alloc::string::String> {
-    use body::{Arm, BinOp, Expr, Stmt, StmtId, UnOp};
 
-    for src in [
-        "fn f() { if x is Some(v) || ready {} }",
-        "fn f() { if !(x is Some(v)) {} }",
-        "fn f() { let ok = x is Some(v); }",
-        "fn f() { let ok = x is E::A != flag; }",
-        "fn f() { let ok = x is Foo != bar; }",
-    ] {
-        check_replayed_body(src, |view| {
-            let (root, _) = view.body().ok_or("missing body")?;
-            let Expr::Block { stmts, tail, .. } = view.expr(root).map_err(test_error)? else { return Err(src.into()) };
-            let mut seen = alloc::vec::Vec::new();
-            seen.push(root);
-            let operand = if let Some(id) = tail {
-                let Expr::If { cond, then, else_: None } = view.expr(id).map_err(test_error)? else { return Err(src.into()) };
-                seen.extend([id, then]);
-                cond
-            } else {
-                let &[stmt] = view.ids(stmts).map_err(test_error)? else { return Err(src.into()) };
-                let Stmt::Let { init: Some(init), .. } = view.stmt(StmtId(stmt)).map_err(test_error)?
-                    else { return Err(src.into()) };
-                init
-            };
-            let id = if src.contains("!=") || src.contains("||") {
-                let Expr::Binary { op, lhs, rhs } = view.expr(operand).map_err(test_error)? else { return Err(src.into()) };
-                assert_eq!(op, if src.contains("!=") { BinOp::Ne } else { BinOp::Or });
-                seen.extend([operand, rhs]);
-                lhs
-            } else if src.contains("!(") {
-                let Expr::Unary { op: UnOp::Not, operand: paren } = view.expr(operand).map_err(test_error)?
-                    else { return Err(src.into()) };
-                let Expr::Paren(inner) = view.expr(paren).map_err(test_error)? else { return Err(src.into()) };
-                seen.extend([operand, paren]);
-                inner
-            } else {
-                operand
-            };
-            let Expr::Match { scrutinee, arms, .. } = view.expr(id).map_err(test_error)? else { return Err(src.into()) };
-            assert!(view.is_pattern_expr(id).is_some(), "{src}");
-            assert!(scrutinee.0 < id.0);
-            seen.extend([id, scrutinee]);
-            let &[yes, no] = view.rows(arms).map_err(test_error)? else { return Err(src.into()) };
-            for row in [yes, no] {
-                let arm = Arm::decode(row).map_err(test_error)?;
-                assert!(arm.body.0 < id.0);
-                seen.push(arm.body);
-            }
-            seen.sort_unstable_by_key(|id| id.0);
-            assert_eq!(seen.len(), view.exprs.len(), "{src}");
-            for (index, id) in seen.into_iter().enumerate() {
-                assert_eq!(id.ix(), index, "{src}");
-            }
-            Ok(())
-        })?;
-    }
-    Ok(())
-}
 
-#[test]
-fn nested_pattern_guards_emit_no_expressions_or_bindings() -> Result<(), alloc::string::String> {
-    use body::{DiagKind, Expr, ExprId, Lit, Stmt, StmtId};
 
-    let src = "fn f() { let (a if x is Some(v), b) = (v, 2); }";
-    check_replayed_body(src, |view| {
-        let (root, _) = view.body().ok_or("missing body")?;
-        let Expr::Block { stmts, .. } = view.expr(root).map_err(test_error)? else { return Err(src.into()) };
-        let &[stmt] = view.ids(stmts).map_err(test_error)? else { return Err(src.into()) };
-        let Stmt::Let { init: Some(init), .. } = view.stmt(StmtId(stmt)).map_err(test_error)?
-            else { return Err(src.into()) };
-        let Expr::Tuple { elems } = view.expr(init).map_err(test_error)? else { return Err(src.into()) };
-        let &[read, two] = view.ids(elems).map_err(test_error)? else { return Err(src.into()) };
-        assert!(matches!(view.expr(ExprId(read)).map_err(test_error)?, Expr::Path(_)));
-        assert_eq!(view.expr(ExprId(two)).map_err(test_error)?, Expr::Lit(Lit::Int(None)));
-        assert_eq!(view.exprs.len(), 4, "only the block, tuple and its two elements");
-        Ok(())
-    })?;
 
-    let malformed = body::lower_body_with_extensions(
-        "fn f() { let (a if x + , b) = (v, 2); }",
-        body::Edition::E2024, Extensions::BLAZE_2027,
-        &mut TestCfg, &mut body::NoModule,
-    ).map_err(test_error)?;
-    assert!(malformed.view().diags().any(|d| matches!(d, Ok(d) if d.kind == DiagKind::Syntax)));
-    Ok(())
-}
 
-#[test]
-fn guard_is_binds_only_through_its_own_arm() -> Result<(), alloc::string::String> {
-    use body::{Arm, BinOp, Expr, Pat, PatId};
 
-    let src = "fn f() { match t { _ if x is Some(v) && v > 0 => v, _other => v } }";
-    check_replayed_body(src, |view| {
-        let (root, _) = view.body().ok_or("missing body")?;
-        let Expr::Block { tail: Some(tail), .. } = view.expr(root).map_err(test_error)? else { return Err(src.into()) };
-        let Expr::Match { arms, .. } = view.expr(tail).map_err(test_error)? else { return Err(src.into()) };
-        let &[first, next] = view.rows(arms).map_err(test_error)? else { return Err(src.into()) };
-        let first = Arm::decode(first).map_err(test_error)?;
-        let next = Arm::decode(next).map_err(test_error)?;
-        let guard = first.guard.ok_or("missing guard")?;
-        let Expr::Binary { op: BinOp::And, lhs, rhs } = view.expr(guard).map_err(test_error)? else { return Err(src.into()) };
-        let test = view.is_pattern_expr(lhs).ok_or("missing is")?;
-        assert!(test.in_condition_chain);
-        let Pat::TupleStruct { elems, .. } = view.pat(test.pat).map_err(test_error)? else { return Err(src.into()) };
-        let &[binding] = view.ids(elems).map_err(test_error)? else { return Err(src.into()) };
-        let Expr::Binary { op: BinOp::Gt, lhs: read, .. } = view.expr(rhs).map_err(test_error)? else { return Err(src.into()) };
-        for id in [read, first.body] {
-            let Expr::Local { pat, .. } = view.expr(id).map_err(test_error)? else { return Err(src.into()) };
-            assert_eq!(pat, PatId(binding));
-        }
-        assert!(matches!(view.expr(next.body).map_err(test_error)?, Expr::Path(_)));
-        Ok(())
-    })
-}
 
-#[test]
-fn is_pattern_bindings_follow_positive_condition_chains() -> Result<(), alloc::string::String> {
-    use body::{Arm, Expr, ExprId, Lit, Pat};
 
-    for (src, lets, matches, local_reads) in [
-        ("fn f() { if x is Some(v) && v > 0 { v } else { v }; v }", 1, 0, 2),
-        ("fn f() { while iter.next() is Some(v) && !v.done() { v; } v }", 1, 0, 2),
-        ("fn f() { let ok = tok is (A | B); ok }", 0, 1, 0),
-        ("fn f() { let ok = tok is A | B; ok }", 0, 1, 0),
-        ("fn f() { if !(x is Some(v)) { v } else { v } }", 0, 1, 0),
-        ("fn f() { if a is Some(v) || b is Some(y) { v } }", 0, 2, 0),
-        ("fn f() { if a is Some(v) && check(v) || fallback { v } }", 0, 1, 0),
-        ("fn f() { if (a is Some(v) && b is Some(y)) || fallback { v } }", 0, 2, 0),
-        ("fn f() { match t { _ if x is Some(v) && v > 0 => v, _other => 0 } }", 1, 0, 2),
-        ("fn f() { if (a is Some(v)) && check(v) { v } else { v } }", 1, 0, 2),
-        ("fn f() { if let Some(v) = x { v }; match y { None => false } }", 0, 0, 1),
-    ] {
-        check_replayed_body(src, |view| {
-            let mut observed = (0, 0, 0);
-            let count = u32::try_from(view.exprs.len()).map_err(test_error)?;
-            for id in (0..count).map(ExprId) {
-                let expr = view.expr(id).map_err(test_error)?;
-                if let Expr::Local { .. } = expr {
-                    let range = view.expr_range(id).map_err(test_error)?;
-                    if view.text_at(range).map_err(test_error)? == "v" {
-                        let after_then = src.find("else").or_else(|| src.rfind("} v"));
-                        if let Some(limit) = after_then {
-                            assert!(crate::wide(range.raw().start) < limit, "binding escaped in {src}");
-                        }
-                        observed.2 += 1;
-                    }
-                }
-                let Some(info) = view.is_pattern_expr(id) else {
-                    assert!(!matches!(expr, Expr::Let { .. }) || src.contains("if let"), "{src}");
-                    continue;
-                };
-                if info.in_condition_chain {
-                    assert_eq!(expr, Expr::Let { pat: info.pat, init: info.scrutinee });
-                    observed.0 += 1;
-                } else {
-                    let Expr::Match { scrutinee, arms, source: body::MatchSource::Elvis } = expr else { return Err(src.into()) };
-                    assert_eq!(scrutinee, info.scrutinee);
-                    assert!(scrutinee.0 < id.0);
-                    let &[yes, no] = view.rows(arms).map_err(test_error)? else { return Err(src.into()) };
-                    let yes = Arm::decode(yes).map_err(test_error)?;
-                    let no = Arm::decode(no).map_err(test_error)?;
-                    assert_eq!(yes.pat, info.pat);
-                    assert_eq!(view.pat(no.pat).map_err(test_error)?, Pat::Wild);
-                    for (arm, result) in [(yes, true), (no, false)] {
-                        assert!(arm.body.0 < id.0);
-                        assert_eq!(arm.guard, None);
-                        assert_eq!(view.expr(arm.body).map_err(test_error)?, Expr::Lit(Lit::Bool(result)));
-                    }
-                    observed.1 += 1;
-                }
-            }
-            assert_eq!(observed, (lets, matches, local_reads), "{src}");
-            Ok(())
-        })?;
-    }
-    Ok(())
-}
 
-#[test]
-fn direct_parameter_defaults_survive_signature_and_body_replay() -> Result<(), alloc::string::String> {
-    use body::{Param, ParamFlags, RowIdx};
 
-    let src = "fn connect(host: Url, timeout: u64 = 5000) { timeout }";
-    let check = |view: body::ZirBodyView<'_>| -> Result<(), alloc::string::String> {
-        let list = view.fn_param_rows().ok_or("missing parameter rows")?;
-        let &[host, timeout] = view.rows(list).map_err(test_error)? else { return Err(src.into()) };
-        let host = Param::decode(host).map_err(test_error)?;
-        let timeout = Param::decode(timeout).map_err(test_error)?;
-        assert!(!host.flags.contains(ParamFlags::HAS_DEFAULT));
-        assert!(timeout.flags.contains(ParamFlags::HAS_DEFAULT));
-        assert_eq!(timeout.lifetime, None);
-        assert_eq!(view.param_default(RowIdx(list.start)), None);
-        let index = RowIdx(list.start.checked_add(1).ok_or("parameter index")?);
-        let value = view.param_default(index).ok_or("missing timeout")?;
-        assert_eq!(view.text_at(value).map_err(test_error)?, "5000");
-        Ok(())
-    };
-    check_replayed_signature(src, check)?;
-    check_replayed_body(src, check)
-}
 
-#[test]
-fn malformed_parameter_defaults_report_syntax_without_capturing_a_value() -> Result<(), alloc::string::String> {
-    use body::{DiagKind, Expr, ExprId, Param, ParamFlags, RowIdx};
 
-    let src = "fn f(x: u8 = 1 + ) {}";
-    let ext = Extensions::BLAZE_2027;
-    let signature = body::lower_signature_with_extensions(
-        src, body::Edition::E2024, ext, &mut TestCfg,
-    ).map_err(test_error)?;
-    let lowered = body::lower_body_with_extensions(
-        src, body::Edition::E2024, ext, &mut TestCfg, &mut body::NoModule,
-    ).map_err(test_error)?;
-    for view in [signature.view(), lowered.view()] {
-        assert!(view.diags().any(|d| matches!(d, Ok(d) if d.kind == DiagKind::Syntax)));
-        let params = view.fn_param_rows().ok_or("missing parameters")?;
-        let &[row] = view.rows(params).map_err(test_error)? else { return Err(src.into()) };
-        let param = Param::decode(row).map_err(test_error)?;
-        assert!(!param.flags.contains(ParamFlags::HAS_DEFAULT));
-        assert_eq!(view.param_default(RowIdx(params.start)), None);
-    }
-    assert!(signature.view().exprs.is_empty());
-    let view = lowered.view();
-    let (root, _) = view.body().ok_or("missing body")?;
-    assert_eq!(view.exprs.len(), 1);
-    assert_eq!(root, ExprId(0));
-    assert!(matches!(view.expr(root).map_err(test_error)?, Expr::Block { tail: None, .. }));
-    Ok(())
-}
 
-#[test]
-fn parameter_defaults_stay_out_of_the_executable_body() -> Result<(), alloc::string::String> {
-    use body::{Expr, ExprId, RowIdx};
 
-    for default in ["5000", "{ let n = 50; n * 100 }"] {
-        let src = std::format!("fn f(x: u64 = {default}) {{}}");
-        let check = |view: body::ZirBodyView<'_>| -> Result<(), alloc::string::String> {
-            let params = view.fn_param_rows().ok_or("missing parameters")?;
-            let range = view.param_default(RowIdx(params.start)).ok_or("missing default")?;
-            assert_eq!(view.text_at(range).map_err(test_error)?, default);
-            Ok(())
-        };
-        check_replayed_signature(&src, |view| {
-            assert!(view.exprs.is_empty());
-            check(view)
-        })?;
-        check_replayed_body(&src, |view| {
-            let (root, _) = view.body().ok_or("missing body")?;
-            assert_eq!(view.exprs.len(), 1);
-            assert_eq!(root, ExprId(0));
-            assert!(matches!(view.expr(root), Ok(Expr::Block { tail: None, .. })));
-            check(view)
-        })?;
-    }
-    Ok(())
-}
+
+
+
+
+
+
 
 
 

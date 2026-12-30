@@ -238,8 +238,8 @@ fn ordinary_identifiers_and_blaze_only_syntax() {
         "struct S(pub (T));",
         "struct S(pub (T), u32);",
         "struct S(pub(crate) u32);",
-        "struct S(pub(pkg) u32);",
-        "pub(pkg) fn f() {}",
+        "struct S(pub(crate) u32);",
+        "pub(crate) fn f() {}",
         "pub(in pkg) fn f() {}",
     ] {
         lang_2040::blaze_nodes(src, |_, _| {});
@@ -260,7 +260,7 @@ fn ordinary_identifiers_and_blaze_only_syntax() {
 }
 
 #[test]
-fn tuple_field_is_can_name_a_type_or_start_a_refinement() {
+fn tuple_field_is_can_name_a_type() {
     use crate::SyntaxKind::{MACRO_TYPE, PAREN_TYPE, PATH_TYPE, PATTERN_TYPE, VISIBILITY_INNER};
 
     for &(source, expected) in crate::grammar::TUPLE_FIELD_IS_CASES {
@@ -283,36 +283,11 @@ fn check_blaze_error(text: &str) {
     assert!(rejected, "{text}");
 }
 
-#[test]
-fn is_patterns_leave_joint_inequality_to_the_binary_expression() {
-    for (source, pattern) in [
-        ("fn f() { let ok = x is E::A != flag; }", "PATH_PAT"),
-        ("fn f() { let ok = x is Foo != bar; }", "IDENT_PAT"),
-    ] {
-        let tree = lang_2040::blaze_lines(source);
-        for node in ["BIN_EXPR", "LET_EXPR", "NEQ \"!=\""] {
-            assert_eq!(tree.iter().filter(|line| *line == node).count(), 1, "{tree:#?}");
-        }
-        assert!(has_run(&tree, &["IS_KW \"is\"", "WHITESPACE \" \"", pattern]), "{tree:#?}");
-        assert!(!tree.iter().any(|line| line == "MACRO_PAT"));
-    }
-}
 
-#[test]
-fn inclusive_is_ranges_require_an_upper_bound() {
-    for range in ["1..=", "1...", "..="] {
-        for expression in [format!("(x is {range})"), format!("x is {range} || ready")] {
-            let source = format!("fn f() {{ let ok = {expression}; }}");
-            let mut errors = Vec::new();
-            lang_2040::blaze_steps(&source, |step| {
-                if let crate::StrStep::Error { msg, .. } = step {
-                    errors.push(msg.to_owned());
-                }
-            });
-            assert_eq!(errors, ["expected an upper bound for an inclusive range pattern"], "{source}");
-        }
-    }
-}
+
+
+
+
 
 #[test]
 fn retired_return_type_pattern_ranges_are_rejected() { assert!(!parse_errors_only(TopEntryPoint::SourceFile, "fn f() -> u32 is 1..requires::MAX { 1 }").is_empty()); }
@@ -331,30 +306,8 @@ fn not_null_requires_a_pattern_type() {
     assert!(tree.iter().any(|line| line == "NOT_NULL"), "{tree:#?}");
 }
 
-#[test]
-fn direct_parameter_defaults_belong_to_function_definitions() {
-    for text in [
-        "fn connect(host: Url, timeout: u64 = 5000) {}",
-        "trait Api { fn connect(&self, timeout: u64 = choose(1, 2)); }",
-        "fn f(x: u32 = 4, y: u32 = { 2 + 3 }) {}",
-    ] {
-        let tree = lang_2040::blaze_lines(text);
-        assert!(tree.iter().any(|line| line == "PARAM"), "{text}: {tree:#?}");
-        assert!(tree.iter().any(|line| line == "EQ \"=\""), "{text}: {tree:#?}");
-    }
-    for text in [
-        "fn f(x: i32 = ) {}",
-        "fn f(x: i32 = , y: i32) {}",
-        "fn f(self: T = value) {}",
-        "fn f(_: T = value) {}",
-        "fn f((x, y): Pair = value) {}",
-        "fn f(args: ... = value) {}",
-        "type F = fn(x: u32 = 1);",
-        "fn f() { let c = |x: u32 = 1| x; }",
-    ] {
-        check_blaze_error(text);
-    }
-}
+
+
 
 #[test]
 fn receiver_view_projections_are_single_field_names() {

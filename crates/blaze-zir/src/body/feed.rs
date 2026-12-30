@@ -628,8 +628,7 @@ impl<'z> ZirFeed<'z> {
                         words
                     };
                     let mut adapted = alloc::vec::Vec::<u32>::new();
-                    let comptime = self.zir.extensions != parser::Extensions::ALL_BLAZE
-                        && crate::fingerprint::has_comptime_qualifier(self.zir, usize::try_from(self.item).ok()?);
+                    let comptime = false;
                     let input = crate::syntax::metatype_tokens(
                         Tokens::new(&words, true), &words, true, self.zir.extensions, comptime, &mut adapted,
                     ).with_verification(m.verification());

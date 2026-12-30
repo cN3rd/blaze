@@ -401,14 +401,6 @@ fn expr_bp_here<S: Sink>(
         }
         // Like a comparison, but the right operand is a pattern. Its single
         // bars belong to the pattern, while a joint `||` continues this loop.
-        if bp <= 6 && p.at_contextual_kw(IS_KW) && p.blaze_enabled_at(0) {
-            let m = lhs.precede(p);
-            p.bump_remap(IS_KW);
-            patterns::is_pattern(p, r.forbid_structs);
-            lhs = m.complete(p, LET_EXPR);
-            blocklike = BlockLike::NotBlock;
-            continue;
-        }
         let is_range = p.at(DOT2) || p.at(DOT2EQ);
         let (op_bp, op, associativity) = current_op(p);
         if op_bp < bp {
@@ -892,7 +884,6 @@ fn path_expr<S: Sink>(p: &mut Parser<'_, S>, r: Restrictions) -> (CompletedMarke
 /// body) it never asks, so those stay blocks under the extension too.
 pub(super) fn at_record_value<S: Sink>(p: &Parser<'_, S>) -> bool {
     p.at(L_CURLY)
-        && p.records_gate()
         && ((p.nth(1) == IDENT
             && (p.nth(2) == COMMA || p.nth(2) == COLON && p.nth(3) != COLON))
             || (p.nth(1) == DOT && p.nth(2) == DOT && p.nth(3) == R_CURLY))
@@ -978,7 +969,7 @@ pub(crate) fn record_expr_field_list<S: Sink>(p: &mut Parser<'_, S>) {
                 // `..expr` spreads and explicit fields in any order (`.{ ..a, ..b, c: 3 }`),
                 // while plain Rust FRU (`S { ..x, }`) and bare `..` followed by `,` keep
                 // their exact existing diagnostic.
-                let allow_comma = p.records_gate() && !p.at(COMMA);
+                let allow_comma = false;
                 expr(p);
 
                 if p.at(COMMA) && !allow_comma {

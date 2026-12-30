@@ -198,7 +198,7 @@ pub(super) fn atom_expr<S: Sink>(
         p.bump(MOVE_KW);
         stmt_list(p);
         m.complete(p, BLOCK_EXPR)
-    } else if kind == DOT && la == L_CURLY && p.records_gate() {
+    } else if kind == DOT && la == L_CURLY && false {
         // An explicit record value, including forms that also have a block spelling.
         let m = p.start();
         p.bump(DOT);
@@ -833,7 +833,7 @@ fn starts_record_literal<S: Sink>(p: &Parser<'_, S>) -> bool {
         return !p.nth_at(2, DOT2EQ) && !p.nth_at(4, SEMICOLON);
     }
     p.nth(2) == R_CURLY
-        || (p.nth(2) == IDENT && p.nth(3) == R_CURLY && !p.blaze_enabled_at(0))
+        || (p.nth(2) == IDENT && p.nth(3) == R_CURLY)
         || (p.nth(2) == POUND && p.nth(3) == L_BRACK)
         || (matches!(p.nth(2), IDENT | INT_NUMBER)
             && (p.nth(3) == COMMA || (p.nth(3) == COLON && !p.nth_at(3, COLON2))))
@@ -983,7 +983,7 @@ pub(crate) fn match_arm_list<S: Sink>(p: &mut Parser<'_, S>) {
 
     while !p.at(EOF) && !p.at(R_CURLY) {
         // Under `#![blaze::records]` a `{` here opens an arm's record pattern.
-        if p.at(L_CURLY) && !p.records_gate() {
+        if p.at(L_CURLY) {
             error_block(p, "expected match arm");
             continue;
         }

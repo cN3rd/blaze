@@ -2008,7 +2008,7 @@ pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     let at = Enclosing { item, owner, krate, module: head.module, text, marks: None };
     let site = Site::from_head(at, head_key, head);
     let subst_slice = param_subst.map(|(_, args)| args);
-    let mut body = lower_at(names, prepared, keys, store, site, into, subst_slice, parser::Extensions::RECORDS)?;
+    let mut body = lower_at(names, prepared, keys, store, site, into, subst_slice, parser::Extensions::NONE)?;
     body.expanded_text = Some(text);
     if let Some((orig, args)) = param_subst {
         let kept_args = <[_]>::to_vec(args);

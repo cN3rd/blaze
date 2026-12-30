@@ -694,31 +694,13 @@ mod extensions_tests {
     }
 
     #[test]
-    fn outline_surface_digest_changes_for_each_new_extension_bit() {
+    fn outline_surface_digest_tracks_rust_names_not_types_or_edition() {
         let mut scratch = OutlineScratch::new();
         let plain = "fn f(x: &u32) {}\n";
-        let sets = [
-            Extensions::NONE,
-            Extensions::UNIQ,
-            Extensions::ERROR_UNIONS,
-            Extensions::RECORDS,
-            Extensions::COMPUTE,
-            Extensions::NUMERIC,
-            Extensions::SCHEDULE,
-            Extensions::ENUM_LITERALS,
-            Extensions::BLAZE_2027,
-        ];
-        let surfaces = sets.map(|ext| {
-            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, ext).surface()
-        });
-        for i in 0..sets.len() {
-            for j in (i + 1)..sets.len() {
-                assert_ne!(
-                    surfaces[i], surfaces[j],
-                    "Outline::surface() must differ between {:?} and {:?}",
-                    sets[i], sets[j],
-                );
-            }
-        }
+        let surface = scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE).surface();
+        assert_eq!(surface, scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE).surface());
+        assert_ne!(surface, scratch.outline_with_extensions(plain, Edition::E2021, Bodies::Skipped, Extensions::NONE).surface());
+        assert_eq!(surface, scratch.outline_with_extensions("fn f(x: &mut u32) {}", Edition::E2024, Bodies::Skipped, Extensions::NONE).surface());
+        assert_ne!(surface, scratch.outline_with_extensions("fn g(x: &u32) {}", Edition::E2024, Bodies::Skipped, Extensions::NONE).surface());
     }
 }

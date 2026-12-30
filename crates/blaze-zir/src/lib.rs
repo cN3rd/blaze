@@ -887,7 +887,7 @@ impl ZirFile {
             }
             Ok(())
         })?;
-        let comptime = self.extensions != Extensions::ALL_BLAZE && fingerprint::has_comptime_qualifier(parent, i);
+        let comptime = false;
         let file = lower::lower_tokens(file, parser::TopEntryPoint::Expr, comptime)?;
         Ok(ZirSlab { file })
     }

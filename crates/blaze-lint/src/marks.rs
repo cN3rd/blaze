@@ -148,7 +148,7 @@ impl LintLevels {
 /// What a module file is under ([`RootMarks::inherited`] of the file that declares it: its crate
 /// root, or a module file, whose marks are its own crate's joined with its own top, so a
 /// module's `#![allow(..)]` reaches its submodules as in Rust): the lint levels and the
-/// crate-wide marks (`no_std`, a core, a driver, a trust of `unsafe`, `uniq`, a module declared
+/// crate-wide marks (`no_std`, a core, a driver, a trust of `unsafe`, a module declared
 /// in test code), never a file mark (an escape hatch is one counted file). A crate root is under
 /// none: its marks are [`RootMarks::read`] of its own text, `#![no_std]` included; so is an
 /// integration test (`tests/it.rs`), its own crate's root.
@@ -198,8 +198,6 @@ pub struct RootMarks {
     pub driver: bool,
     /// `#![blaze::trust(unsafe, reason = "..")]`: the crate root explains why it uses `unsafe`.
     pub trust_unsafe: bool,
-    /// `#![blaze::uniq]`: crate uses `&uniq` / `ref uniq`, turning on `blaze::mut_ref` deprecation.
-    pub uniq: bool,
     /// `#![blaze::constant_time]`: code under it is verified constant-time (enables `blaze::constant_time`).
     pub constant_time: bool,
     /// The module was declared in test code by its parent ([`CrateMarks::in_test`]): never read
@@ -219,7 +217,6 @@ impl RootMarks {
         sans_io: false,
         driver: false,
         trust_unsafe: false,
-        uniq: false,
         constant_time: false,
         declared_test: false,
         levels: LintLevels::NONE,
@@ -267,7 +264,6 @@ impl RootMarks {
             sans_io: self.sans_io || file.sans_io,
             driver: self.driver || file.driver,
             trust_unsafe: self.trust_unsafe || file.trust_unsafe,
-            uniq: self.uniq || file.uniq,
             constant_time: self.constant_time || file.constant_time,
             declared_test: self.declared_test,
             levels: self.levels.under(file.levels),
@@ -298,8 +294,7 @@ impl RootMarks {
             out[at] = levels[at];
             at += 1;
         }
-        out[LintLevels::KEY_BYTES] = flag(self.uniq)
-            | flag(self.no_std) << 1
+        out[LintLevels::KEY_BYTES] = flag(self.no_std) << 1
             | flag(self.sans_io) << 2
             | flag(self.driver) << 3
             | flag(self.trust_unsafe) << 4
@@ -331,7 +326,7 @@ impl RootMarks {
     }
 
     /// `base` and the token rules the marks ask for: each untyped rule whose lint is warned, denied or
-    /// forbidden, `sans-io-core` in a core, `mut-ref` when `uniq` is set, and `constant-time` in
+    /// forbidden, `sans-io-core` in a core, and `constant-time` in
     /// a constant-time crate/mod. Allowed rules still run at [`Level::Off`].
     pub const fn rules(&self, base: RuleSet) -> RuleSet {
         let mut rules = base;
@@ -346,9 +341,6 @@ impl RootMarks {
         }
         if self.sans_io {
             rules = rules.with(Rule::SansIoCore);
-        }
-        if self.uniq {
-            rules = rules.with(Rule::MutRef);
         }
         if self.constant_time {
             rules = rules.with(Rule::ConstantTime);
@@ -390,7 +382,6 @@ impl RootMarks {
             "blaze" => match blaze_path(sig) {
                 Some("sans_io") if peek_is(sig, TokenKind::CloseBracket) => self.sans_io = true,
                 Some("driver") if peek_is(sig, TokenKind::CloseBracket) => self.driver = true,
-                Some("uniq") if peek_is(sig, TokenKind::CloseBracket) => self.uniq = true,
                 Some("constant_time") if peek_is(sig, TokenKind::CloseBracket) => self.constant_time = true,
                 Some("trust") if peek_is(sig, TokenKind::OpenParen) => {
                     if trust_unsafe(sig) && peek_is(sig, TokenKind::CloseBracket) {

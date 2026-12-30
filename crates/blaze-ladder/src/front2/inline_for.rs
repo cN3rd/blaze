@@ -5419,7 +5419,7 @@ pub extern \"C\" fn main() -> i32 {
         let Ok(lowered) = blaze_zir::body::lower_body_with_extensions(
             src,
             Edition::E2024,
-            parser::Extensions::RECORDS,
+            parser::Extensions::NONE,
             &mut cfg,
             &mut values,
         ) else {
@@ -5862,7 +5862,7 @@ pub extern \"C\" fn main() -> i32 {
         let Ok(lowered) = blaze_zir::body::lower_body_with_extensions(
             src,
             Edition::E2024,
-            parser::Extensions::RECORDS,
+            parser::Extensions::NONE,
             &mut cfg,
             &mut values,
         ) else {

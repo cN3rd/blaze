@@ -298,14 +298,6 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         if let Some(prefix) = self.prefix(krate) {
             self.cell(NameCell::Extensions { krate: prefix });
             self.root(krate);
-            // Individual extensions have the same Extensions cell. Without a root feature, only
-            // the written attribute distinguishes their verification gates. Track
-            // both sides of that transition without reading the entire Items section.
-            if syntax.0 == parser::Extensions::ALL_BLAZE
-                && self.records.has_feature(krate, "blaze_verify") != Some(true)
-            {
-                self.reads.read(TableRead::File { krate: prefix, file: 0 });
-            }
         }
         syntax
     }

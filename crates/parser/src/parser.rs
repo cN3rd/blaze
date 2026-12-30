@@ -62,24 +62,11 @@ impl ParserFlags {
     /// whole file or expansion, where `T is` was never valid; false for a macro fragment
     /// (`$t:ty`), so a `macro_rules!` matcher takes exactly the tokens it took before.
     const BARE_PATTERN_TYPES: Self = Self(1 << 2);
-    /// Whether a type here may be an error union `A | B` (`#![blaze::error_unions]`): whether
-    /// some token of the input has the extension, off while a type is read where Rust lets a
-    /// `|` follow one (a closure's parameters, after `as`)
-    /// ([`Parser::with_unions`]). The `|` itself must have it ([`Parser::union_bar_gate`]).
-    const UNIONS: Self = Self(1 << 3);
-    /// Suppress recursion within a member without losing the enclosing delimiter policy.
-    const UNION_MEMBER: Self = Self(1 << 4);
     /// Whether the type being read is the base of a `builtin#pattern_type(T is PAT)`
     /// (`core::pattern_type!`), outside any delimiter within it: there the `is` after a path is
     /// the builtin's own, never a bare pattern type's, so `u8 is 1..` and `*const T is !null`
     /// are read as rustc reads them ([`Parser::with_pattern_base`]).
     const PATTERN_BASE: Self = Self(1 << 5);
-    /// Whether an `IDENT_PAT` or `WILDCARD_PAT` may carry a union member type ascription
-    /// (`Err(e: FsError)`, `Err(_: Stopped)`, `match e { x: FsError => .. }` under
-    /// `#![blaze::error_unions]`). Enabled inside `match` arms and nested pattern delimiters
-    /// (tuples, tuple structs, slices, parens); false at top-level `let`, `fn`, and closure
-    /// parameter bindings where `:` belongs to the surrounding item.
-    const TYPED_PATS: Self = Self(1 << 6);
     /// Whether the type being parsed is the outer return type of a `fn` or `fn(...)` pointer
     /// right after `->`, outside any delimiter: there `! {Alloc}` / `! E` belongs to the
     /// enclosing function's effect row, not a `MACRO_TYPE` (`Parser::with_ret_type`).
@@ -205,7 +192,6 @@ impl<'t, S: Sink> Parser<'t, S> {
         let mut flags = ParserFlags::default();
         flags.set(ParserFlags::OUTLINE, outline);
         flags.set(ParserFlags::BARE_PATTERN_TYPES, true);
-        flags.set(ParserFlags::UNIONS, inp.any_extensions().error_unions());
         Parser {
             inp,
             pos: 0,
@@ -278,16 +264,7 @@ impl<'t, S: Sink> Parser<'t, S> {
 
     /// Whether a type parsed here may be an error union `A | B`.
     pub(crate) fn unions(&self) -> bool {
-        self.flags.has(ParserFlags::UNIONS) && !self.flags.has(ParserFlags::UNION_MEMBER)
-    }
-
-    pub(crate) fn with_union_member(&mut self, parse: impl FnOnce(&mut Parser<'t, S>)) {
-        self.with_flag(ParserFlags::UNION_MEMBER, true, parse);
-    }
-
-    pub(crate) fn blaze_enabled_at(&self, offset: usize) -> bool {
-        let pos = self.pos.saturating_add(offset);
-        pos < self.inp.len() && !self.inp.extensions_at(pos).is_none()
+        false
     }
 
     /// Whether the token at this offset, the `|` after a type, is of a crate that says
@@ -295,29 +272,6 @@ impl<'t, S: Sink> Parser<'t, S> {
     /// crate wrote (a macro's own, expanded here) ends the type, as in Rust.
     pub(crate) fn union_bar_gate(&self, offset: usize) -> bool {
         let _ = offset;
-        false
-    }
-
-    /// Whether the current token, a `{`, is of a crate that says `#![blaze::records]`: only then
-    /// does the grammar read it as a record type, value or pattern
-    /// (docs/plan/design/records.md). A `{` another crate wrote (a macro's own, expanded
-        /// here) is Rust's.
-    pub(crate) fn records_gate(&self) -> bool {
-        false
-    }
-
-    /// Whether the current token is of a crate that says `#![blaze::compute]`: only then does the
-    /// grammar read pure parallel comprehensions (`for [i: N] { ... }`), algebraic reductions
-    /// (`sum[k: K](...)`), and multi-index tensor accesses (`a[i, k]`).
-    pub(crate) fn compute_enabled(&self) -> bool {
-        let _ = self;
-        false
-    }
-
-    /// Whether the current token is of a crate that says `#![blaze::numeric]`: only then does the
-    /// grammar read lexical numeric contracts (`with numeric(...) { ... }`).
-    pub(crate) fn numeric_enabled(&self) -> bool {
-        let _ = self;
         false
     }
 
@@ -341,7 +295,7 @@ impl<'t, S: Sink> Parser<'t, S> {
     /// Whether `re"..."` / `re#"..."#` regex pattern literals are enabled at the current token
     /// (Blaze editions / extension-enabled files; never enabled on plain Rust `2015`..`2024`).
     pub(crate) fn regex_pat_gate(&self) -> bool {
-        !self.inp.extensions_at(self.pos).is_none()
+        false
     }
 
     /// Whether the parser is currently inside a `comptime for` block of an `impl`.
@@ -364,13 +318,14 @@ impl<'t, S: Sink> Parser<'t, S> {
     /// Whether a typed binding pattern (`e: FsError`, `_: Stopped`) is permitted here under
     /// `#![blaze::error_unions]`.
     pub(crate) fn typed_pat_gate(&self) -> bool {
-        self.flags.has(ParserFlags::TYPED_PATS) && self.inp.extensions_at(self.pos).error_unions()
+        false
     }
 
     /// Runs `parse` with typed binding patterns allowed or disallowed, then restores the prior
     /// setting.
     pub(crate) fn with_typed_pats(&mut self, allowed: bool, parse: impl FnOnce(&mut Parser<'t, S>)) {
-        self.with_flag(ParserFlags::TYPED_PATS, allowed, parse);
+        let _ = allowed;
+        parse(self)
     }
 
     /// Runs `parse` with error unions allowed (`true`, inside a delimiter: only when some
@@ -386,8 +341,6 @@ impl<'t, S: Sink> Parser<'t, S> {
             self.flags.set(ParserFlags::IN_CAST, false);
             self.flags.set(ParserFlags::GENERIC_CLOSER, false);
         }
-        self.flags.set(ParserFlags::UNIONS, allowed && self.inp.any_extensions().error_unions());
-        self.flags.set(ParserFlags::UNION_MEMBER, false);
         parse(self);
         let reported = self.flags.has(ParserFlags::UNWIND_REPORTED);
         self.flags = before;
@@ -425,9 +378,7 @@ impl<'t, S: Sink> Parser<'t, S> {
     /// Runs `parse` on the outer return type of a `fn` or `fn(...)` pointer right after `->`:
     /// until a delimiter opens, a spaced `! {Effects}` can be a Blaze effect row.
     pub(crate) fn with_ret_type(&mut self, parse: impl FnOnce(&mut Parser<'t, S>)) {
-        let member = self.flags.replace(ParserFlags::UNION_MEMBER, false);
         self.with_flag(ParserFlags::RET_TYPE, true, parse);
-        self.flags.set(ParserFlags::UNION_MEMBER, member);
     }
 
     /// In an outline, the number of tokens of the `fn` body at the current `{` when it can be

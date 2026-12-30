@@ -335,12 +335,8 @@ impl UnsafeHazardSet {
     }
 }
 
-/// blaze's syntax extensions a crate turns on with a crate attribute, which change what the
-/// parser accepts (docs/plan/design/edition.md): with none on, the parser is Rust's, error
-/// for error. A file's tree is a function of its text, its [`Edition`] and this set, and every
-/// key of a parse holds all three (the `span` crate's `EditionedFileId` carries the set beside
-/// the edition). Each bit is one extension; the set is closed, and an unknown bit is refused
-/// when read back ([`Extensions::from_bits`]).
+/// The empty syntax-extension set retained in parse keys and token records. Rust 2024 has no
+/// syntax switches; nonzero persisted masks are rejected.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Extensions {
     bits: u8,
@@ -349,54 +345,8 @@ pub struct Extensions {
 impl Extensions {
     /// No extension: Rust's syntax.
     pub const NONE: Extensions = Extensions { bits: 0 };
-    /// `#![blaze::uniq]`: `&uniq T`, `&'a uniq T`, `&uniq expr`, `&uniq self`, `ref uniq x`
-    /// and the pattern `&uniq pat` are the unique reference, spelled for what it guarantees; each is exactly
-    /// its `mut` spelling from the syntax tree on (docs/plan/design/edition.md, change 10).
-    pub const UNIQ: Extensions = Extensions { bits: 1 << 0 };
-    /// `#![blaze::error_unions]`: `A | B` in type position (docs/plan/design/edition.md,
-    /// change 2).
-    pub const ERROR_UNIONS: Extensions = Extensions { bits: 1 << 1 };
-    /// `#![blaze::records]`: the record type `{ a: T, b: U }`, the record value
-    /// `{ a: x, b: y }`, the record pattern `{ a, b: p, .. }` and a record parameter's field
-    /// defaults (docs/plan/design/records.md; docs/plan/design/edition.md, change 4).
-    pub const RECORDS: Extensions = Extensions { bits: 1 << 2 };
-    /// `#![blaze::compute]`: pure parallel comprehensions `for [i: N]` and algebraic
-    /// reductions `sum[k: K]`.
-    pub const COMPUTE: Extensions = Extensions { bits: 1 << 3 };
-    /// `#![blaze::numeric]`: lexical `with numeric(...)` contracts.
-    pub const NUMERIC: Extensions = Extensions { bits: 1 << 4 };
-    /// `#![blaze::schedule]`: verified `#[blaze::schedule(...)]` lowering blocks.
-    pub const SCHEDULE: Extensions = Extensions { bits: 1 << 5 };
-    /// `#![blaze::enum_literals]`: inferred enum variant literals and patterns (`.Variant`,
-    /// `.Variant(args...)`, `.Variant { fields... }`), enabled by default on `blaze-2026.11`.
-    pub const ENUM_LITERALS: Extensions = Extensions { bits: 1 << 6 };
-    /// Every finished Blaze 2040 syntax extension enabled by default under all Blaze editions
-    /// (`blaze-2026.11` and `blaze-2027`).
-    pub const ALL_BLAZE: Extensions = Extensions {
-        bits: Self::UNIQ.bits
-            | Self::ERROR_UNIONS.bits
-            | Self::RECORDS.bits
-            | Self::COMPUTE.bits
-            | Self::NUMERIC.bits
-            | Self::SCHEDULE.bits
-            | Self::ENUM_LITERALS.bits,
-    };
-    /// Every blaze syntax extension.
-    pub const BLAZE_2027: Extensions = Self::ALL_BLAZE;
-    /// Every extension, in bit order: what a test walks to cover each set.
-    pub const ALL: [Extensions; 7] = [
-        Extensions::UNIQ,
-        Extensions::ERROR_UNIONS,
-        Extensions::RECORDS,
-        Extensions::COMPUTE,
-        Extensions::NUMERIC,
-        Extensions::SCHEDULE,
-        Extensions::ENUM_LITERALS,
-    ];
-    /// How many low bits the set takes: one per extension.
-    pub const BITS: u32 = Self::KNOWN.count_ones();
-    /// Every bit some extension has.
-    const KNOWN: u8 = Self::ALL_BLAZE.bits;
+    /// No known syntax-extension bits remain.
+    pub const BITS: u32 = 0;
 
     /// The set as one byte, for a key or an encoding, as [`Extensions::from_bits`] reads it
     /// back.
@@ -406,10 +356,7 @@ impl Extensions {
 
     /// The set of `bits`, or `None` when a bit is no extension's.
     pub const fn from_bits(bits: u8) -> Option<Extensions> {
-        match bits & !Self::KNOWN {
-            0 => Some(Extensions { bits }),
-            _ => None,
-        }
+        if bits == 0 { Some(Self::NONE) } else { None }
     }
 
     /// Both sets' extensions.
@@ -423,40 +370,6 @@ impl Extensions {
         self.bits == 0
     }
 
-    /// Whether `#![blaze::uniq]` is on.
-    pub const fn uniq(self) -> bool {
-        self.bits & Self::UNIQ.bits != 0
-    }
-
-    /// Whether `#![blaze::error_unions]` is on.
-    pub const fn error_unions(self) -> bool {
-        self.bits & Self::ERROR_UNIONS.bits != 0
-    }
-
-    /// Whether `#![blaze::records]` is on.
-    pub const fn records(self) -> bool {
-        self.bits & Self::RECORDS.bits != 0
-    }
-
-    /// Whether `#![blaze::compute]` is on.
-    pub const fn compute(self) -> bool {
-        self.bits & Self::COMPUTE.bits != 0
-    }
-
-    /// Whether `#![blaze::numeric]` is on.
-    pub const fn numeric(self) -> bool {
-        self.bits & Self::NUMERIC.bits != 0
-    }
-
-    /// Whether `#![blaze::schedule]` is on.
-    pub const fn schedule(self) -> bool {
-        self.bits & Self::SCHEDULE.bits != 0
-    }
-
-    /// Whether `#![blaze::enum_literals]` is on (enabled by default on Blaze editions).
-    pub const fn enum_literals(self) -> bool {
-        self.bits & Self::ENUM_LITERALS.bits != 0
-    }
 }
 
 /// Source file extensions recognized by Blaze: `.rs`.
@@ -556,7 +469,7 @@ mod tests {
 
     #[test]
     fn verification_is_separate_from_token_extensions() {
-        assert_eq!(Extensions::BITS, 7);
+        assert_eq!(Extensions::BITS, 0);
         assert_eq!(VerificationEnabled::default(), VerificationEnabled::Disabled);
         assert_eq!(VerificationEnabled::from_bool(false), VerificationEnabled::Disabled);
         assert_eq!(VerificationEnabled::from_bool(true), VerificationEnabled::Enabled);
@@ -567,42 +480,14 @@ mod tests {
     /// What `args` prints, inline: no test here prints past 128 bytes, and one that did is
     /// refused by name rather than cut.
     #[test]
-    fn extensions_all_seven_bits_round_trip() -> Result<(), &'static str> {
-        assert_eq!(Extensions::ALL.len(), 7);
-        assert_eq!(Extensions::BITS, 7);
+    fn retired_extension_bits_are_rejected() {
+        assert_eq!(Extensions::BITS, 0);
         assert!(Extensions::NONE.is_none());
-        assert!(!Extensions::NONE.uniq());
-        assert!(!Extensions::NONE.error_unions());
-        assert!(!Extensions::NONE.records());
-        assert!(!Extensions::NONE.compute());
-        assert!(!Extensions::NONE.numeric());
-        assert!(!Extensions::NONE.schedule());
-        assert!(!Extensions::NONE.enum_literals());
-
-        for raw in 0u8..=u8::MAX {
-            if raw < (1u8 << Extensions::BITS) {
-                let ext = Extensions::from_bits(raw).ok_or("valid 7-bit mask rejected")?;
-                assert_eq!(ext.bits(), raw);
-                assert_eq!(ext.is_none(), raw == 0);
-                assert_eq!(ext.uniq(), raw & (1 << 0) != 0);
-                assert_eq!(ext.error_unions(), raw & (1 << 1) != 0);
-                assert_eq!(ext.records(), raw & (1 << 2) != 0);
-                assert_eq!(ext.compute(), raw & (1 << 3) != 0);
-                assert_eq!(ext.numeric(), raw & (1 << 4) != 0);
-                assert_eq!(ext.schedule(), raw & (1 << 5) != 0);
-                assert_eq!(ext.enum_literals(), raw & (1 << 6) != 0);
-            } else {
-                assert_eq!(Extensions::from_bits(raw), None, "upper bit {raw:#x} must be refused");
-            }
+        assert_eq!(Extensions::NONE.with(Extensions::NONE), Extensions::NONE);
+        assert_eq!(Extensions::from_bits(0), Some(Extensions::NONE));
+        for raw in 1..=u8::MAX {
+            assert_eq!(Extensions::from_bits(raw), None, "retired bit {raw:#x} must be refused");
         }
-
-        for (i, single) in Extensions::ALL.into_iter().enumerate() {
-            assert_eq!(single.bits(), 1u8 << i);
-            assert!(!single.is_none());
-            assert_eq!(single.with(Extensions::NONE), single);
-            assert_eq!(single.with(single), single);
-        }
-        Ok(())
     }
 
     /// A Rust edition is no blaze edition and no error; a `blaze-` value blaze does not know

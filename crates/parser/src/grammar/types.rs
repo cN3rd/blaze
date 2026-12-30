@@ -139,9 +139,7 @@ fn union_member<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool) -> bool {
         m.complete(p, PATTERN_TYPE);
         return true;
     }
-    let mut parsed = false;
-    p.with_union_member(|p| parsed = type_with_bounds_cond(p, allow_bounds));
-    parsed
+    type_with_bounds_cond(p, allow_bounds)
 }
 
 /// The `| B | C` of a union (`io::Error | ParseIntError`, `"GET" | "POST"`, `200 | 404`),
@@ -190,7 +188,6 @@ fn type_with_bounds_cond_here<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool
     } else if kind == UNSAFE_KW && p.nth_at(1, L_ANGLE) {
         unsafe_binder_type(p);
     } else if matches!(kind, FN_KW | UNSAFE_KW | EXTERN_KW)
-        || (kind == MOVE_KW && p.blaze_enabled_at(0))
         || (kind == IDENT && fn_ptr_modifier(p).is_some())
     {
         return fn_ptr_type(p);
@@ -208,7 +205,7 @@ fn type_with_bounds_cond_here<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool
         path_or_macro_type(p, allow_bounds);
     } else if kind == LIFETIME_IDENT && p.nth_at(1, PLUS) {
         bare_dyn_trait_type(p);
-    } else if kind == L_CURLY && p.records_gate() {
+    } else if kind == L_CURLY && false {
         p.with_unions(true, record_type);
     } else if kind == L_CURLY {
         return !p.err_recover("expected type, found `{`", TYPE_RECOVERY_SET);
@@ -279,7 +276,7 @@ fn record_type<S: Sink>(p: &mut Parser<'_, S>) {
 /// Whether the parser is at a record type (`#![blaze::records]`) where only a type can be,
 /// which [`TYPE_FIRST`] cannot say: a `{` starts a type only under the extension.
 pub(super) fn at_record_type<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.at(L_CURLY) && p.records_gate()
+    false
 }
 
 /// Whether the parser is at a record type that is a generic argument (`Vec<{ a: u8 }>`,
@@ -290,7 +287,6 @@ pub(super) fn at_record_type<S: Sink>(p: &Parser<'_, S>) -> bool {
 /// unread, the bound of [`super::expressions::at_record_value`].
 pub(super) fn at_record_type_arg<S: Sink>(p: &Parser<'_, S>) -> bool {
     p.at(L_CURLY)
-        && p.records_gate()
         && ((p.nth(1) == IDENT && p.nth(2) == COLON && p.nth(3) != COLON)
             || (p.nth_at(1, DOT2) && !p.nth_at(1, DOT2EQ))
             || (p.nth(1) == MINUS && p.nth(2) == IDENT && p.nth(3) == COMMA))
@@ -423,7 +419,7 @@ fn array_or_slice_type<S: Sink>(p: &mut Parser<'_, S>) {
 fn at_out_type<S: Sink>(p: &Parser<'_, S>) -> bool {
     p.at_contextual_kw(OUT_KW)
         && !matches!(p.nth(1), L_ANGLE | COLON | BANG | LIFETIME_IDENT)
-        && (TYPE_FIRST.contains(p.nth(1)) || (p.nth(1) == L_CURLY && p.records_gate()))
+        && TYPE_FIRST.contains(p.nth(1))
 }
 
 // test reference_type
@@ -458,9 +454,6 @@ fn infer_type<S: Sink>(p: &mut Parser<'_, S>) {
 // type D = extern "C" fn ( u8 , ... ) -> u8;
 fn fn_ptr_type<S: Sink>(p: &mut Parser<'_, S>) -> bool {
     let m = p.start();
-    // Prefix `move fn` is unambiguous. Borrow captures live inside brackets
-    // so `&fn` and `&mut fn` still produce a REF_TYPE around a function pointer.
-    let moved = p.eat(MOVE_KW);
     if let Some(modifier) = fn_ptr_modifier(p) {
         p.bump_remap(modifier);
     }
@@ -477,18 +470,6 @@ fn fn_ptr_type<S: Sink>(p: &mut Parser<'_, S>) -> bool {
         m.abandon(p);
         p.error("expected `fn`");
         return false;
-    }
-    if p.at(L_BRACK) && p.blaze_enabled_at(0) {
-        p.bump(L_BRACK);
-        if moved {
-            p.error("duplicate callable capture mode");
-        }
-        if p.eat(AMP) {
-            p.eat(MUT_KW);
-        } else if !p.eat(MOVE_KW) {
-            p.error("expected `&`, `&mut` or `move` in callable capture");
-        }
-        p.expect_token(R_BRACK);
     }
     if p.at(L_PAREN) {
         params::param_list_fn_ptr(p);
@@ -546,7 +527,6 @@ pub(super) fn for_type<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool) {
     // type A = for<'a> unsafe<'b> &'a &'b ();
     if (p.at(UNSAFE_KW) && p.nth_at(1, L_ANGLE))
         || !(matches!(p.current(), FN_KW | UNSAFE_KW | EXTERN_KW)
-            || (p.at(MOVE_KW) && p.blaze_enabled_at(0))
             || paths::is_use_path_start(p))
     {
         p.error("expected a function pointer or path");

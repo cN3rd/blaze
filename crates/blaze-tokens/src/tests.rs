@@ -370,13 +370,12 @@ fn invisible_groups_must_balance_visible_pairs() -> Result<(), BuildError> {
 }
 
 #[test]
-fn all_extension_masks_survive_both_parser_views() -> Result<(), BuildError> {
+fn unmarked_tokens_survive_both_parser_views() -> Result<(), BuildError> {
 
     let mut source = parser::Input::with_capacity(128);
-    for bits in 0..=127u8 {
+    for i in 0..128 {
         source.push_ident(SyntaxKind::IDENT, ED);
-        let Some(mask) = parser::Extensions::from_bits(bits) else { panic!("invalid mask {bits}") };
-        source.mark_extensions(usize::from(bits), mask);
+        source.mark_extensions(i, parser::Extensions::NONE);
     }
     let words = source.words();
     let mut builder = TokensBuilder::new();
@@ -388,14 +387,13 @@ fn all_extension_masks_survive_both_parser_views() -> Result<(), BuildError> {
     let bytes = builder.finish()?;
     let tokens = open_record(&bytes);
     assert_eq!(tokens.words(tokens.all()), Ok(&words[..128]));
-    assert_eq!(tokens.parser_tokens().map(|view| view.marked()), Some(parser::Extensions::ALL_BLAZE));
+    assert_eq!(tokens.parser_tokens().map(|view| view.marked()), Some(parser::Extensions::NONE));
     let mut copied = parser::Input::with_capacity(1);
-    for bits in 0..=127u8 {
-        let i = u32::from(bits);
+    for i in 0..128u32 {
         copied.clear();
         let Ok(view) = tokens.slice(TokenRange::new(i, i + 1)) else { panic!("missing token {i}") };
         assert_eq!(view.copy_words_into(&mut copied), Ok(()));
-        assert_eq!(copied.tokens().marked().bits(), bits);
+        assert_eq!(copied.tokens().marked().bits(), 0);
     }
     Ok(())
 }

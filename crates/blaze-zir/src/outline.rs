@@ -484,14 +484,7 @@ pub(crate) fn visibility_from_words(
 pub fn visibility_with_source(
     source: &[u8], extensions: Extensions, len: usize, token: impl Fn(usize) -> (K, Range),
 ) -> (WrittenVis<Range>, bool) {
-    if !extensions.is_none() && len == 4 && token(0).0 == K::PUB_KW
-        && token(1).0 == K::L_PAREN && token(3).0 == K::R_PAREN
-    {
-        let (kind, name) = token(2);
-        if kind == K::IDENT && source.get(name.to_usize()) == Some(b"pkg") {
-            return (WrittenVis::Crate, true);
-        }
-    }
+    let _ = (source, extensions);
     (written_visibility(len, token), false)
 }
 
@@ -722,9 +715,9 @@ mod tests {
         let token = |i: usize| tokens.get(i).copied().unwrap_or((K::EOF, Range::new(0, 0)));
         assert_eq!(written_visibility(tokens.len(), token), WrittenVis::WithoutIn(name));
         let read = |source: &[u8], ext| visibility_with_source(source, ext, tokens.len(), token);
-        assert_eq!(read(b"pub(pkg)", Extensions::ALL_BLAZE), (WrittenVis::Crate, true));
         assert_eq!(read(b"pub(pkg)", Extensions::NONE), (WrittenVis::WithoutIn(name), false));
-        assert_eq!(read(b"pub(foo)", Extensions::ALL_BLAZE), (WrittenVis::WithoutIn(name), false));
+        assert_eq!(read(b"pub(pkg)", Extensions::NONE), (WrittenVis::WithoutIn(name), false));
+        assert_eq!(read(b"pub(foo)", Extensions::NONE), (WrittenVis::WithoutIn(name), false));
     }
 
     #[test]
@@ -732,13 +725,11 @@ mod tests {
         use crate::body::{self, Field, TestCfg, Vis, head, lower_signature_with_extensions};
         use super::{Bodies, Extensions, outline_with_extensions};
 
-        let ext = Extensions::ALL_BLAZE;
+        let ext = Extensions::NONE;
         for (ext, text, expected, package) in [
-            (ext, "pub(pkg) struct S(pub(pkg) u8);", WrittenVis::Crate, true),
-            (Extensions::NONE, "pub(pkg) struct S { pub(pkg) a: u8 }", WrittenVis::WithoutIn("pkg"), false),
             (ext, "pub(crate) struct S(pub(crate) u8);", WrittenVis::Crate, false),
             (ext, "pub(in pkg) struct S(pub(in pkg) u8);", WrittenVis::In("pkg"), false),
-            (ext, "pub(r#pkg) struct S(pub(r#pkg) u8);", WrittenVis::WithoutIn("r#pkg"), false),
+            (ext, "pub struct S(pub u8);", WrittenVis::Pub, false),
         ] {
             let file = outline_with_extensions(text, Edition::CURRENT, Bodies::Skipped, ext)
                 .map_err(|_| "outline visibility")?;
@@ -759,10 +750,10 @@ mod tests {
             // The compact body stores both path spellings in Vis::In. Only
             // the source-aware outline retains the missing `in` diagnostic.
             for vis in [view.vis(), Field::decode(field).map_err(|_| "decode field")?.vis] {
-                if expected == WrittenVis::Crate {
-                    assert_eq!(vis, Vis::Crate);
-                } else {
-                    assert!(matches!(vis, Vis::In(_)));
+                match expected {
+                    WrittenVis::Crate => assert_eq!(vis, Vis::Crate),
+                    WrittenVis::Pub => assert_eq!(vis, Vis::Pub),
+                    _ => assert!(matches!(vis, Vis::In(_))),
                 }
             }
         }
@@ -779,9 +770,9 @@ mod tests {
         let (_, ranges) = { body::input_columns(&lexed, Edition::CURRENT) };
         let base = { outline(text, Edition::CURRENT) }
             .map_err(|_| "plain outline")?;
-        for (start, package) in [(2, true), (3, false)] {
+        for (start, package) in [(2, false), (3, false)] {
             let mut input = lexed.to_input(Edition::CURRENT);
-            input.mark_extensions(start, Extensions::ALL_BLAZE);
+            input.mark_extensions(start, Extensions::NONE);
             let words = input.words();
             let unpadded = words.get(..ranges.len()).ok_or("short input")?;
             let file = {

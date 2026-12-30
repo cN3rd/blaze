@@ -3835,7 +3835,7 @@ mod record_ops_tests {
         use blaze_zir::body::{NoModule, lower_body_with_extensions};
         let lowered = success(lower_body_with_extensions(
             r"fn f() { b'A' + 1u8; b'\xff' - 1u8; }",
-            blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE, &mut TestCfg, &mut NoModule,
+            blaze_surface::Edition::E2024, blaze_zir::Extensions::NONE, &mut TestCfg, &mut NoModule,
         ));
         let source = lowered.view();
         assert!(source.diags.is_empty(), "{:?}", source.diags);
@@ -3855,7 +3855,7 @@ mod record_ops_tests {
         let lowered = success(blaze_zir::body::lower_signature_with_extensions(
             src,
             blaze_surface::Edition::E2024,
-            blaze_zir::Extensions::ALL_BLAZE,
+            blaze_zir::Extensions::NONE,
             &mut TestCfg,
         ));
         let view = lowered.view();
@@ -3911,7 +3911,7 @@ mod record_ops_tests {
             let lowered = success(blaze_zir::body::lower_signature_with_extensions(
                 src,
                 blaze_surface::Edition::E2024,
-                blaze_zir::Extensions::ALL_BLAZE,
+                blaze_zir::Extensions::NONE,
                 &mut TestCfg,
             ));
             let view = lowered.view();
@@ -4038,7 +4038,7 @@ mod record_ops_tests {
         let lowered = success(blaze_zir::body::lower_body_with_extensions(
             src,
             blaze_surface::Edition::E2024,
-            blaze_zir::Extensions::ALL_BLAZE,
+            blaze_zir::Extensions::NONE,
             &mut VerifyCfg,
             &mut blaze_zir::body::NoModule,
         ));

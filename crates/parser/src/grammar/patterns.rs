@@ -33,7 +33,7 @@ const PAT_TOP_FIRST: TokenSet = PATTERN_FIRST.union(TokenSet::new(&[PIPE]));
 /// Whether the parser is at a record pattern `{ a, b: x, .. }` (`#![blaze::records]`), which
 /// [`PATTERN_FIRST`] cannot say: a `{` starts a pattern only under the extension.
 pub(super) fn at_record_pat<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.at(L_CURLY) && p.records_gate()
+    false
 }
 
 /// Set of possible tokens at the start of a range pattern's end bound.
@@ -446,7 +446,7 @@ fn atom_pat<S: Sink>(
         wildcard_pat(p)
     } else if kind == AMP {
         ref_pat(p, context)
-    } else if !forbid_structs && kind == L_CURLY && p.records_gate() {
+    } else if !forbid_structs && kind == L_CURLY && false {
         // blaze, under `#![blaze::records]`: `fn f() { let { a, b: x, .. } = r; }`
         let m = p.start();
         record_pat_field_list(p);

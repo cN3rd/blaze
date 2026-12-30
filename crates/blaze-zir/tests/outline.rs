@@ -755,7 +755,7 @@ fn extensions_change_batched_and_streamed_digests() -> Result<(), String> {
     let mut scratch = OutlineScratch::new();
     let plain = parse(&text);
     let extended = {
-        scratch.outline_with_extensions(&text, Edition::E2024, Bodies::Skipped, Extensions::UNIQ)
+        scratch.outline_with_extensions(&text, Edition::E2024, Bodies::Skipped, Extensions::NONE)
     };
     for name in ["short", "long"] {
         let (_, before) = named(&plain, &text, name)?;

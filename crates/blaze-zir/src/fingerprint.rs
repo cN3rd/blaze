@@ -398,17 +398,6 @@ fn function_qualifiers(view: ZirView<'_>, item: usize) -> Option<(bool, bool)> {
     found.then_some((generator, qualified))
 }
 
-fn comptime_qualifier(view: ZirView<'_>, item: usize) -> Option<bool> {
-    function_qualifiers(view, item).map(|(_, comptime)| comptime)
-}
-
-/// Deferred parsing enables syntax only on positive evidence. The cutoff
-/// query below also exports the body when the evidence is incomplete.
-pub(crate) fn has_comptime_qualifier(view: ZirView<'_>, item: usize) -> bool {
-    comptime_qualifier(view, item) == Some(true)
-        && signature_nodes(view, item, |_, _, _| false).is_some()
-}
-
 const MAX_CFG_ATTR_DEPTH: usize = 16;
 
 fn cfg_attr_contains_inline<'a, I: Iterator<Item = &'a str>>(

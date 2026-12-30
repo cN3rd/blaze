@@ -587,19 +587,19 @@ mod tests {
         let from = input.len();
         input.push_ident(SyntaxKind::UNIQ_KW, Edition::Edition2021);
         assert_eq!(input.was_joint(), Ok(()));
-        input.mark_extensions(from, Extensions::UNIQ);
-        input.mark_extensions(input.len(), Extensions::ERROR_UNIONS);
+        input.mark_extensions(from, Extensions::NONE);
+        input.mark_extensions(input.len(), Extensions::NONE);
         input.push(SyntaxKind::PIPE, Edition::Edition2015);
         input.mark_extensions(input.len(), Extensions::NONE);
         let tokens = input.tokens();
-        assert_eq!(tokens.marked(), Extensions::UNIQ);
-        assert_eq!(tokens.any_extensions(), Extensions::UNIQ);
+        assert_eq!(tokens.marked(), Extensions::NONE);
+        assert_eq!(tokens.any_extensions(), Extensions::NONE);
         let at = |tokens: Tokens<'_>| [0, 1, 2].map(|i| tokens.extensions_at(i));
-        assert_eq!(at(tokens), [Extensions::NONE, Extensions::UNIQ, Extensions::NONE]);
-        let both = Extensions::UNIQ.with(Extensions::ERROR_UNIONS);
-        let unions = tokens.with_extensions(Extensions::ERROR_UNIONS);
+        assert_eq!(at(tokens), [Extensions::NONE, Extensions::NONE, Extensions::NONE]);
+        let both = Extensions::NONE.with(Extensions::NONE);
+        let unions = tokens.with_extensions(Extensions::NONE);
         assert_eq!(unions.any_extensions(), both);
-        assert_eq!(at(unions), [Extensions::ERROR_UNIONS, both, Extensions::ERROR_UNIONS]);
+        assert_eq!(at(unions), [Extensions::NONE, both, Extensions::NONE]);
         let ident = (SyntaxKind::IDENT, SyntaxKind::UNIQ_KW, Edition::Edition2021, true, false);
         assert_eq!(tokens.token(1), ident);
         let words: Vec<u32> = tokens.words.to_vec();
@@ -607,7 +607,7 @@ mod tests {
         assert_eq!((borrowed.marked(), at(borrowed)), (tokens.marked(), at(tokens)));
         let mut copy = Input::with_capacity(0);
         assert_eq!(copy.extend_from_words(&words[1..2]), Ok(()));
-        assert_eq!(copy.tokens().extensions_at(0), Extensions::UNIQ);
+        assert_eq!(copy.tokens().extensions_at(0), Extensions::NONE);
         copy.clear();
         assert_eq!(copy.tokens().marked(), Extensions::NONE);
     }

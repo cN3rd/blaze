@@ -366,18 +366,7 @@ fn opt_visibility_inner<S: Sink>(p: &mut Parser<'_, S>, in_tuple_field: bool) ->
     let next = p.nth(1);
     // In a tuple field, (T) can itself be the type, including before a
     // union bar or refinement. Only consume a restriction before a new type.
-    let package = in_tuple_field && next == IDENT && p.blaze_enabled_at(1)
-        && p.nth(2) == R_PAREN && p.test_at(3, |p| {
-            if p.at_contextual_kw(SyntaxKind::IS_KW) {
-                return matches!(p.nth(1), COMMA | R_PAREN | EOF)
-                    || p.nth_at(1, SyntaxKind::COLON2)
-                    || (p.nth(1) == SyntaxKind::L_ANGLE && p.nth_at(2, IDENT) && p.nth_at(3, SyntaxKind::R_ANGLE))
-                    || (p.nth(1) == SyntaxKind::BANG && matches!(p.nth(2), L_PAREN | L_BRACK | L_CURLY));
-            }
-            p.at_ts(types::TYPE_FIRST) || types::at_record_type(p)
-                || types::at_literal_union_member(p)
-                || (p.at(SyntaxKind::MUT_KW) && p.nth(1) == L_PAREN)
-        });
+    let package = false;
     let plain = matches!(next, CRATE_KW | SELF_KW | SUPER_KW | IDENT | R_PAREN)
         && p.nth(2) != COLON
         && !(in_tuple_field && matches!(next, IDENT | R_PAREN) && !package);
@@ -397,10 +386,10 @@ fn opt_visibility_inner<S: Sink>(p: &mut Parser<'_, S>, in_tuple_field: bool) ->
 pub(crate) const TUPLE_FIELD_IS_CASES: &[(&str, &[SyntaxKind])] = {
     use SyntaxKind::{MACRO_TYPE, PAREN_TYPE, PATH_TYPE, PATTERN_TYPE};
     &[
-        ("struct S(pub(pkg) is);", &[VISIBILITY_INNER, PATH_TYPE]),
-        ("struct S(pub(pkg) is<T>);", &[VISIBILITY_INNER, PATH_TYPE, PATH_TYPE]),
-        ("struct S(pub(pkg) is::Inner);", &[VISIBILITY_INNER, PATH_TYPE]),
-        ("struct S(pub(pkg) is!());", &[VISIBILITY_INNER, MACRO_TYPE]),
+        ("struct S(pub(crate) is);", &[VISIBILITY_INNER, PATH_TYPE]),
+        ("struct S(pub(crate) is<T>);", &[VISIBILITY_INNER, PATH_TYPE, PATH_TYPE]),
+        ("struct S(pub(crate) is::Inner);", &[VISIBILITY_INNER, PATH_TYPE]),
+        ("struct S(pub(crate) is!());", &[VISIBILITY_INNER, MACRO_TYPE]),
     ]
 };
 
@@ -409,13 +398,13 @@ fn package_visibility_does_not_take_parenthesized_field_types() {
     use SyntaxKind::{MACRO_TYPE, PAREN_TYPE, PATH_TYPE, PATTERN_TYPE};
     use crate::{Edition, LexedStr, OutlineStep, Step, TopEntryPoint};
 
-    let text = "pub(pkg) fn f() {} pub(in pkg) struct S { pub(pkg) a: u32 }
-        struct T(pub(pkg) u32, pub(crate) (u8,), pub (X), pub (pkg), pub (pkg::X),
-            pub(pkg) mut(super) i32);
+    let text = "pub(crate) fn f() {} pub(in pkg) struct S { pub(crate) a: u32 }
+        struct T(pub(crate) u32, pub(crate) (u8,), pub (X), pub (pkg), pub (pkg::X),
+            pub(crate) mut(super) i32);
         struct A(pub (T));
         struct B(pub (T));
         struct C(pub (T));
-        struct D(pub(pkg) u32);
+        struct D(pub(crate) u32);
         struct E(pub (T));";
     let parse = |text: &str, outline: bool| {
         let lexed = if outline {
@@ -424,7 +413,7 @@ fn package_visibility_does_not_take_parenthesized_field_types() {
             LexedStr::new(Edition::CURRENT, text)
         };
         let input = lexed.to_input(Edition::CURRENT);
-        let tokens = input.tokens().with_extensions(crate::Extensions::ALL_BLAZE);
+        let tokens = input.tokens().with_extensions(crate::Extensions::NONE);
         let output = if outline {
             TopEntryPoint::SourceFile.parse_outline(tokens)
         } else {

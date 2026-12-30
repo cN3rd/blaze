@@ -305,8 +305,7 @@ pub(super) fn input_columns(
     (words, ranges)
 }
 
-/// Lowers one item's signature with the given Blaze syntax [`parser::Extensions`] enabled
-/// (e.g. `Extensions::UNIQ.with(Extensions::RECORDS)` for `#![blaze::uniq]` and `#![blaze::records]`).
+/// Lowers one item's signature with the given syntax-extension record (now always empty).
 pub fn lower_signature_with_extensions<'t>(
     text: &'t str,
     edition: Edition,
@@ -343,8 +342,7 @@ pub fn lower_signature_in_context_with_extensions<'t>(
     m.finish()
 }
 
-/// Lowers one item's body with the given Blaze syntax [`parser::Extensions`] enabled
-/// (e.g. `Extensions::UNIQ.with(Extensions::RECORDS)`).
+/// Lowers one item's body with the given syntax-extension record (now always empty).
 pub fn lower_body_with_extensions<'t>(
     text: &'t str,
     edition: Edition,
