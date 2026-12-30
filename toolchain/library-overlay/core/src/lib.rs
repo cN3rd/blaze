@@ -63,8 +63,6 @@
 ))]
 #![no_core]
 #![rustc_coherence_is_core]
-// blaze: `u3` and `i24` name integers of those widths here (`num::arbitrary`).
-#![blaze::arbitrary_ints]
 #![rustc_preserve_ub_checks]
 //
 // Lints:
@@ -163,7 +161,6 @@
 #![feature(try_blocks)]
 #![feature(uint_carryless_mul)]
 #![feature(unboxed_closures)]
-#![feature(unsized_const_params)]
 #![feature(unsized_fn_params)]
 #![feature(with_negative_coherence)]
 // tidy-alphabetical-end
@@ -286,21 +283,6 @@ pub mod default;
 pub mod error;
 #[unstable(feature = "field_projections", issue = "145383")]
 pub mod field;
-// blaze's compile-time reflection (`library/UPSTREAM` lists it among blaze's changes).
-#[unstable(feature = "blaze_comptime", issue = "none")]
-pub mod reflect;
-// blaze's records, the type of `{ a: A, b: B }` under `#![blaze::records]` (`library/UPSTREAM`
-// lists it among blaze's changes).
-#[unstable(feature = "blaze_records", issue = "none")]
-pub mod record;
-// blaze's own attribute macros, `blaze::contract_test` (`library/UPSTREAM` lists it among blaze's
-// changes).
-#[unstable(feature = "blaze_verify", issue = "none")]
-pub mod blaze;
-// blaze's error unions, the type of `A | B` under `#![blaze::error_unions]` (`library/UPSTREAM`
-// lists it among blaze's changes).
-#[unstable(feature = "blaze_error_unions", issue = "none")]
-pub mod error_union;
 // blaze's additions to `core::simd`, re-exported there (`library/UPSTREAM` lists it among blaze's
 // changes).
 #[unstable(feature = "blaze_simd", issue = "none")]

@@ -45,10 +45,6 @@ cfg_select! {
         mod zkvm;
         pub use zkvm::*;
     }
-    target_os = "exo" => {
-        mod exo;
-        pub use exo::*;
-    }
     _ => {
         mod unsupported;
         pub use unsupported::*;

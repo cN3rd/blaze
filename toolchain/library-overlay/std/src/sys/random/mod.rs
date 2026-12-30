@@ -97,10 +97,6 @@ cfg_select! {
         mod zkvm;
         pub use zkvm::fill_bytes;
     }
-    target_os = "exo" => {
-        mod exo;
-        pub use exo::fill_bytes;
-    }
     any(
         all(target_family = "wasm", target_os = "unknown"),
         target_os = "xous",
