@@ -470,23 +470,6 @@ impl ErrorTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::Import => 0,
-            Self::Macro => 1,
-            Self::ExternCrate => 2,
-            Self::RestrictedNotAncestor => 3,
-            Self::Duplicate => 4,
-            Self::WiderReexport => 5,
-            Self::Ambiguous => 6,
-            Self::Inconsistent => 7,
-            Self::RecursionLimit => 8,
-            Self::RefusedScript => 9,
-            Self::RefusedEnv => 10,
-            Self::RefusedExpansion => 11,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -576,14 +559,6 @@ impl SiteTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::None => 0,
-            Self::Import => 1,
-            Self::Call => 2,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
