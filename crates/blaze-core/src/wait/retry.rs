@@ -10,7 +10,7 @@
 use core::{fmt, time::Duration};
 
 use super::CallError;
-use crate::world::blocking::{Answer, Blocking, Ended};
+use super::blocking::{Answer, Blocking, Ended};
 
 /// Monotonic time on some origin: a driver's `now()`, a [`super::Monotonic`], or a test's
 /// virtual clock. Every [`Deadline`] is on the clock that made it.
@@ -573,8 +573,8 @@ mod theorems {
                 Some(deadline) => deadline.max(now),
                 None => now + ns(200),
             };
-            let at = ns(tape.int_in(crate::wheel::ticks(now)..=crate::wheel::ticks(most), "at"));
-            let after = ns(tape.int_in(1..=crate::wheel::ticks(late), "after"));
+            let at = ns(tape.int_in(crate::wait::ticks(now)..=crate::wait::ticks(most), "at"));
+            let after = ns(tape.int_in(1..=crate::wait::ticks(late), "after"));
             let ended = match event.is_some_and(|event| event <= at) {
                 true => Ended::Ready,
                 false => match tape.int_in(0..=2u64, "ended") {

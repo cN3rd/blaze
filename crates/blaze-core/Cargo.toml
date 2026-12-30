@@ -1,6 +1,6 @@
 [package]
 name = "blaze-core"
-description = "blaze's I/O driver layer (effects, completions, the threads driver and the deterministic simulation) and its operating-system helpers"
+description = "blaze's shared process and operating-system helpers"
 publish = false
 
 version.workspace = true
@@ -14,25 +14,14 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-arrayvec.workspace = true
-slotmap = "1.0"
-papaya.workspace = true
-foldhash.workspace = true
-hashbrown.workspace = true
 # A boot id's UUID digits read (`boot`).
 const-hex.workspace = true
 # blaze's one `#![no_std]` lock home (`Lock`, `ReadLock`, `Signal`, wait-for graph, stall analysis).
 parking_lot.workspace = true
 blaze-machine.workspace = true
-crossbeam-channel.workspace = true
-crossbeam-queue.workspace = true
-rand_xoshiro.workspace = true
 # `trust::pem`: the PEM bundles of the machine's TLS roots (portable; only reading the system's
 # store is per-OS).
 base64.workspace = true
-# FSEvents cookie folder (`blaze_paths::checkout::FSEVENTS`).
-blaze-paths.workspace = true
-url.workspace = true
 getrandom = "0.4.4"
 
 [target.'cfg(unix)'.dependencies]
@@ -43,8 +32,7 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_System_JobObjects", "Win32_System_Pipes", "Win32_Security", "Win32_System_Memory", "Win32_System_Ioctl", "Win32_System_SystemServices", "Win32_UI_Shell", "Win32_Security_Cryptography", "Win32_Security_Authorization"] }
 
 [features]
-# `blaze_core::testing::os()` (os.rs): a test's root of real-OS authority, for the crates whose
-# tests make a native driver or world. Turned on in their dev-dependencies only.
+# `blaze_core::testing::os()` (os.rs): a test's root of real-OS authority.
 testing = []
 
 [lints]
@@ -53,3 +41,4 @@ workspace = true
 [dev-dependencies]
 blaze-ids.workspace = true
 blaze-sim.workspace = true
+rand_xoshiro.workspace = true

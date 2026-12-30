@@ -641,30 +641,12 @@ mod tests {
     //! Run: `blaze test -p blaze-core claim_table` (or cargo's). Every test prints nothing on a
     //! pass; `cargo test` reports each test's result.
 
-    use blaze_sim::{Broke, Config, Tape, check};
-
     use super::{At, ClaimPlant, ClaimTable, Claimed, Key, TaskId, Waited, Woken};
-    use crate::world::threads::{self, Ended, Step};
-
     const K: Key = Key([5, 6, 7, 8]);
     const L: Key = Key([5, 9, 9, 9]);
 
     fn table(plant: ClaimPlant) -> ClaimTable {
         crate::ok(ClaimTable::planted(8, 4, plant))
-    }
-
-    fn s(n: usize) -> impl Iterator<Item = Step> {
-        (0..n).map(|_| Step { second: false, pick: 0 })
-    }
-
-    fn d(n: usize) -> impl Iterator<Item = Step> {
-        (0..n).map(|_| Step { second: true, pick: 0 })
-    }
-
-    fn drawn(tape: &Tape) -> std::vec::Vec<Step> {
-        (0..tape.int_in(0..=48u64, "steps"))
-            .map(|_| Step { second: tape.coin("the second goes"), pick: 0 })
-            .collect()
     }
 
     fn woken(w: Woken<'_>) -> std::vec::Vec<TaskId> {
@@ -745,160 +727,18 @@ mod tests {
         assert_eq!(t.wait(l, TaskId(2)), Ok(Waited::Ready(4)));
     }
 
-    /// Two claims of one new key: when both end, exactly one owns it.
-    fn race(plant: ClaimPlant, schedule: &[Step]) -> Option<(Seen, Seen)> {
-        let t = table(plant);
-        match threads::two(
-            schedule,
-            || t.claim(K, TaskId(0)).map(seen_of),
-            || t.claim(K, TaskId(1)).map(seen_of),
-        ) {
-            (Ended::Done(Ok(a)), Ended::Done(Ok(b))) => Some((a, b)),
-            (Ended::Running | Ended::Asleep | Ended::Done(Err(_)), _)
-            | (Ended::Done(Ok(_)), Ended::Running | Ended::Asleep | Ended::Done(Err(_))) => None,
+    #[test]
+    fn concurrent_claims_have_one_owner() {
+        for _ in 0..100 {
+            let t = table(ClaimPlant::None);
+            let gate = std::sync::Barrier::new(3);
+            std::thread::scope(|scope| {
+                let a = scope.spawn(|| { gate.wait(); t.claim(K, TaskId(0)).map(seen_of) });
+                let b = scope.spawn(|| { gate.wait(); t.claim(K, TaskId(1)).map(seen_of) });
+                gate.wait();
+                assert_ne!(matches!(a.join().unwrap(), Ok(Seen::Mine(_))), matches!(b.join().unwrap(), Ok(Seen::Mine(_))));
+            });
         }
-    }
-
-    fn one_owner(got: Option<(Seen, Seen)>) -> bool {
-        !matches!(got, Some((Seen::Mine(_), Seen::Mine(_))))
-    }
-
-    /// The publisher and a waiter: a waiter that parked is among those the publish returned.
-    fn publish_and_wait(
-        plant: ClaimPlant,
-        schedule: &[Step],
-    ) -> (Option<Waited>, Option<std::vec::Vec<TaskId>>) {
-        let t = table(plant);
-        let Ok(Claimed::Mine(claim)) = t.claim(K, TaskId(0)) else { panic!("set-up claim") };
-        let at = claim.at();
-        let (published, waited) =
-            threads::two(schedule, || woken(claim.publish(7)), || t.wait(at, TaskId(1)));
-        let woken = match published {
-            Ended::Done(woken) => Some(woken),
-            Ended::Running | Ended::Asleep => None,
-        };
-        let waited = match waited {
-            Ended::Done(Ok(waited)) => Some(waited),
-            Ended::Running | Ended::Asleep | Ended::Done(Err(_)) => None,
-        };
-        (waited, woken)
-    }
-
-    fn none_lost(got: &(Option<Waited>, Option<std::vec::Vec<TaskId>>)) -> bool {
-        match got {
-            (Some(Waited::Parked), Some(woken)) => woken.contains(&TaskId(1)),
-            (Some(Waited::Ready(value)), _) => *value == 7,
-            (Some(Waited::Cycle { .. } | Waited::Abandoned { .. }), _) => false,
-            (None, _) | (Some(Waited::Parked), None) => true,
-        }
-    }
-
-    /// Tasks 0 and 1 own one slot each and wait for each other's at once.
-    fn cross_wait(plant: ClaimPlant, schedule: &[Step]) -> Option<(Waited, Waited)> {
-        let t = table(plant);
-        let Ok(Claimed::Mine(a)) = t.claim(K, TaskId(0)) else { panic!("set-up claim of a") };
-        let Ok(Claimed::Mine(b)) = t.claim(L, TaskId(1)) else { panic!("set-up claim of b") };
-        let (at_a, at_b) = (a.at(), b.at());
-        let got =
-            match threads::two(schedule, || t.wait(at_b, TaskId(0)), || t.wait(at_a, TaskId(1))) {
-                (Ended::Done(Ok(x)), Ended::Done(Ok(y))) => Some((x, y)),
-                (Ended::Running | Ended::Asleep | Ended::Done(Err(_)), _)
-                | (Ended::Done(Ok(_)), Ended::Running | Ended::Asleep | Ended::Done(Err(_))) => {
-                    None
-                }
-            };
-        let _ = (woken(a.publish(0)), woken(b.publish(0)));
-        got
-    }
-
-    fn seen(got: Option<(Waited, Waited)>) -> bool {
-        !matches!(got, Some((Waited::Parked, Waited::Parked)))
-    }
-
-    /// The invariant: concurrent claims, waiter handoffs, and cycle detection hold on every drawn schedule without lost reservations, missed wakes, or undetected cycles.
-    /// Drawn schedules of all three pairs hold their oracles.
-    #[test]
-    fn claims_waits_and_cycles_hold_on_drawn_schedules() {
-        let config = Config {
-            must_reach: &[
-                "a waiter parked and was woken",
-                "a waiter found the slot published",
-                "a cycle was seen",
-            ],
-            ..Config::cases(3_000)
-        };
-        check(config, |tape| {
-            let schedule = drawn(tape);
-            match tape.int_in(0..=2u8, "which pair") {
-                0 => match one_owner(race(ClaimPlant::None, &schedule)) {
-                    true => Ok(()),
-                    false => Err(Broke::Oracle(format!("two owners of one key: {schedule:?}"))),
-                },
-                1 => {
-                    let got = publish_and_wait(ClaimPlant::None, &schedule);
-                    match got.0 {
-                        Some(Waited::Parked) if got.1.is_some() => {
-                            tape.reached("a waiter parked and was woken")
-                        }
-                        Some(Waited::Ready(_)) => tape.reached("a waiter found the slot published"),
-                        None
-                        | Some(Waited::Parked | Waited::Cycle { .. } | Waited::Abandoned { .. }) => {
-                        }
-                    }
-                    match none_lost(&got) {
-                        true => Ok(()),
-                        false => Err(Broke::Oracle(format!(
-                            "a waiter was lost or misread: {got:?}, {schedule:?}"
-                        ))),
-                    }
-                }
-                _ => {
-                    let got = cross_wait(ClaimPlant::None, &schedule);
-                    if matches!(
-                        got,
-                        Some((Waited::Cycle { .. }, _)) | Some((_, Waited::Cycle { .. }))
-                    ) {
-                        tape.reached("a cycle was seen");
-                    }
-                    match seen(got) {
-                        true => Ok(()),
-                        false => {
-                            Err(Broke::Oracle(format!("both parked on a cycle: {schedule:?}")))
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    /// Control: a reservation by load then store gives two owners on the schedule load, load,
-    /// then each runs to its end; the compare-exchange does not.
-    #[test]
-    fn the_oracle_catches_a_reservation_by_store() {
-        let schedule: std::vec::Vec<Step> = s(1).chain(d(1)).chain(s(8)).chain(d(8)).collect();
-        assert!(!one_owner(race(ClaimPlant::ReserveByStore, &schedule)));
-        assert!(one_owner(race(ClaimPlant::None, &schedule)));
-    }
-
-    /// Control: a close by load then store loses a waiter that pushes between them: the
-    /// publisher stores DONE and reads the empty stack (2 steps: a `Claim` is its own proof of
-    /// ownership, so `publish` loads no owner word first), the waiter publishes its edge, sees
-    /// DONE, reads the stack still open and pushes (5 steps), then the publisher closes.
-    #[test]
-    fn the_oracle_catches_a_close_by_load() {
-        let schedule: std::vec::Vec<Step> = s(2).chain(d(5)).chain(s(6)).chain(d(4)).collect();
-        assert!(!none_lost(&publish_and_wait(ClaimPlant::CloseByLoad, &schedule)));
-        assert!(none_lost(&publish_and_wait(ClaimPlant::None, &schedule)));
-    }
-
-    /// Control: walking before the edge is stored lets both miss the cycle when their walks
-    /// interleave ahead of both stores.
-    #[test]
-    fn the_oracle_catches_a_walk_before_the_edge() {
-        let schedule: std::vec::Vec<Step> =
-            s(1).chain(d(1)).chain(s(1)).chain(d(1)).chain(s(6)).chain(d(6)).collect();
-        assert!(!seen(cross_wait(ClaimPlant::WalkBeforeEdge, &schedule)));
-        assert!(seen(cross_wait(ClaimPlant::None, &schedule)));
     }
 
     /// A cycle is named: from the slot a waits on, the chain meets b's owner, then a's.

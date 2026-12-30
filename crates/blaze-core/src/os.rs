@@ -17,9 +17,7 @@
 //! ratchet (tools/ratchets/ambient-reach.txt, counted like `Heap::process()`: free inside the
 //! top-level `fn main` of an entry file, counted everywhere else), not by a flag at run time.
 
-use std::{io, path::Path, time::SystemTime, time::UNIX_EPOCH};
-
-use crate::Native;
+use std::{time::SystemTime, time::UNIX_EPOCH};
 
 /// The root of the authority to touch the real operating system: a native driver over a
 /// root ([`native_in`]), the system's wall clock ([`system_wall_ns_in`]); later the spawn of
@@ -49,12 +47,6 @@ impl core::fmt::Debug for Os {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("Os")
     }
-}
-
-/// This target's [`Native`] driver over `root`, made with the root of real-OS authority
-/// `_os` (the parameter is the proof; it carries nothing). `threads` sizes the blocking-call pool.
-pub fn native_in(_os: &Os, root: &Path, threads: usize) -> io::Result<Native> {
-    Ok(crate::threads::Threads::new(root, threads))
 }
 
 /// The system's wall clock now, in nanoseconds since the Unix epoch, read with the root of
@@ -104,18 +96,5 @@ mod tests {
         assert!(given > YEAR_2020_NS, "the wall clock read through the root says {given} ns, before 2020");
         assert!(given.abs_diff(old) < 1_000_000_000, "the root's clock {given} and the old one {old} differ by a second or more");
         assert_eq!(format!("{:?}", Os::process()), "Os");
-    }
-
-    /// A native driver is made through the root over a fresh directory: the same driver
-    /// `native` made, now with its authority named.
-    /// Expected: `test os::tests::a_native_driver_is_made_through_the_root ... ok`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[test]
-    fn a_native_driver_is_made_through_the_root() {
-        let dir = std::env::temp_dir().join(format!("blaze-core-os-root-{}", std::process::id()));
-        crate::ok(std::fs::create_dir_all(&dir));
-        let made = super::native_in(testing::os(), &dir, 1);
-        let _ = std::fs::remove_dir_all(&dir);
-        crate::ok(made);
     }
 }

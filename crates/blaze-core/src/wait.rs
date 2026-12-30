@@ -39,6 +39,11 @@
 use std::time::{Duration, Instant};
 
 mod choice;
+mod blocking;
+mod children;
+fn ticks(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+}
 mod parking;
 mod reaping;
 mod retry;

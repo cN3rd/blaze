@@ -246,7 +246,7 @@ impl DeadlineFd {
     /// its waits.
     pub fn new(fd: OwnedFd, what: &'static str) -> io::Result<DeadlineFd> {
         crate::raw::set_nonblocking(fd.as_fd())?;
-        crate::net::set_cloexec(fd.as_raw_fd())?;
+        rustix::io::fcntl_setfd(fd.as_fd(), rustix::io::FdFlags::CLOEXEC)?;
         Ok(DeadlineFd { fd, what })
     }
 

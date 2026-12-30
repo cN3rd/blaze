@@ -17,7 +17,7 @@
 use core::time::Duration;
 
 use super::{CallError, Clock, Deadline, WaitError, Waited, parking::Still};
-use crate::world::children::{Child, Life, NoChild};
+use super::children::{Child, Life, NoChild};
 
 /// The kernel's children.
 pub(crate) trait Children {

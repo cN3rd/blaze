@@ -51,7 +51,7 @@
 
 use crate::{ok, some};
 use std::{
-    cell::Cell, convert::Infallible, fmt::Write as _, io, sync::atomic::Ordering, time::Duration,
+    cell::Cell, convert::Infallible, io, sync::atomic::Ordering, time::Duration,
 };
 
 #[cfg(target_os = "linux")]
@@ -73,10 +73,6 @@ use super::reaping::{self, ReapPlant};
 use super::{Clock, Deadline, Once, WaitError, Waited, retry::FUEL, until};
 #[cfg(target_os = "linux")]
 use crate::atomic::AtomicU32;
-use crate::{
-    Completion, Done, Driver, Effect, FileName, Tag,
-    sim::{Faults, Sim},
-};
 
 /// Cases a control searches for one its plant breaks.
 #[cfg(target_os = "linux")]
@@ -211,63 +207,6 @@ fn an_expired_poll_preserves_readiness_and_errors() {
     assert_eq!(clock.0.get(), 2);
 }
 
-/// A [`Sim`] whose waits are interrupted delivers every completion, and no poll moves its
-/// clock past the deadline it was given.
-#[test]
-fn a_sim_under_interruption_delivers_everything_by_each_deadline() {
-    blaze_sim::check(Config::cases(100), a_sim_under_interruption);
-}
-
-fn a_sim_under_interruption(tape: &Tape) {
-    let seed = tape.next_u64("sim seed");
-    let faults = Faults {
-        interrupt_one_in: tape.int_in(1..=4u32, "interrupt one in"),
-        max_latency: us(tape.int_in(0..=50_000u64, "max latency us")),
-        ..Faults::default()
-    };
-    let mut sim = Sim::new(seed, faults);
-    let timers = tape.int_in(1..=16u64, "timers");
-    let writes = tape.int_in(0..=8u64, "writes");
-    let mut effects = Vec::new(); // alloc: a test's effects
-    for n in 0..timers {
-        effects.push(Effect::Timer {
-            after: us(tape.int_in(0..=300_000u64, "timer after us")),
-            tag: Tag(n),
-        });
-    }
-    for n in 0..writes {
-        let file = some(FileName::new(&format!("f{n}")));
-        effects.push(Effect::Write { file, bytes: b"x".to_vec(), tag: Tag(100 + n) });
-    }
-    let wanted = effects.len();
-    sim.submit(&mut effects);
-    let mut seen: Vec<Completion> = Vec::new(); // alloc: a test's record
-    let mut log = String::new();
-    for _ in 0..10_000 {
-        if seen.len() == wanted {
-            break;
-        }
-        let deadline = match tape.coin("poll with no deadline") {
-            true => Deadline::NEVER,
-            false => {
-                Deadline::after(sim.now(), us(tape.int_in(0..=100_000u64, "poll deadline us")))
-            }
-        };
-        let before = seen.len();
-        let got = sim.poll(&mut seen, deadline);
-        _ = writeln!(log, "poll until {deadline:?}: {got} at {:?}", sim.now());
-        assert_eq!(got, seen.len() - before);
-        assert!(sim.now() <= deadline.get(), "a poll passed its deadline:\n{log}");
-        if got == 0 && deadline != Deadline::NEVER {
-            assert_eq!(sim.now(), deadline.get(), "a poll that came back empty early:\n{log}");
-        }
-    }
-    assert_eq!(seen.len(), wanted, "not every completion came:\n{log}");
-    for it in &seen {
-        assert!(matches!(it.done, Done::Fired | Done::Written), "{it:?}");
-    }
-}
-
 // --- The park: a futex wait and the unparks that come to it -----------------------------
 
 /// The faults of the park's and the reap's simulated kernel.
@@ -392,7 +331,7 @@ impl FutexSim<'_> {
     ) -> io::Result<Once<()>> {
         let t0 = self.now.get();
         let latency = Duration::from_nanos(
-            1 + self.tape.below(crate::wheel::ticks(self.faults.max_latency) + 1, "latency ns"),
+            1 + self.tape.below(super::ticks(self.faults.max_latency) + 1, "latency ns"),
         );
         let eintr = self.fault_at(self.faults.eintr_one_in, t0, "eintr");
         let spurious = self.fault_at(self.faults.spurious_one_in, t0, "spurious");
@@ -464,7 +403,7 @@ impl FutexCalls for FutexSim<'_> {
             return;
         }
         let step = Duration::from_nanos(
-            1 + self.tape.below(crate::wheel::ticks(self.faults.max_step), "step ns"),
+            1 + self.tape.below(super::ticks(self.faults.max_step), "step ns"),
         );
         self.now.set(self.now.get() + step);
         while let Some(at) = self.next_unpark() {
@@ -650,7 +589,7 @@ struct ChildSim<'a> {
 impl ChildSim<'_> {
     fn latency(&self) -> Duration {
         Duration::from_nanos(
-            1 + self.tape.below(crate::wheel::ticks(self.faults.max_latency) + 1, "latency ns"),
+            1 + self.tape.below(super::ticks(self.faults.max_latency) + 1, "latency ns"),
         )
     }
 

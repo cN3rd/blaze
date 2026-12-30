@@ -34,35 +34,34 @@ pub fn check_home_dir_private(home: &str, folder: &str) -> Option<(std::string::
     }
 }
 
-/// See [`crate::Effect::Private`]. `dir` is the path of `name`.
 pub(crate) fn private(dir: &Path, name: &FileName) -> io::Result<Option<(FileName, Access)>> {
     os::make(dir)?;
     let (access, gate) = os::top(dir)?;
     if access != Access::Alone {
-        // clone: the refusal names the directory
         return Ok(Some((name.clone(), access)));
     }
     os::close(dir)?;
-    let start = name.as_str().len() + 1;
-    // clone: the listing's name of the store, a refcount.
-    for (file, _) in super::list(dir, &crate::DirName::Named(name.clone()))? {
-        // alloc: once per file of the store, at its open
-        let relative = file.as_str().get(start..).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "invalid store-relative name")
-        })?;
-        let path = dir.join(relative);
-        match os::under(&path, &gate) {
-            Ok(Access::Alone) => {}
-            Ok(access) => return Ok(Some((file, access))),
-            // Removed since it was listed: there is nothing of it to trust.
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            // alloc: an error path
-            Err(error) => {
-                return Err(io::Error::new(error.kind(), format!("{}: {error}", path.display())));
+    fn walk(path: &Path, name: &FileName, gate: &os::Gate) -> io::Result<Option<(FileName, Access)>> {
+        for entry in std::fs::read_dir(path)? {
+            let entry = entry?;
+            let child = entry.file_name().to_str().and_then(|child| FileName::new(&format!("{name}/{child}")))
+                .ok_or_else(|| io::Error::other("a name that is not a file name"))?;
+            let path = entry.path();
+            match os::under(&path, gate) {
+                Ok(Access::Alone) => {}
+                Ok(access) => return Ok(Some((child, access))),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            }
+            if entry.file_type()?.is_dir() {
+                if let Some(found) = walk(&path, &child, gate)? {
+                    return Ok(Some(found));
+                }
             }
         }
+        Ok(None)
     }
-    Ok(None)
+    walk(dir, name, &gate)
 }
 
 #[cfg(unix)]

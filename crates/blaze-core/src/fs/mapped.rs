@@ -404,7 +404,10 @@ pub(crate) fn map_write(path: &Path, len: u64) -> io::Result<crate::MappingWrite
                 .truncate(true)
                 .open(path)
         };
-        let file = super::making_parent_unsynced(path, open)?;
+        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        let file = open()?;
         // Zero bytes of `len`: a hole, which takes no block until written.
         file.set_len(len)?;
         let len = size.unsigned_abs();

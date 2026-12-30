@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use blaze_sim::Config;
-use rand_xoshiro::SplitMix64;
+use rand_xoshiro::{SplitMix64, rand_core::{Rng, SeedableRng}};
 
 use super::{Advice, MapOptions, Mapped};
 use crate::ok;
@@ -17,10 +17,7 @@ fn reference(path: &Path) -> Vec<u8> {
 
 fn pattern(len: usize, seed: u64) -> Vec<u8> {
     let mut bytes = vec![0; len];
-    crate::sim::random::fill(
-        &mut <SplitMix64 as rand_xoshiro::rand_core::SeedableRng>::seed_from_u64(seed),
-        &mut bytes,
-    );
+    SplitMix64::seed_from_u64(seed).fill_bytes(&mut bytes);
     bytes
 }
 
