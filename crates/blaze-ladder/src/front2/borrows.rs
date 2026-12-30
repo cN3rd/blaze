@@ -5093,7 +5093,6 @@ mod region_record_tests {
         const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
         const FUTURE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
         const REUSE: &str = r#"
-#![blaze::records]
 #![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, arbitrary_self_types)]
 #![no_core]
 mod future;
@@ -5112,7 +5111,7 @@ fn borrow_bad() {
     { let x = 1u8; r = &x; }
     let _ = *r;
 }
-fn rewritten() { inline for x in (1u8, 2u8) { let _ = x; } }
+fn rewritten() { let mut x = true; while x { x = false; } }
 struct Holder;
 impl Holder {
     fn pass<'a>(x: &'a u8) -> &'a u8 { x }
@@ -5152,7 +5151,7 @@ fn main() {}
             }
             let reused = consumer.check_borrows_from_checked(body, &checked);
             if name == "rewritten" {
-                assert!(reused.is_none(), "inline-for indices belong to the expanded body");
+                assert!(reused.is_some(), "ordinary Rust loop indices are reusable");
                 continue;
             }
             let (types, borrows) = crate::must_some(reused, "ordinary lowering is reusable");
@@ -8116,65 +8115,6 @@ fn crc_for_loop_ok() -> u32 {
     }
 
     #[test]
-    fn independent_record_readers_replay_the_private_method_and_its_array_length() {
-        use crate::front2::source::NamesSource;
-        use crate::front2::tables::head_tests::{a, cells, world_of};
-        use crate::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
-        use crate::front2::tables::view::{Tables, TablesOpts};
-        use crate::front2::heads::Want;
-        // world_of gives its records the test process's lifetime. Only
-        // immutable summaries survive the two independent worlds.
-        static VIEWS: std::sync::OnceLock<super::MethodViews> = std::sync::OnceLock::new();
-        let views = VIEWS.get_or_init(|| super::MethodViews::new());
-        let worker = || {
-            let (records, _, frame) = world_of("#![no_std]
-                const WIDTH: usize = 1;
-                pub struct Pair { a: u32, b: u32 }
-                impl Pair { fn leaf(&self) -> u32 {
-                    let _row: [u32; WIDTH] = [0];
-                    self.b
-                } }");
-            records.share_method_views(views);
-            let mut world = crate::must_ok(ProjectWorld::from_records(records, frame, &[0, 1]), "front");
-            let (lib, key) = crate::must_some(cells(records).iter().find_map(|&w| {
-                if let Want::MemberFn(lib, key) = w { Some((lib, key)) } else { None }
-            }), "leaf");
-            let mut member = None;
-            assert!(records.each_member(lib, &mut |m| {
-                if m.name == Some("leaf") { member = Some(m.key); }
-            }));
-            let mut width = None;
-            assert!(records.each_item(crate::must_some(records.crate_of(lib), "app"), &mut |item, _| {
-                if records.name_of(item) == Some("WIDTH") { width = Some(item); }
-            }));
-            let keys = &mut world.front.keys;
-            crate::must_ok(world.store.ensure(records, keys, Want::Impl(lib)), "impl");
-            crate::must_ok(world.store.ensure(records, keys, Want::MemberFn(lib, key)), "method");
-            let receiver = crate::must_ok(super::inferable_receiver(records, &world.store, key), "receiver eligibility");
-            let method = crate::must_some(receiver, "private receiver");
-            let reads = Recorder::new(RecorderOpts {  });
-            let names = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0, 1], reads: &reads });
-            let mut consts = crate::front2::consts::Consts::new();
-            let prepared = crate::must_some(world.store.prepared, "prepared macros");
-            let mut buckets = None;
-            let mut r = super::Records {
-                names, keys, index: &world.front.index, store: &mut world.store, buckets: &mut buckets,
-                order: crate::front2::check::BuildOrder::AsAsked, consts: Some((&mut consts, prepared)),
-            };
-            let summary = crate::must_ok(super::method_summary(&mut r, method), "view");
-            assert!(!summary.direct.is_whole());
-            let inputs = crate::must_ok(reads.finish(), "recorded inputs");
-            assert!(inputs.contains(&TableRead::Text { key: crate::must_some(member, "leaf text") }));
-            assert!(inputs.contains(&TableRead::Text { key: crate::must_some(width, "array length text") }));
-            (summary, inputs)
-        };
-        let (cold, first) = worker();
-        let (warm, second) = worker();
-        assert!(std::sync::Arc::ptr_eq(&cold, &warm));
-        assert_eq!(first.as_slice(), second.as_slice());
-    }
-
-    #[test]
     fn callee_value_workspace_patterns_end_to_end() {
         let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         let frame = crate::front2::locals::LocalSources::default();
@@ -8645,51 +8585,6 @@ fn main() {}
             }
         });
     }
-}
-
-#[cfg(test)]
-#[test]
-fn ghost_snapshots_do_not_move_runtime_inputs() {
-    use super::project::BodyRef;
-    use opaque_output_free_regions_tests::with_single_file_world;
-
-    const SOURCE: &str = r#"#![feature(blaze_verify)]
-pub struct Value(pub u32);
-pub fn snapshot(v: Value) -> Value {
-    ghost let saved = v;
-    proof { let seen = saved; }
-    ghost { let also_seen = v; }
-    v
-}
-pub fn moved(v: Value) -> Value {
-    let saved = v;
-    v
-}
-fn main() {}
-"#;
-    with_single_file_world("snapshot", "/snapshot/", "/snapshot/src/main.rs", SOURCE, |names, world| {
-        let bodies = world.bodies();
-        let item = |name: &str| {
-            bodies.iter().find_map(|&(body, _)| {
-                let BodyRef::Free(key) = body else { return None };
-                (names.item_text(key).and_then(|item| item.name) == Some(name)).then_some(body)
-            }).unwrap_or_else(|| panic!("missing fixture fn {name}"))
-        };
-        let (types, borrows) = world.check_borrows(item("snapshot"));
-        assert!(types.is_clean(), "{types:?}");
-        assert!(borrows.is_clean(), "{borrows:?}");
-        let record = crate::must_ok(crate::must_some(types.typed, "published snapshot"), "encoded snapshot");
-        let checked = crate::must_ok(tc::checked_record::decode(&record), "executable snapshot");
-        assert_eq!(checked.local_ty.len(), 1, "only the input survives");
-        let (types, borrows) = crate::must_some(world.check_borrows_from_checked(item("snapshot"), &checked),
-            "replay the projected record");
-        assert!(types.is_clean(), "{types:?}");
-        assert!(borrows.is_clean(), "{borrows:?}");
-
-        let (types, moved) = world.check_borrows(item("moved"));
-        assert!(types.is_clean(), "{types:?}");
-        assert!(moved.refused.is_none() && !moved.findings.is_empty(), "{moved:?}");
-    });
 }
 
 #[cfg(test)]

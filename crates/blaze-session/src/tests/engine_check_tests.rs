@@ -111,7 +111,12 @@ pub(super) fn with_opts_at<R>(
     run: impl for<'a> FnOnce(engine_check::Opts<'a>) -> R,
 ) -> R {
     let dir = root.parent().expect("checkout parent");
-    let home = dir.join("h");
+    // Direct test checkouts share a parent, not a store; sibling worktrees still share their parent home.
+    let home = if dir == std::path::Path::new(".") || std::env::current_dir().ok().as_deref() == Some(dir) {
+        root.join(".blaze-test-home")
+    } else {
+        dir.join("h")
+    };
     std::fs::create_dir_all(&home).expect("test home");
     let frame = engine_check::RequestStorage::default();
     let served = crate::engine_script_reads::Served::resolve(root).expect("served checkout");

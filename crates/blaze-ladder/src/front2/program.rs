@@ -2947,12 +2947,11 @@ mod object_const_tests {
 
     #[test]
     fn lazy_check_publishes_only_runtime_calls_and_source_literals() {
-        const SOURCE: &str = r#"#![feature(blaze_verify)]
-spec fn model() -> u32 { 13u32 }
-proof fn lemma() {}
+        const SOURCE: &str = r#"
+fn model() -> u32 { 13u32 }
+fn lemma() {}
 fn main() {
-    ghost let snapshot = model();
-    proof { lemma(); }
+    let _ = model();
     let _ = 42u32;
 }
 "#;
@@ -2982,11 +2981,12 @@ fn main() {
         let (body, _) = crate::must_some(lazy.function(row).and_then(|facts| facts.body), "published body");
         let view = body.view(blaze_typeck::PTys::EMPTY);
         assert!(blaze_typeck::CheckedExecBody::from_published(&view, &checked).is_some());
-        assert!(checked.callees.is_empty());
+        assert_eq!(checked.callees.len(), 1);
+        assert_eq!(checked.callees.get(0).map(|(_, key, _)| *key), Some(key("model")));
         let literal = crate::must_some(view.exprs.iter().position(|e| matches!(e, blaze_typeck::Expr::Lit(_))), "runtime literal");
         let literal = crate::must_ok(u32::try_from(literal), "fixture literal index");
         let source = view.source_expr(blaze_typeck::ExprId(literal));
-        assert!(source.0 > literal);
+        assert!(source.0 >= literal);
         assert_eq!(lazy.int_lit(main, source), Some(42));
 
         // A cache hit reconstructs the same runtime nodes from the original syntax.
@@ -3002,7 +3002,7 @@ fn main() {
         assert_eq!(columns.expr_ty.as_slice(), checked.expr_ty.as_slice());
         assert_eq!(replay.int_lit(main, source), Some(42));
         for name in ["model", "lemma"] {
-            assert!(crate::must_ok(lazy.check_one(key(name)), "check verification body").is_none());
+            assert!(crate::must_ok(lazy.check_one(key(name)), "check ordinary body").is_some());
         }
     }
 

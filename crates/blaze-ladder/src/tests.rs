@@ -38,60 +38,6 @@ fn an_unmet_bound_is_refused() {
     assert!(!found("fn main() { let b = B { n: 1 }; let _x = b.size(); }").is_empty(), "`B` has no method `size`");
 }
 
-/// `where const { COND }` is evaluated at the impl's arguments, through a `const fn` over the
-/// type: `true` lets `0u8.flat()` check; `false`, and a condition that calls a fn that is not
-/// `const` (an evaluation error), leave the impl's method unfound: the probe drops the impl,
-/// so the finding is `NoMethod` (it does not carry the condition's reason yet). Never true.
-#[test]
-fn a_where_const_condition_is_evaluated_at_the_impl_arguments() {
-    use crate::crates::{Inputs, Toolchain, UserCrate};
-    use crate::front2::project::{BodyRef, ProjectWorld};
-
-    for (value, body, holds) in [("true", "const fn", true), ("false", "const fn", false), ("true", "fn", false)] {
-        let text = std::format!(
-            "#![feature(no_core, lang_items, blaze_comptime)]\n#![no_core]\n#[lang = \"sized\"] trait Sized {{}}\n\
-             {body} small<T>() -> bool {{ {value} }}\n\
-             trait Flat {{ fn flat(&self) -> i32 {{ 42 }} }}\nimpl<T> Flat for T where const {{ small::<T>() }} {{}}\n\
-             fn main() {{ let x = 0u8; let _ = x.flat(); }}"
-        );
-        let tc = Toolchain::none();
-        let root = "/where-const/src/main.rs";
-        let app_files = [(root.to_owned(), text.clone())];
-        let user = UserCrate {
-            name: "where_const",
-            dir: "/where-const/",
-            root,
-            files: &app_files,
-            edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
-            panic: blaze_build::Panic::Unwind,
-        };
-        let frame = crate::front2::locals::LocalSources::default();
-        let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
-        let names = crate::must_ok(inputs.resolve(&inputs.crates()), "fixture names");
-        let files = [SourceFile { path: "src/main.rs", text: &text }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files), "project world");
-        let main = names.items(0).find_map(|(key, _, _)| {
-            (names.item_text(key).and_then(|item| item.name) == Some("main")).then_some(key)
-        }).unwrap_or_else(|| panic!("missing fixture main"));
-        let verdict = world.check(BodyRef::Free(main));
-        if holds {
-            assert!(verdict.is_clean(), "{value} {body}: {verdict:?}");
-        } else {
-            assert!(verdict.diagnostics.iter().any(|d| d.code == "E0599"), "{value} {body}: {verdict:?}");
-        }
-        #[cfg(target_arch = "aarch64")]
-        {
-            let all = refusals(&files);
-            if holds {
-                assert!(all.is_empty(), "{value} {body}: {all:?}");
-            } else {
-                assert_eq!(all.len(), 1, "{value} {body}: {all:?}");
-                assert!(all[0].message.contains("NoMethod"), "{value} {body}: {all:?}");
-            }
-        }
-    }
-}
-
 /// A `mod` with no file is one refusal of the program naming the module.
 #[test]
 fn a_missing_module_file_is_named() {

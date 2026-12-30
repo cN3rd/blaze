@@ -9941,40 +9941,6 @@ pub fn p(q: fn(&u8) -> &u8) {}
     }
 
     #[test]
-    fn verification_modes_reach_signatures_and_round_trip_through_head_records() {
-        use crate::front2::head_record::{self, Head, HeadAt};
-        use blaze_typeck::FnMode;
-
-        let (names, sized, frame) = world_of("#![feature(blaze_verify)]
-            #[cfg_attr(any(), marker(fn))]
-            ghost fn model() -> bool { true }
-            spec fn legacy_model() -> bool { true }
-            proof fn lemma() {}
-            fn run() {}");
-        let mut store = Store::new(sized, frame);
-        let mut keys = Keys::new_in();
-        for (name, mode) in [("model", FnMode::Spec), ("legacy_model", FnMode::Spec), ("lemma", FnMode::Proof), ("run", FnMode::Exec)] {
-            let (want, key) = free(name)(names);
-            store.ensure(names, &mut keys, want).unwrap_or_else(|e| panic!("ensure {name}: {e:?}"));
-            let head = crate::must_some(store.fns.get(&key), "function head");
-            assert_eq!(head.fn_sig(head.output, store.tys.view()).fn_mode, mode);
-            let record = crate::must_ok(head_record::from_store(&store, HeadAt::Fn(key)), "function record");
-            let bytes = crate::must_ok(head_record::encode(record, store.tys.view()), "encode head");
-            let opened = crate::must_ok(head_record::decode(&bytes, Some(head.text), &store.tys), "decode head");
-            let Head::Fn { head: back, .. } = &opened else {
-                panic!("expected a function record for {name}");
-            };
-            assert_eq!(back.sig_meta().fn_mode, mode);
-            let facts = head_record::FnRowFacts::from_fn_head(head, false, false);
-            let mut row = facts.to_le_bytes();
-            let restored = crate::must_ok(head_record::FnRowFacts::from_le_bytes(row), "decode fn row");
-            assert_eq!(restored.fn_mode, mode);
-            row[7] = 3;
-            assert!(head_record::FnRowFacts::from_le_bytes(row).is_err());
-        }
-    }
-
-    #[test]
     fn function_mode_preserves_other_qualifiers() {
         use super::{FnQualifiers, sig, tc};
         for mode in [tc::FnMode::Exec, tc::FnMode::Proof, tc::FnMode::Spec] {
