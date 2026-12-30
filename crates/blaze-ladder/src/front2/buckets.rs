@@ -1660,7 +1660,8 @@ fn push<K: core::hash::Hash + Eq, V>(m: &mut Map<K, CapVec<V>, foldhash::fast::F
 /// A failed insert cannot leave metadata for an unanswered question.
 struct TraitAnswer {
     items: Vec<ItemKey>,
-    #[cfg(test)] fingerprints: Vec<blaze_solve::prefilter::Fingerprint>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by tests"))]
+    fingerprints: Vec<blaze_solve::prefilter::Fingerprint>,
     failed: Option<LibKey>,
 }
 
@@ -2708,14 +2709,12 @@ impl Buckets {
             }
         }
         let mut got = Vec::with_capacity(rows.len());
-        #[cfg(test)]
         let mut fps = Vec::with_capacity(rows.len());
         for &(key, h) in rows.iter() {
             got.push(key);
-            #[cfg(test)]
             fps.push(blaze_typeck::infer::fingerprint_portable_impl(view, h.self_ty, h.trait_args.list()));
         }
-        let answer = TraitAnswer { items: got, #[cfg(test)] fingerprints: fps, failed: first_failed };
+        let answer = TraitAnswer { items: got, fingerprints: fps, failed: first_failed };
         self.answers.insert(asked, answer).map_err(Unfilled::Rows)?;
         if home.all == Home::Scoped {
             {

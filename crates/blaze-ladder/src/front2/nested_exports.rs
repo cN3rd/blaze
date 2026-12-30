@@ -177,10 +177,8 @@ pub(crate) struct NestedExport<'a> {
 /// front2/program/lazy/locate.rs). Its key is derived by the one rule ([`local_key`]).
 #[derive(Clone, Copy, Debug)]
 pub struct NestedLocal<'a> {
-    #[cfg(test)]
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by tests"))]
     pub(crate) name: &'a str,
-    #[cfg(not(test))]
-    _lifetime: core::marker::PhantomData<&'a ()>,
     pub key: Result<LibKey, Unkeyed>,
     /// The encloser it is declared in (an index of [`Walk::bodies`]).
     pub(crate) within: u32,
@@ -574,8 +572,7 @@ impl<'a, 'c> Walker<'a, 'c> {
                     }
                     if self.every {
                         self.out.locals.push(NestedLocal {
-                            #[cfg(test)] name,
-                            #[cfg(not(test))] _lifetime: core::marker::PhantomData,
+                            name,
                             key, within: at,
                         });
                     }
@@ -620,8 +617,7 @@ impl<'a, 'c> Walker<'a, 'c> {
                                 Err(u) => Err(u),
                             };
                             self.out.locals.push(NestedLocal {
-                                #[cfg(test)] name: d.name,
-                                #[cfg(not(test))] _lifetime: core::marker::PhantomData,
+                                name: d.name,
                                 key, within: at,
                             });
                         }

@@ -725,7 +725,8 @@ pub(crate) struct CachedLirWork<'t> {
 #[derive(Clone, Copy)]
 pub(crate) struct TierUpOutcome<'t> {
     pub(crate) worker: TierUpWorkerId,
-    #[cfg(test)] pub(crate) slot: Slot,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by tests"))]
+    pub(crate) slot: Slot,
     pub(crate) symbol: [u8; 32],
     pub(crate) base_key: [u8; 32],
     pub(crate) compiled: Option<([u8; 32], &'t [u8])>,
@@ -1225,7 +1226,7 @@ type TierTicket = (Slot, [u8; 32], [u8; 32]);
 
 fn cancelled_tier_up<'t>(worker: TierUpWorkerId, (slot, symbol, base_key): TierTicket) -> TierUpOutcome<'t> {
     TierUpOutcome {
-        worker, #[cfg(test)] slot, symbol, base_key, compiled: None, built_lir: None,
+        worker, slot, symbol, base_key, compiled: None, built_lir: None,
         inlined_callees: &[], cancelled: true,
     }
 }
@@ -1254,7 +1255,7 @@ fn compile_cached_tier_up<'t>(
         Err(_) => return cancelled_tier_up(worker, (slot, symbol, base_key)),
     };
     TierUpOutcome {
-        worker, #[cfg(test)] slot, symbol, base_key, compiled, built_lir: None, inlined_callees,
+        worker, slot, symbol, base_key, compiled, built_lir: None, inlined_callees,
         cancelled: false,
     }
 }
@@ -1876,7 +1877,7 @@ fn run_tier_up_epoch<'w, 'e: 'w, 't, S: WorkerSource>(
                         if !inbox.complete(
                             TierUpOutcome {
                                 worker,
-                                #[cfg(test)] slot,
+                                slot,
                                 symbol,
                                 base_key,
                                 compiled,

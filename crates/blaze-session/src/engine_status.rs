@@ -319,7 +319,7 @@ pub(crate) struct Running<'b> {
 pub(crate) struct ActivityGuard<'b> {
     board: &'b Board<'b>,
     slot: Option<usize>,
-    #[cfg(test)]
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by tests"))]
     ticket: usize,
 }
 
@@ -595,7 +595,7 @@ impl<'r> Board<'r> {
             Some((at, ticket)) => (Some(at), ticket),
             None => (None, 0),
         };
-        ActivityGuard { board: self, slot, #[cfg(test)] ticket }
+        ActivityGuard { board: self, slot, ticket }
     }
 
     fn claim_slot(&self, mut entry: Slot) -> Option<(usize, usize)> {

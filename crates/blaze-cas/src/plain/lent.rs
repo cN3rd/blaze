@@ -451,30 +451,25 @@ impl fmt::Display for PutTally {
 
 /// The planted bug of `lent_tests` (an arena that moves what it lent); outside tests, none.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(not(test), expect(dead_code, reason = "test fault injection"))]
 pub(crate) enum LentPlant {
     None,
     /// Move the active buffer after a lend, keeping the old allocation pinned.
-    #[cfg(test)]
     OneBuffer,
     /// The commit flips the roots in a commit of their own BEFORE the records' (root_commit_tests:
     /// a cut between the two leaves a root naming records no generation holds).
-    #[cfg(test)]
     RootFirst,
     /// The commit makes the pointers durable in a commit of their own BEFORE the records they
     /// name (pointer_tests: a cut between the two leaves a pointer to a target no generation
     /// holds).
-    #[cfg(test)]
     PointerFirst,
     /// Account for lent chunks as freed while keeping their allocations alive for readers.
-    #[cfg(test)]
     FreesLent,
     /// The commit leaves the keys of a chunk a get lent from in `puts`, as it did until
     /// 2026-11-18: a later get of any key of that chunk is answered from the arena, which a
     /// reader in place refuses (aligned_tests: the key beside the one lent shows it).
-    #[cfg(test)]
     KeepsLentKeys,
     /// The shared arena refuses a put at the first slab's capacity instead of rotating.
-    #[cfg(test)]
     SingleSlab,
 }
 
@@ -1119,10 +1114,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
             ({ inner.buffers.order.try_reserve(1) }).map_err(allocation)?;
             let fits = inner.buffers.shared.last().zip(inner.buffers.shared_pending.last())
                 .is_some_and(|(arena, pending)| arena.can_fit_put(need, *pending));
-            #[cfg(test)]
             let single_slab = self.plant == LentPlant::SingleSlab;
-            #[cfg(not(test))]
-            let single_slab = false;
             let (slab, block) = if inner.buffers.shared.is_empty() || (!fits && !single_slab) {
                 let caps = ArenaCaps {
                     blocks: self.arena_caps.blocks.max(need),
@@ -1159,10 +1151,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
             inner.counts.copied += 1;
             return Ok((Place::Shared { slab, crc }, block, len));
         }
-        #[cfg(test)]
         let one_buffer = self.plant == LentPlant::OneBuffer;
-        #[cfg(not(test))]
-        let one_buffer = false;
         let chunk_at = if one_buffer {
             if inner.buffers.chunks.is_empty() {
                 ({ inner.buffers.chunks.try_reserve(1) }).map_err(allocation)?;
@@ -1442,10 +1431,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
             return Err(missing("matching backing stores to lend flags"));
         }
         // Reserve before publication so retaining outstanding lends cannot fail afterwards.
-        #[cfg(test)]
         let keep_lent_keys = self.plant == LentPlant::KeepsLentKeys;
-        #[cfg(not(test))]
-        let keep_lent_keys = false;
         if !keep_lent_keys {
             let keep = inner.buffers.lent.iter().filter(|lent| **lent).count();
             ({ inner.buffers.kept_held.try_reserve(keep) }).map_err(allocation)?;
@@ -1463,10 +1449,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
         // place, to the `Lent`'s end. The first `blaze run` in a fresh home ended so.) Each
         // chunk no get lent from is freed; a chunk that lent stays to the `Lent`'s end, holding
         // no key: its lends are read until then (`lend`'s contract), and nothing new reaches it.
-        #[cfg(test)]
         let free_lent = self.plant == LentPlant::FreesLent;
-        #[cfg(not(test))]
-        let free_lent = false;
         let Inner { buffers, puts, counts, sealed, .. } = inner;
         let PutBuffers {
             alloc,
