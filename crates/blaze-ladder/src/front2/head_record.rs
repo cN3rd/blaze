@@ -5579,8 +5579,6 @@ pub(crate) const EXTENDED_HEAD_MAGIC: [u8; 4] = *b"BZHV";
 /// Version 8 includes packed legacy capabilities in the same summary.
 pub const EXTENDED_HEAD_VERSION: u32 = 8;
 
-/// Sentinel stored in [`FnRowFacts::c_variadic`] and [`FnRowFacts::intrinsic`] when absent.
-pub(crate) const FN_ROW_NONE: u32 = u32::MAX;
 
 /// Self-describing item origin carried in `BZFZ` / `HeadView` so codegen never inverts 128-bit
 /// `ItemKey` hashes via crate-wide scans (`NoAdt` / `BodyError::NoHead` elimination).
@@ -5726,17 +5724,6 @@ pub(crate) enum FnRowKind {
 }
 
 impl FnRowKind {
-    pub(crate) const fn to_byte(self) -> u8 {
-        match self {
-            FnRowKind::Free => 0,
-            FnRowKind::Trait => 1,
-            FnRowKind::Impl => 2,
-            FnRowKind::Foreign => 3,
-            FnRowKind::Ctor => 4,
-            FnRowKind::Const => 5,
-            FnRowKind::Static => 6,
-        }
-    }
 
     pub(crate) const fn from_byte(byte: u8) -> Option<FnRowKind> {
         match byte {
@@ -5790,9 +5777,6 @@ const _: () = assert!(core::mem::size_of::<FnRowFacts>() == 32);
 impl FnRowFacts {
 
 
-    pub(crate) const fn fn_using_caps(self) -> blaze_air::const_eval_seam::ConstUsingCaps {
-        blaze_air::const_eval_seam::ConstUsingCaps::from_bits(self.using_caps)
-    }
 
 
 
@@ -5906,10 +5890,6 @@ pub(crate) struct AdtHeadView<'m> {
 }
 
 impl<'m> AdtHeadView<'m> {
-    #[inline]
-    pub(crate) fn variant_count(&self) -> usize {
-        self.variants_raw.len() / 36
-    }
 
     pub(crate) fn variant_non_exhaustive(&self, index: usize) -> Option<bool> {
         let at = index.checked_mul(36)?.checked_add(26)?;
@@ -5942,45 +5922,12 @@ impl<'m> AdtHeadView<'m> {
         })
     }
 
-    #[inline]
-    pub(crate) fn field_count(&self) -> usize {
-        self.fields_raw.len() / 12
-    }
-
-    pub(crate) fn field_at(&self, index: usize) -> Option<tc::Field> {
-        let off = index.checked_mul(12)?;
-        let row = self.fields_raw.get(off..off.checked_add(12)?)?;
-        let (name, rest) = split_array(row)?;
-        let (ty, _) = split_array(rest)?;
-        let name = u64::from_le_bytes(name);
-        let ty = u32::from_le_bytes(ty);
-        Some(tc::Field { name: Name(name), ty: PTy(ty) })
-    }
-
-    #[inline]
-    pub(crate) fn discriminant(&self, variant: u32) -> Option<i128> {
-        let idx = usize::try_from(variant).ok()?;
-        let off = idx.checked_mul(16)?;
-        let row = self.discrs_raw.get(off..off.checked_add(16)?)?;
-        let mut arr = [0u8; 16];
-        arr.copy_from_slice(row);
-        Some(i128::from_le_bytes(arr))
-    }
 
 
 
-    /// Number of embedded `u32` list words in this ADT's local portable type table.
-    #[inline]
-    pub(crate) fn ty_list_count(&self) -> usize {
-        self.ty_lists_raw.len() / 4
-    }
 
-    /// Reads local type list entry `index` (`0..ty_list_count()`).
-    pub(crate) fn ty_list_at(&self, index: usize) -> Option<PTy> {
-        let off = index.checked_mul(4)?;
-        let (row, _) = split_array(self.ty_lists_raw.get(off..)?)?;
-        Some(PTy(u32::from_le_bytes(row)))
-    }
+
+
 }
 
 /// Kind of head held by a zero-copy [`HeadView<'m>`].
@@ -6056,152 +6003,17 @@ pub(crate) struct HeadView<'m> {
 }
 
 impl<'m> HeadView<'m> {
-    /// Opens an extended zero-copy `BZHV` head record in place
-    /// (Rule 24: legacy `BZHD` fallback deleted; all `HeadView` records use `BZHV`).
-    #[inline]
-    pub(crate) fn open(bytes: &'m [u8]) -> Result<HeadView<'m>, HeadRecordError> {
-        HeadView::open_extended(bytes)
-    }
 
-    /// Opens and strictly verifies an extended `BZHV` record in place.
-    pub(crate) fn open_extended(bytes: &'m [u8]) -> Result<HeadView<'m>, HeadRecordError> {
-        let short = || E::Short { what: "BZHV header", at: 0 };
-        let (hdr, mut rest) = split_bytes(bytes, 28).ok_or_else(short)?;
-        let (magic, hdr) = split_bytes(hdr, 4).ok_or_else(short)?;
-        if magic != EXTENDED_HEAD_MAGIC.as_slice() {
-            return Err(E::NotThisRecord);
-        }
-        let (version, hdr) = split_array(hdr).ok_or_else(short)?;
-        let found = u32::from_le_bytes(version);
-        if found != EXTENDED_HEAD_VERSION {
-            return Err(E::Version { format: "BZHV", expected: EXTENDED_HEAD_VERSION, found });
-        }
-        let (key_b, trailer) = split_array(hdr).ok_or_else(short)?;
-        let key = ItemKey(u128::from_le_bytes(key_b));
-        let &[kind, flags, r0, r1] = trailer else { return Err(short()) };
-        let kind = head_view_kind_of_bzhd(kind)?;
-        if r0 != 0 || r1 != 0 {
-            return Err(E::Shape { what: "BZHV header reserved bytes must be zero" });
-        }
-        let (origin, after_origin) = DefOrigin::decode(rest)?;
-        rest = after_origin;
 
-        let fn_facts = if flags & 0x01 != 0 {
-            let (fb, tail) = split_bytes(rest, 32).ok_or_else(|| E::Short { what: "BZHV FnRowFacts", at: bytes.len() - rest.len() })?;
-            let mut arr = [0u8; 32];
-            arr.copy_from_slice(fb);
-            rest = tail;
-            Some(FnRowFacts::from_le_bytes(arr)?)
-        } else {
-            None
-        };
 
-        let export_symbol = if flags & 0x02 != 0 {
-            let (s, tail) = read_utf8_slice(rest, "BZHV export_symbol")?;
-            rest = tail;
-            Some(s)
-        } else {
-            None
-        };
 
-        let link_symbol = if flags & 0x04 != 0 {
-            let (s, tail) = read_utf8_slice(rest, "BZHV link_symbol")?;
-            rest = tail;
-            Some(s)
-        } else {
-            None
-        };
 
-        let object_trait = if flags & 0x08 != 0 {
-            let (ot, tail) = decode_object_trait_view(rest)?;
-            rest = tail;
-            Some(ot)
-        } else {
-            None
-        };
 
-        let adt = if flags & 0x10 != 0 {
-            let (a, tail) = decode_adt_head_view(rest, key)?;
-            rest = tail;
-            Some(a)
-        } else {
-            None
-        };
 
-        let (bzhd_len_b, after_len) = split_array(rest).ok_or_else(|| E::Short { what: "BZHV raw_bzhd len", at: bytes.len() - rest.len() })?;
-        let bzhd_len = usize::try_from(u32::from_le_bytes(bzhd_len_b))
-            .map_err(|_| E::TooBig { what: "BZHV raw_bzhd len" })?;
-        let (raw_bzhd, trailing) = split_bytes(after_len, bzhd_len).ok_or_else(|| E::Short { what: "BZHV raw_bzhd", at: bytes.len() - after_len.len() })?;
-        if !trailing.is_empty() {
-            return Err(E::Trailing { at: bytes.len() - trailing.len() });
-        }
-        if flags & !0x1f != 0 {
-            return Err(E::Byte { what: "BZHV flags", byte: flags });
-        }
-        check_embedded_head(raw_bzhd, key, kind, fn_facts)?;
-        Ok(HeadView {
-            bytes,
-            key,
-            kind,
-            origin: Some(origin),
-            fn_facts,
-            export_symbol,
-            link_symbol,
-            object_trait,
-            adt,
-            raw_bzhd,
-        })
-    }
 
-    #[inline]
-    pub(crate) const fn bytes(&self) -> &'m [u8] {
-        self.bytes
-    }
 
-    #[inline]
-    pub(crate) const fn key(&self) -> ItemKey {
-        self.key
-    }
 
-    #[inline]
-    pub(crate) const fn kind(&self) -> HeadViewKind {
-        self.kind
-    }
 
-    #[inline]
-    pub(crate) const fn origin(&self) -> Option<DefOrigin<'m>> {
-        self.origin
-    }
-
-    #[inline]
-    pub(crate) const fn fn_facts(&self) -> Option<FnRowFacts> {
-        self.fn_facts
-    }
-
-    #[inline]
-    pub(crate) const fn export_symbol(&self) -> Option<&'m str> {
-        self.export_symbol
-    }
-
-    #[inline]
-    pub(crate) const fn link_symbol(&self) -> Option<&'m str> {
-        self.link_symbol
-    }
-
-    #[inline]
-    pub(crate) const fn object_trait(&self) -> Option<ObjectTraitView<'m>> {
-        self.object_trait
-    }
-
-    #[inline]
-    pub(crate) const fn adt(&self) -> Option<AdtHeadView<'m>> {
-        self.adt
-    }
-
-    #[inline]
-    pub(crate) const fn raw_bzhd(&self) -> &'m [u8] {
-        self.raw_bzhd
-    }
 }
 
 /// Use the full reader even without a summary. The source digest of an external
@@ -6292,21 +6104,6 @@ pub(crate) fn encode_extended_head(input: &ExtendedHeadInput<'_>) -> Result<Reco
     Ok(out)
 }
 
-fn head_view_kind_of_bzhd(byte: u8) -> Result<HeadViewKind, HeadRecordError> {
-    match byte {
-        K_FN => Ok(HeadViewKind::Fn),
-        K_ADT => Ok(HeadViewKind::Adt),
-        K_CTOR => Ok(HeadViewKind::Ctor),
-        K_TRAIT => Ok(HeadViewKind::Trait),
-        K_IMPL => Ok(HeadViewKind::Impl),
-        K_ALIAS => Ok(HeadViewKind::Alias),
-        K_TRAIT_ALIAS => Ok(HeadViewKind::TraitAlias),
-        K_OPAQUE => Ok(HeadViewKind::Opaque),
-        K_ALIAS_REFUSED => Ok(HeadViewKind::AliasRefused),
-        K_FN_REFUSED => Ok(HeadViewKind::FnRefused),
-        _ => Err(E::Byte { what: "head view kind", byte }),
-    }
-}
 
 fn bzhd_kind_of_view(kind: HeadViewKind) -> u8 {
     match kind {
@@ -6361,25 +6158,6 @@ fn read_utf8_slice<'m>(bytes: &'m [u8], what: &'static str) -> Result<(&'m str, 
     Ok((s, tail))
 }
 
-fn decode_object_trait_view<'m>(bytes: &'m [u8]) -> Result<(ObjectTraitView<'m>, &'m [u8]), HeadRecordError> {
-    let short = || E::Short { what: "ObjectTraitView header", at: 0 };
-    let (shape, rest) = split_array(bytes).ok_or_else(short)?;
-    let (sc, rest) = split_array(rest).ok_or_else(short)?;
-    let (mc, rest) = split_array(rest).ok_or_else(short)?;
-    let sc = usize::try_from(u32::from_le_bytes(sc)).map_err(|_| E::TooBig { what: "ObjectTrait supers" })?;
-    let mc = usize::try_from(u32::from_le_bytes(mc)).map_err(|_| E::TooBig { what: "ObjectTrait methods" })?;
-    let sbytes = sc.checked_mul(24).ok_or(E::TooBig { what: "ObjectTrait supers bytes" })?;
-    let mbytes = mc.checked_mul(20).ok_or(E::TooBig { what: "ObjectTrait methods bytes" })?;
-    let (supers_raw, r1) = split_bytes(rest, sbytes).ok_or_else(|| E::Short { what: "ObjectTrait supers", at: 40 })?;
-    let (methods_raw, tail) = split_bytes(r1, mbytes).ok_or_else(|| E::Short { what: "ObjectTrait methods", at: 40 + sbytes })?;
-    for row in methods_raw.chunks_exact(20) {
-        let &[.., dispatch, a, b, c] = row else { return Err(E::Short { what: "ObjectMethod", at: 40 + sbytes }) };
-        if dispatch > 2 || a != 0 || b != 0 || c != 0 {
-            return Err(E::Byte { what: "ObjectMethod dispatch/padding", byte: dispatch });
-        }
-    }
-    Ok((ObjectTraitView { shape: ContentId(shape), supers_raw, methods_raw }, tail))
-}
 
 #[cfg(test)]
 fn encode_adt_head_input(out: &mut RecordBytes, owner: ItemKey, adt: &AdtHeadInput<'_>) -> Result<(), HeadRecordError> {

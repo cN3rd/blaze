@@ -1803,9 +1803,6 @@ mod tests {
         }
     }
 
-    fn a() -> std::alloc::Global {
-        std::alloc::Global
-    }
 
     fn lower(text: &'static str) -> ZirBody<'static> {
         match lower_signature(text, Edition::E2021, &mut NoCfg) {

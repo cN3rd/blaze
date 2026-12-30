@@ -305,11 +305,6 @@ impl ParamUse {
         matches!(self.level(), CanonLevel::LayoutOnly)
     }
 
-    /// Returns `true` iff the parameter must remain concrete.
-    #[inline]
-    pub(crate) const fn is_concrete(self) -> bool {
-        matches!(self.level(), CanonLevel::Concrete)
-    }
 }
 
 impl core::ops::BitOr for ParamUse {
@@ -2889,27 +2884,6 @@ pub(crate) enum WitnessFreePlan {
 }
 
 impl WitnessFreePlan {
-    /// Copies this plan into allocator `alloc`.
-    pub(crate) fn clone_in(&self) -> WitnessFreePlan {
-        match self {
-            WitnessFreePlan::Usage { usage, adt_deps, can_canon, shared_witness_eligible } => {
-                WitnessFreePlan::Usage {
-                    usage: { <[_]>::to_vec(usage.as_slice()) },
-                    adt_deps: { <[_]>::to_vec(adt_deps.as_slice()) },
-                    can_canon: *can_canon,
-                    shared_witness_eligible: *shared_witness_eligible,
-                }
-            }
-            WitnessFreePlan::DropInPlaceWrapper => WitnessFreePlan::DropInPlaceWrapper,
-            WitnessFreePlan::PtrMetadata => WitnessFreePlan::PtrMetadata,
-            WitnessFreePlan::PtrFromRawParts { t_param, u_param } => {
-                WitnessFreePlan::PtrFromRawParts { t_param: *t_param, u_param: *u_param }
-            }
-            WitnessFreePlan::PtrSliceFromRawParts => WitnessFreePlan::PtrSliceFromRawParts,
-            WitnessFreePlan::SliceFromRawParts => WitnessFreePlan::SliceFromRawParts,
-            WitnessFreePlan::SliceThinElem => WitnessFreePlan::SliceThinElem,
-        }
-    }
 }
 
 /// Computes the worker-order-independent [`WitnessFreePlan`] for a generic function or `impl<T>`

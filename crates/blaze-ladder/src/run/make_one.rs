@@ -1952,10 +1952,6 @@ impl MakerState {
         self.core.work.builder_meta = Some(builder);
     }
 
-    /// Cold AArch64 [`blaze_emit::opt::direct_isel::DirectFastIselSink`] hit/unsupported counters.
-    pub(crate) fn direct_isel_stats(&self) -> DirectIselCounters {
-        self.core.work.direct_isel_stats
-    }
 
     #[cfg(test)]
     fn ensure<P: FrontEnd, T: Typing<P>>(&mut self, program: &mut P, typing: &mut T, key: ItemKey, checks: &mut CheckCount) -> Result<Option<usize>, RunError> {
@@ -9265,22 +9261,6 @@ impl<'n, T: Typing<RecordsProgram<'n>>> Maker<'n, Fixture, T> {
 }
 
 impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
-    /// The maker for the roots a front handed (run/special.rs `Roots`): `entry` as [`Maker::of_start`]
-    /// takes it, and the program's start the roots' own (`Roots::maker_start`): `blaze run`'s
-    /// roots start by the rule, a test's at its fn. The one way the lazy parent makes a maker.
-    /// `typing`: where each body's checked columns come from (production: [`ByKind`]).
-    /// `watch`: where large or slow makes are reported (`Some(MakeWatch)` in production so
-    /// slow codegen is never silent, rule 16; `None` in untimed test fixtures).
-    pub(crate) fn of_roots(
-        names: NamesRecords<'n>,
-        entry: Option<ItemKey>,
-        roots: &crate::run::special::Roots,
-        typing: T,
-        builder: &Builder,
-        watch: Option<MakeWatch<'n>>,
-    ) -> Maker<'n, G, T> {
-        Self::of_start(names, entry, roots.maker_start, typing, builder, watch)
-    }
 
 
     /// [`Maker::of_roots`] for the `entry` and `start` read off those roots beforehand
@@ -9412,14 +9392,6 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         }
     }
 
-    /// Enables or disables Phase 2 callee-side interprocedural polymorphization (`compute_poly_summary`
-    /// depth-4 BFS) for this maker.
-    pub(crate) fn set_interproc_poly(&mut self, enabled: bool) {
-        self.interproc_poly = enabled;
-        if let Some((_, state)) = self.made.as_mut() {
-            state.set_interproc_poly(enabled);
-        }
-    }
 
     /// The maker's program reads and fills `shared` (`LazyProgram::attach_shared`) from the make
     /// that makes it on: what one front over many workers' makers needs (blaze-cli
@@ -9436,19 +9408,6 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         }
     }
 
-    /// Locate a block-local function or static that mentions both `linkage` and an export
-    /// attribute. Returns the crate index and text on a match, or `None` for other items.
-    /// Only inner items require the lazy program. Construction errors propagate to the caller.
-    pub(crate) fn local_weak_export_text(&mut self, key: ItemKey) -> Result<Option<(usize, &str)>, RunError> {
-        if key.0.to_be_bytes().get(8).map_or(true, |&b| b & blaze_ids::id::ItemKey::INNER == 0) {
-            return Ok(None);
-        }
-        self.construct(key)?;
-        let (program, _) = self.made.as_mut().ok_or(RunError::OneBody {
-            key, why: "the maker's program was not made (make_one.rs `Maker::local_weak_export_text`)",
-        })?;
-        Ok(program.local_weak_export_text(key))
-    }
 
     /// Registers host runtime shim crate indices whose strong `#[no_mangle]` / `#[export_name]`
     /// exports take precedence over non-override crates (e.g. a native proc-macro shim overriding
@@ -9525,11 +9484,6 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         self.made.as_ref().map_or_else(PolyCanonStats::default, |(_, state)| state.poly_stats())
     }
 
-    /// Cold AArch64 [`blaze_emit::opt::direct_isel::DirectFastIselSink`] hit/unsupported counters
-    /// recorded during this maker session (Rule 23).
-    pub(crate) fn direct_isel_stats(&self) -> DirectIselCounters {
-        self.made.as_ref().map_or_else(DirectIselCounters::default, |(_, state)| state.direct_isel_stats())
-    }
 
     /// The lazy program's lowering counts, with the typing's counts of where each body's
     /// columns came from (the run's closing line).
@@ -9757,17 +9711,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         Ok(())
     }
 
-    /// Builds verified LIR and resolved outside references for one instance without emitting
-    /// machine code yet (used by [`export_lto`] for whole-program cross-function inlining).
-    pub(crate) fn build_lir(&mut self, grant: &G, tabled: ItemKey, name: &[u8]) -> Result<BuiltLir, RunError> {
 
-        self.build_lir_in(grant, tabled, name)
-    }
-
-    /// Builds the owned LIR used by parallel export LTO.
-    pub(crate) fn build_lir_in(&mut self, grant: &G, tabled: ItemKey, name: &[u8]) -> Result<BuiltLir, RunError> {
-        self.build_lir_with_reach_in(grant, tabled, name, None)
-    }
 
     /// Lowers one instance to verified [`BuiltLir`] and optionally appends every reached callee
     /// instance `(tabled, name_bytes)` to `declared` (enabling single-pass whole-program LIR

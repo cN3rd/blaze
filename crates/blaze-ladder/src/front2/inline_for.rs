@@ -4808,16 +4808,6 @@ use super::{FieldLayouts, FieldSpec, ItemKey, PNode, PTy, PortableTys, Reflectio
         }
     }
 
-    fn make_field(name: &str) -> FieldSpec {
-        FieldSpec {
-            name: str::to_owned(name),
-            access: str::to_owned(name),
-            ty_name: str::to_owned("u32"),
-            size: 4,
-            align: 4,
-            type_tag: "u32",
-        }
-    }
 
     const NEW_FRONT: NewFront<'static> = NewFront {
         package: "ladder",

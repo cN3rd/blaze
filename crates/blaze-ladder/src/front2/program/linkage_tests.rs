@@ -95,9 +95,6 @@ impl SourceTexts<'static> for OneCrate {
     }
 }
 
-fn a() -> std::alloc::Global {
-    std::alloc::Global
-}
 
 /// `text` solved as a `no_core` crate named `crate_name` (as ring_in_body_tests.rs `solved` does ring).
 fn solved_as(crate_name: &'static str, text: &str) -> &'static Names<'static> {

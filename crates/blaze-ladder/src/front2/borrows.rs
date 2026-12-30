@@ -4521,8 +4521,6 @@ pub(super) fn call_arguments(
     Ok(calls)
 }
 
-/// Receives the call, resolved function, explicit argument plan and scalar defaults.
-pub(crate) type CallObserver<'a> = dyn FnMut(tc::ExprId, tc::ItemKey, Option<&tc::ArgBindingPlan>, &[Option<u128>]) + 'a;
 
 enum Inspection<'a, 'v> {
     None,

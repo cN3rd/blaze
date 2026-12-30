@@ -266,9 +266,6 @@ mod tests {
     const F: u128 = 0xf;
     const TR: tc::ItemKey = tc::ItemKey(0x7a);
 
-    fn a() -> std::alloc::Global {
-        std::alloc::Global
-    }
 
     /// No nominal type in these columns.
     struct NoNominal;
