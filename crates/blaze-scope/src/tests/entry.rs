@@ -66,15 +66,8 @@ impl Inventory {
         resolve_crates(&[krate], Sysroot::default(), self, &Serial, crate::tests::retained())
     }
 
-    fn resolve(&self, std: StdIs) -> Names<'static> {
-        match self.try_resolve(std) {
-            Ok(names) => names,
-            Err(error) => panic!("directory modules: {error}"),
-        }
-    }
 }
 
-const IMPORT: &str = "#![no_core]\nuse helper::answer;";
 const ANSWER: &str = "pub fn answer() {}";
 
 const DEP: &str = "#![no_core]

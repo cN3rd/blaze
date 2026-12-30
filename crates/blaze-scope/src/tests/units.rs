@@ -19,9 +19,6 @@ fn member(id: u32) -> Member<'static> {
 
 const TRIPLE: &str = "aarch64-apple-darwin";
 
-fn a() -> &'static crate::resolve::ScopeStorage<'static> {
-    crate::tests::retained()
-}
 
 fn t(s: &str) -> std::string::String {
     std::string::String::from(s)

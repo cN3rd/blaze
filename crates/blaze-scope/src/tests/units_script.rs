@@ -24,9 +24,6 @@ use crate::task::Serial;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-fn a() -> &'static crate::resolve::ScopeStorage<'static> {
-    crate::tests::retained()
-}
 
 /// Each crate's files, by its index.
 struct Texts(&'static [&'static [(&'static str, &'static str)]]);

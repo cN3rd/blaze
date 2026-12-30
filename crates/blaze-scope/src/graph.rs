@@ -539,9 +539,6 @@ mod tests {
 
     use super::*;
 
-    fn a() -> &'static crate::resolve::ScopeStorage<'static> {
-        crate::tests::retained()
-    }
 
     #[test]
     fn sysroot_bit_does_not_wrap_to_zero() {

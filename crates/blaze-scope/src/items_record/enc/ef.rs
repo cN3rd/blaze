@@ -460,22 +460,6 @@ impl<'a> SortedIds<'a> {
         Ok(ids)
     }
 
-    /// The bytes a list of `n` ids below `universe` takes at most (its ids spread to the
-    /// bound); `None` when no such list exists (`n` above `universe` or [`MOST_IDS`]).
-    pub(crate) fn most_bytes(n: usize, universe: u64) -> Option<usize> {
-        if n > MOST_IDS || (n as u64) > universe {
-            return None;
-        }
-        let w = low_width_for(n, universe);
-        let upper_bits = match n {
-            0 => 0,
-            _ => {
-                let Ok(buckets) = usize::try_from(((universe - 1) >> w) + 1) else { return None };
-                n.checked_add(buckets)?
-            }
-        };
-        Layout::of(n, w, upper_bits).map(|layout| layout.total)
-    }
 
     /// Everything `open` promises past the header's counts, checked in one pass each.
     fn check(&self, layout: &Layout) -> Result<(), EncError> {
@@ -540,19 +524,8 @@ impl<'a> SortedIds<'a> {
         Ok(())
     }
 
-    /// Ids in the list.
-    pub(crate) fn len(&self) -> usize {
-        self.n
-    }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.n == 0
-    }
 
-    /// The bound every id is below.
-    pub(crate) fn universe(&self) -> u64 {
-        self.universe
-    }
 
     #[inline(always)]
     fn word(&self, w: usize) -> u64 {
@@ -625,24 +598,13 @@ impl<'a> SortedIds<'a> {
         None
     }
 
-    pub(crate) fn contains(&self, x: u64) -> bool {
-        self.next_geq(x).is_some_and(|(_, id)| id == x)
-    }
 
     /// The ids in order, decoded forward a word of the upper bits at a time.
     pub(crate) fn iter(&self) -> Iter<'a> {
         Iter::at(*self, 0, 0)
     }
 
-    /// Leapfrog forward through both lists without rescanning crowded buckets.
-    pub(crate) fn intersection<'b>(&self, other: &SortedIds<'b>) -> Intersection<'a, 'b> {
-        Intersection { left: self.iter(), right: other.iter(), from: Some(0) }
-    }
 
-    /// Whether any id is in both lists: the first step of [`SortedIds::intersection`].
-    pub(crate) fn intersects(&self, other: &SortedIds<'_>) -> bool {
-        self.intersection(other).next().is_some()
-    }
 }
 
 /// A list's ids in order ([`SortedIds::iter`]).

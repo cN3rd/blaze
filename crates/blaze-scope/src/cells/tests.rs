@@ -805,50 +805,8 @@ fn compare_wide(w: &World, root: ItemKey, c: &Cells<'static, N>) -> Result<[u64;
     Ok(seen)
 }
 
-fn case_wide(tape: &Tape, calls: bool) -> Result<[u64; 3], Broke> {
-    let (w, root) = reference_world(tape, true, calls);
-    let first = solved(&w, root, CellPlant::None, &[]).map_err(Broke::Oracle)?;
-    let second = shuffled(&w, root, tape).map_err(Broke::Oracle)?;
-    if first.stats != second.stats {
-        return Err(Broke::Oracle(format!("counters differ by push order: {:?} then {:?}", first.stats, second.stats)));
-    }
-    compare_wide(&w, root, &first).map_err(|e| {
-        let text = format!("differs from the reference: {e}\nthe program:\n{}", program(&w));
-        // A failing case in full, for a runner whose test driver cuts long lines.
-        if let Some(path) = std::env::var_os("CELLS_DUMP") {
-            std::fs::write(path, &text).expect("the dump file is writable");
-        }
-        Broke::Oracle(text)
-    })
-}
 
-/// The drawn program, for a failing case: each module and expansion with its declarations.
-fn program(w: &World) -> String {
-    let mut out = String::new();
-    for (k, info) in w.modules.iter() {
-        out.push_str(&format!("module {k:x}: {info:?}\n"));
-    }
-    for (k, root) in w.roots.iter() {
-        out.push_str(&format!("crate {k:?}: {:?}\n", root));
-    }
-    for (k, d) in w.decls.iter() {
-        out.push_str(&format!("text of {k:x}: {:?}\n", d));
-    }
-    out
-}
 
-fn wide(calls: bool) {
-    let mut seen = [0u64; 3];
-    blaze_sim::check(Config::cases(CASES), |tape| {
-        let s = case_wide(tape, calls)?;
-        for k in 0..3 {
-            seen[k] += s[k];
-        }
-        Ok::<(), Broke>(())
-    });
-    std::println!("cells vs reference, wide, calls {calls}: {CASES} cases, imports equal {}, outside {}, R6 errors {}", seen[0], seen[1], seen[2]);
-    assert!(seen[0] > 0, "imports were compared: {seen:?}");
-}
 
 #[test]
 fn the_cells_equal_the_reference_wide() {

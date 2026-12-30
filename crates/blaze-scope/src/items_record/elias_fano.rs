@@ -237,9 +237,6 @@ impl<'a> EliasFanoView<'a> {
         self.width
     }
 
-    pub(super) fn universe(&self) -> u64 {
-        self.universe
-    }
 
     #[inline(always)]
     fn word(&self, w: usize) -> u64 {
@@ -265,12 +262,6 @@ impl<'a> EliasFanoView<'a> {
         ef::select_from(bucket, self.zeros, self.high.len() / 8, |w| !self.word(w)).map(|(at, _)| at)
     }
 
-    /// Clamp past-end reads to the final offset (zero for an empty column).
-    /// Use `checked_get` to distinguish a missing offset.
-    #[inline(always)]
-    pub(super) fn get(&self, i: usize) -> u64 {
-        self.checked_get(i).unwrap_or(self.universe)
-    }
 
     #[inline(always)]
     pub(super) fn checked_get(&self, i: usize) -> Option<u64> {
@@ -354,17 +345,6 @@ impl<'a> EliasFanoView<'a> {
     }
 }
 
-/// Validate and append all offsets, returning the number appended.
-pub(super) fn decode(
-    bytes: &[u8], out: &mut Vec<u64>
-) -> Result<usize, EliasFanoError> {
-    let view = EliasFanoView::from_bytes(bytes)?;
-    out.reserve(view.len());
-    for value in view.values() {
-        out.push(value);
-    }
-    Ok(view.len())
-}
 
 #[cfg(test)]
 mod tests {

@@ -51,14 +51,6 @@ impl StrScheme {
     /// In the order a tie goes by.
     pub(crate) const ALL: [StrScheme; 4] = [StrScheme::Plain, StrScheme::Fsst, StrScheme::DictPlain, StrScheme::DictFsst];
 
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            StrScheme::Plain => "plain",
-            StrScheme::Fsst => "fsst",
-            StrScheme::DictPlain => "dict+plain",
-            StrScheme::DictFsst => "dict+fsst",
-        }
-    }
 }
 
 /// How a string column is chosen.

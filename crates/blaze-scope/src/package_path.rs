@@ -194,9 +194,6 @@ mod tests {
 
     use super::*;
 
-    fn g() -> &'static crate::resolve::ScopeStorage<'static> {
-        crate::tests::retained()
-    }
 
     #[test]
     fn a_file_under_its_package_is_its_path_past_the_directory() {

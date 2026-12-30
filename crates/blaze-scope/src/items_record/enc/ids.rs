@@ -90,9 +90,6 @@ impl<'a, const W: usize> IdView<'a, W> {
         self.codes.len()
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.codes.is_empty()
-    }
 
     /// The distinct ids, in order of first use, borrowed from the encoded bytes.
     pub(crate) fn table(&self) -> impl ExactSizeIterator<Item = &'a [u8; W]> {

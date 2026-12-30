@@ -30,9 +30,6 @@ use alloc::vec::Vec;
 pub(super) const HOST: &str = "aarch64-apple-darwin";
 const MACRO: &str = "wasm32-wasip1";
 
-pub(super) fn a() -> &'static crate::resolve::ScopeStorage<'static> {
-    crate::tests::retained()
-}
 
 fn t(s: &str) -> std::string::String {
     std::string::String::from(s)

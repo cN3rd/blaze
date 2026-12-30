@@ -229,9 +229,6 @@ impl<'a> Blocks<'a> {
         Ok((Blocks { dir, bodies, len }, size))
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.len
-    }
 
     /// Block `b`'s entry, `b` below the blocks.
     #[inline(always)]
@@ -320,9 +317,6 @@ impl<'a> IntView<'a> {
         }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
 
     /// Value `i`, or zero outside the column. Zero is also a valid value,
     /// so check `i < len()` first to distinguish missing rows.

@@ -72,27 +72,6 @@ pub(super) fn get_at(data: &[u8], base: usize, bit: usize, w: u8) -> u64 {
     value & keep
 }
 
-/// Appends `n` values of width `w`, value `j` being `value(j)` (which must fit `w` bits; the
-/// bits above are dropped). Refused with nothing written.
-/// Parquet encoders pack hybrid runs and delta miniblocks with it (Parquet's
-/// bit-packing is this layout).
-pub(crate) fn pack(
-    n: usize,
-    w: u8,
-    out: &mut Vec<u8>,
-    value: impl Fn(usize) -> u64,
-) -> Result<(), EncError> {
-    if w > 64 {
-        return Err(EncError::Corrupt { what: "a packed width past 64 bits", at: out.len() });
-    }
-    let bytes = packed_len(n, w);
-    out.reserve(bytes);
-    let start = out.len();
-    // Reserved above: this does not allocate.
-    out.resize(start + bytes, 0);
-    let dst = out.get_mut(start..).ok_or(EncError::Corrupt { what: "missing packed output", at: start })?;
-    pack_into(n, w, dst, (0..n).map(value))
-}
 
 /// Packs directly into the reserved region of either kind of output buffer.
 pub(crate) fn pack_into(n: usize, w: u8, dst: &mut [u8], mut values: impl Iterator<Item = u64>) -> Result<(), EncError> {
