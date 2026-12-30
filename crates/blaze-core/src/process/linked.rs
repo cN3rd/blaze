@@ -119,7 +119,6 @@ pub struct LinkedChild {
     /// A kqueue holding `EVFILT_PROC`/`NOTE_EXIT` of `pid`: readable once it exits.
     #[cfg(target_os = "macos")]
     watch: OwnedFd,
-    listed: super::Listed,
     /// Auto-registered PGID slot (`-pid`) in [`crate::interrupt`] when `own_group` is true;
     /// cleared before `reap()` so a reused PID is never signalled.
     interrupt_pgid: Option<crate::interrupt::ChildPgidGuard>,
@@ -308,7 +307,6 @@ impl Drop for LinkedChild {
             self.reaped = true;
         }
         // `listed` drops after this: unreaped, it marks the child abandoned.
-        let _ = &self.listed;
     }
 }
 

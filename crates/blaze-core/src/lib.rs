@@ -1,11 +1,9 @@
 //! Shared process and operating-system helpers.
 
 #![deny(unsafe_code)]
-#![feature(allocator_ext)]
 pub mod atomic;
 pub mod boot;
 pub mod busy;
-extern crate alloc;
 
 // The records in flight: a per-key claim, its waiters, the cycle walk (parallel.md, end state).
 pub mod claim_table;

@@ -311,11 +311,6 @@ impl Streams {
     pub(crate) const fn pty(slave: RawFd) -> Streams {
         Streams { stdin: Input::Fd(slave), stdout: Output::Fd(slave), stderr: Output::Fd(slave) }
     }
-    /// Inherits stdin (preserving piped stdin or host TTY job control) while routing stdout and
-    /// stderr through a PTY slave descriptor for split-pane rendering.
-    pub(crate) const fn pty_outputs(slave: RawFd) -> Streams {
-        Streams { stdin: Input::Inherit, stdout: Output::Fd(slave), stderr: Output::Fd(slave) }
-    }
 }
 
 /// What ends a linked child when its parent dies without running the child's drop (killed by

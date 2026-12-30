@@ -8,16 +8,16 @@ mod path {
     };
 
     /// The test's directory, and the guard that removes it when the test ends.
-    struct Dir(PathBuf, crate::temp::TempDir);
+    struct Dir { path: PathBuf, _guard: crate::temp::TempDir }
 
     impl Dir {
         fn new(name: &str) -> Dir {
             let held = crate::temp::TempDir::for_test(&format!("blaze-spawn-path-{name}-"));
-            Dir(held.path().to_path_buf(), held)
+            Dir { path: held.path().to_path_buf(), _guard: held }
         }
 
         fn tool(&self, name: &str, says: &str) -> PathBuf {
-            let path = self.0.join(name);
+            let path = self.path.join(name);
             crate::ok(std::fs::create_dir_all(crate::some(path.parent())));
             crate::ok(std::fs::write(&path, format!("#!/bin/sh\nprintf '%s' '{says}'\n")));
             crate::ok(std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)));
@@ -44,11 +44,11 @@ mod path {
         let local = dir.tool("blaze-path-tool", "local");
         for path in ["tools", "missing:tools", "tools:missing"] {
             let env = [("PATH".into(), path.into())];
-            assert_eq!(crate::ok(resolved("blaze-path-tool", &env, &dir.0)), nested, "PATH={path}");
+            assert_eq!(crate::ok(resolved("blaze-path-tool", &env, &dir.path)), nested, "PATH={path}");
         }
         for path in ["", ":missing", "missing:", "missing::other"] {
             let env = [("PATH".into(), path.into())];
-            assert_eq!(crate::ok(resolved("blaze-path-tool", &env, &dir.0)), local, "PATH={path}");
+            assert_eq!(crate::ok(resolved("blaze-path-tool", &env, &dir.path)), local, "PATH={path}");
         }
     }
 

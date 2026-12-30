@@ -74,10 +74,6 @@ use super::{Clock, Deadline, Once, WaitError, Waited, retry::FUEL, until};
 #[cfg(target_os = "linux")]
 use crate::atomic::AtomicU32;
 
-/// Cases a control searches for one its plant breaks.
-#[cfg(target_os = "linux")]
-const CONTROL_SEEDS: u32 = 256;
-
 /// Most waits a plan draws.
 #[cfg(target_os = "linux")]
 const MOST_WAITS: u64 = 24;
@@ -811,10 +807,6 @@ fn run_reaps(tape: &Tape, plan: &ReapPlan, plant: ReapPlant) -> Result<(), Strin
     }
     Ok(())
 }
-
-/// What the reap's oracle says of a child the wait reaped, whose exit then goes to no one.
-#[cfg(target_os = "linux")]
-const NEVER_REPORTED: &str = "never reported";
 
 // --- The direct driver on the same kernels -------------------------------------------------
 

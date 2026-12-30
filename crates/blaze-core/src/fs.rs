@@ -6,6 +6,6 @@ mod mapped;
 mod private;
 
 pub use mapped::{Advice, MapOptions, Mapped, MappedWrite, granularity};
-pub(crate) use mapped::{map, map_extent, map_write};
+pub(crate) use mapped::map;
 pub use private::{check_dir_private, check_home_dir_private};
 

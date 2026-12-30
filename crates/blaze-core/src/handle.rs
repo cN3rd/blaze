@@ -53,12 +53,6 @@ pub(crate) struct SocketKind;
 /// Handle kind marker: a spawned child process.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct ChildKind;
-/// Handle kind marker: a filesystem watch.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct WatchKind;
-/// Handle kind marker: a memory mapping.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct MapKind;
 /// Handle kind marker: an advisory file lock.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct LockKind;
@@ -214,11 +208,6 @@ impl<'io, Mode> Dir<'io, Mode> {
         self.id
     }
 
-    /// Monotonically narrows any directory handle to read-only (rule 73).
-    #[inline]
-    pub(crate) const fn narrow_read_only(self) -> Dir<'io, ReadOnly> {
-        Dir { id: self.id, _mode: PhantomData }
-    }
 }
 
 /// Linear handle to an open stream connection in driver scope `'io`.
@@ -486,23 +475,6 @@ impl<'io, K, V> HandleTable<'io, K, V> {
         }
     }
 
-    /// Creates a bounded handle table pre-seeded with one initial entry at slot 0 (e.g. root dir).
-    pub(crate) fn with_initial(
-        opts: HandleTableOpts<'io>,
-        owner: TaskId,
-        value: V,
-    ) -> (Self, Handle<'io, K>) {
-        let brand = opts.brand;
-        let mut table = Self::new(opts);
-        {
-            table.slots.push(Slot {
-                generation: NonZeroU32::MIN,
-                state: SlotState::Live { owner, value },
-            });
-        }
-        table.live_count = 1;
-        (table, Handle::new(0, NonZeroU32::MIN, brand))
-    }
 }
 
 impl<'io, K, V> HandleTable<'io, K, V> {
@@ -527,15 +499,6 @@ impl<'io, K, V> HandleTable<'io, K, V> {
             return Err(HandleError::TableFull { max_slots: self.max_slots });
         }
         Ok(())
-    }
-
-    /// Visit resources on final teardown without allocating a free list for a dying table.
-    pub(crate) fn for_each_live(&self, mut visit: impl FnMut(&V)) {
-        for slot in self.slots.as_slice() {
-            if let SlotState::Live { value, .. } = &slot.state {
-                visit(value);
-            }
-        }
     }
 
     /// Inserts `value` owned by `owner`, issuing a deterministic branded [`Handle<'io, K>`].

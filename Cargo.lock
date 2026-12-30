@@ -431,8 +431,6 @@ name = "blaze-core"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
- "blaze-ids",
- "blaze-machine",
  "blaze-sim",
  "const-hex",
  "getrandom 0.4.4",

@@ -62,15 +62,6 @@ impl TempDir {
         }
     }
 
-    /// [`TempDir::for_socket`] for a test: a failure to make it fails the test, naming the
-    /// directory.
-    pub(crate) fn for_test_socket(prefix: &str) -> TempDir {
-        match TempDir::for_socket(prefix) {
-            Ok(dir) => dir,
-            Err(e) => std::panic::resume_unwind(Box::new(format!("a test's socket directory: {e}"))),
-        }
-    }
-
     fn new_in(base: &Path, prefix: &str, compact: bool) -> io::Result<TempDir> {
         Self::new_in_with_nonce(base, prefix, compact, || {
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]

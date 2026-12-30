@@ -14,7 +14,7 @@
 //! - **A child never outlives its parent.** [`ParentDeath`] says how far that holds; see it.
 //!   On every path that returns or unwinds, the drop of [`LinkedChild`] kills and reaps it.
 
-use std::{ffi::OsStr, os::fd::{AsRawFd as _, OwnedFd, RawFd}, sync::atomic::Ordering};
+use std::{ffi::OsStr, os::fd::{AsRawFd as _, OwnedFd, RawFd}};
 
 use super::{BorrowedFd, Exit, LinkError, LinkOp, LinkedChild, MOST_INHERITED, Started, copy_past, os_of};
 use crate::{Command, Sandbox, wait::Monotonic};
@@ -99,8 +99,6 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
     };
     let spawned = super::super::spawn::streams::spawn_streams(&program, &start).map_err(|error| refuse(LinkOp::Spawn, os_of(&error)))?;
     drop(copies);
-    let run = super::super::RUNS.fetch_add(1, Ordering::Relaxed);
-    let listed = super::super::Listed::new(spawned.pid, run, &command.program);
     #[cfg(target_os = "macos")]
     let watch = match super::watch_exit(spawned.pid) {
         Ok(watch) => watch,
@@ -112,7 +110,6 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
             // says whether the kill ended it.
             _ = super::signal::kill(target, libc::SIGKILL);
             _ = super::super::reap(spawned.pid);
-            drop(listed);
             return Err(refuse(LinkOp::Watch, os_of(&error)));
         }
     };
@@ -128,7 +125,6 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
         _pidfd: spawned.pidfd,
         #[cfg(target_os = "macos")]
         watch,
-        listed,
         interrupt_pgid,
     };
     Ok(Started { child, stdout: spawned.stdout, stderr: spawned.stderr })
