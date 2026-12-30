@@ -70,14 +70,14 @@ jobs:
           -p blaze-engine -p blaze-format -p blaze-launch -p blaze-lib-features -p blaze-lir
           -p blaze-machine -p blaze-native -p blaze-ra -p blaze-roots -p blaze-run -p blaze-tier
           -p blaze-unwind -p edition -p rustc_lexer -p blaze-lazy-demand --
-          -A clippy::all -A clippy::needless_pass_by_value -A clippy::undocumented_unsafe_blocks
+          -A clippy::all -A clippy::needless_pass_by_value
           -D clippy::disallowed_methods -D clippy::disallowed_types
       - name: deterministic key crates
         run: >-
           cargo clippy --locked --no-deps --lib
           -p blaze-ids -p blaze-drive -p blaze-keyed -p blaze-cas -p blaze-format -p blaze-answer
           -p blaze-engine -p blaze-code -p blaze-pack -p blaze-toolchain --
-          -A clippy::all -A clippy::needless_pass_by_value -A clippy::undocumented_unsafe_blocks
+          -A clippy::all -A clippy::needless_pass_by_value
           -D clippy::disallowed_types
       - name: library tests (report only)
         continue-on-error: true

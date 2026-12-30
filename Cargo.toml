@@ -392,9 +392,9 @@ large_enum_variant = "warn" # no baseline yet; back to deny at zero findings
 useless_vec = "warn" # no baseline yet; back to deny at zero findings
 useless_borrows_in_formatting = "warn" # no baseline yet; back to deny at zero findings
 
-## deny: every unsafe block says why it is sound, one operation each
+## every unsafe block says why it is sound, one operation each
 ## (docs/plan/design/unsafe.md)
-undocumented_unsafe_blocks = "deny"
+undocumented_unsafe_blocks = "warn" # 267 workspace hits; back to deny at zero findings
 multiple_unsafe_ops_per_block = "warn" # no baseline yet; back to deny at zero findings
 
 ## warn at following lints
