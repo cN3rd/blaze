@@ -332,6 +332,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 ] }
 unused_extern_crates = "warn"
 unused_lifetimes = "warn"
+unused_must_use = "deny"
 unreachable_pub = "warn"
 
 [workspace.lints.clippy]

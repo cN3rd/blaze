@@ -45,6 +45,7 @@ const CHUNK_BLOCKS: usize = 1 << 16;
 
 /// Why a [`Lent`] refused, by name (rule 19).
 #[derive(Clone, Debug)]
+#[must_use]
 // An error of this type is propagated or matched by variant.
 pub enum LentError {
     /// The plain store stopped while `doing`: its own typed error.

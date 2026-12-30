@@ -1723,7 +1723,7 @@ fn print_summary(
         }
         if let Some(top) = top_stats.filter(|top| !top.is_empty()) {
             let mut tables = String::new();
-            format_top_fn_tables(&mut tables, top);
+            format_top_fn_tables(&mut tables, top).map_err(format_error)?;
             for line in tables.as_str().lines() {
                 writeln!(err, "{line}")?;
             }

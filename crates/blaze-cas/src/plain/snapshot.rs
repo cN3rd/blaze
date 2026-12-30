@@ -97,6 +97,7 @@ const _: () = assert!(SNAPSHOT_SEGMENTS_MOST >= 1024, "no store the old cap admi
 
 /// Why a snapshot could not be taken or read, by name (rule 19).
 #[derive(Clone, Debug)]
+#[must_use]
 // An error of this type is propagated or matched by variant.
 pub enum SnapshotError {
     /// The store's owner refused while making the store whole for the snapshot (`doing`).

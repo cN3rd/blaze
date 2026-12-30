@@ -430,6 +430,7 @@ impl<'a> ExtentLend<'a> {
 }
 
 #[derive(Clone, Debug)]
+#[must_use]
 pub enum ExtentError {
     Misaligned,
     InvalidSpec,

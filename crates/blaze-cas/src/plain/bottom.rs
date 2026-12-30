@@ -224,6 +224,7 @@ pub enum BottomPlant {
 /// Why an [`OverBlock`] could not be opened or could not do what was asked. Each names the
 /// device, and the file where there is one.
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[must_use]
 // An error of this type is propagated or matched by variant.
 pub enum BottomError {
     /// Another holder has the device's lock.

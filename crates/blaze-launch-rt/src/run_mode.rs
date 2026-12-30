@@ -8639,11 +8639,11 @@ mod tier_up_tests {
     #[test]
     fn observe_stub_index_links_only_siblings_across_growth() {
         let mut stubs = ObserveStubs::new();
-        stubs.insert(SlotId(1), ObserveKind::Hook, 16);
+        stubs.insert(SlotId(1), ObserveKind::Hook, 16).unwrap();
         for slot in 2..4096 {
-            stubs.insert(SlotId(slot), ObserveKind::Span, u64::from(slot) * 32);
+            stubs.insert(SlotId(slot), ObserveKind::Span, u64::from(slot) * 32).unwrap();
         }
-        stubs.insert(SlotId(1), ObserveKind::Span, 32);
+        stubs.insert(SlotId(1), ObserveKind::Span, 32).unwrap();
         assert!(stubs.for_slot(SlotId(1)).eq([(ObserveKind::Span, 32), (ObserveKind::Hook, 16)]));
         assert_eq!(stubs.for_slot(SlotId(0)).next(), None);
         assert_eq!(stubs.for_slot(SlotId(4096)).next(), None);

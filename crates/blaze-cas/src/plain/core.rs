@@ -1163,6 +1163,7 @@ pub struct Placed {
 /// [`StoreError`]s (blaze-keyed's, the one home: rule 30); a put keeps its own type only
 /// because a mismatch is an answer there ([`Put::Other`]), not a failure.
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[must_use]
 // An error of this type is propagated or matched by variant.
 pub enum PutError {
     /// The key holds other bytes: both sides and where they first differ.
