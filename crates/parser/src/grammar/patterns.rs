@@ -106,11 +106,6 @@ pub(super) fn type_pattern<S: Sink>(p: &mut Parser<'_, S>) {
     pattern_list(p, PAT_RECOVERY_SET, PatternContext::Type);
 }
 
-/// An unparenthesized condition leaves the following braces for its body.
-pub(super) fn is_pattern<S: Sink>(p: &mut Parser<'_, S>, forbid_structs: bool) {
-    let context = if forbid_structs { PatternContext::IsCondition } else { PatternContext::IsExpr };
-    pattern_list(p, PAT_RECOVERY_SET, context);
-}
 
 fn pattern_list<S: Sink>(
     p: &mut Parser<'_, S>,

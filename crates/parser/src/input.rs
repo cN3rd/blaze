@@ -300,10 +300,6 @@ impl Input {
         self.tokens().contextual_kind(idx)
     }
     #[inline]
-    pub(crate) fn edition(&self, idx: usize) -> Edition {
-        self.tokens().edition(idx)
-    }
-    #[inline]
     pub(crate) fn is_joint(&self, n: usize) -> bool {
         self.tokens().is_joint(n)
     }
