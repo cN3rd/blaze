@@ -230,8 +230,8 @@ checked_table!(Captures { 0 expr: ExprId, 1 pat: PatId, 2 kind: CaptureKind });
 // (capture_places.rs, RFC 2229), in the environment's field order: the closure, the place's
 // root binding, its projections ([`CaptureProjs`] rows `start..start + len`), how it is held,
 // and the field's type as stored (`T`, `&T` or `&mut T`). Sorted by closure, stable, so a
-/// closure's rows are its fields in order. A closure the analysis did not decide has no row
-/// here and is read from [`Captures`] (whole bindings). Read with [`Checked::capture_places_of`].
+// closure's rows are its fields in order. A closure the analysis did not decide has no row
+// here and is read from `Captures` (whole bindings). Read with `Checked::capture_places_of`.
 checked_table!(CapturePlaceRows {
     0 expr: ExprId, 1 pat: PatId, 2 start: u32, 3 len: u32, 4 kind: CaptureKind, 5 ty: PTy
 });
@@ -310,7 +310,7 @@ checked_table!(FruFields { 0 expr: ExprId, 1 field: u32, 2 ty: PTy });
 // default, sorted by expression then field: the expression, the field's index in the
 // variant, the default's key (an anonymous constant of the field's type over the ADT's
 // generics, evaluated at the expression's type arguments). Each such field also has its
-/// [`FruFields`] row (its type). Read with [`Checked::default_fields_of`].
+// `FruFields` row (its type). Read with `Checked::default_fields_of`.
 checked_table!(DefaultFields { 0 expr: ExprId, 1 field: u32, 2 key: ItemKey });
 /// How an implicit `using` capability argument is passed from a local binding to a callee.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
