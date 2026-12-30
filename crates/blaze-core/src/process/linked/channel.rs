@@ -377,10 +377,6 @@ impl Channel {
         Channel { end }
     }
 
-    /// The underlying non-blocking descriptor.
-    pub(crate) fn end(&self) -> &DeadlineFd {
-        &self.end
-    }
 
     /// The parent's end, for a wait on several descriptors at once.
     pub(crate) fn as_fd(&self) -> BorrowedFd<'_> {

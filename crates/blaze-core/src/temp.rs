@@ -144,10 +144,6 @@ impl TempDir {
         &self.path
     }
 
-    /// `path` joined to the directory.
-    pub(crate) fn join(&self, path: impl AsRef<Path>) -> PathBuf {
-        self.path.join(path)
-    }
 }
 
 impl AsRef<Path> for TempDir {

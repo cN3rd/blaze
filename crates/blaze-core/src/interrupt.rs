@@ -421,9 +421,6 @@ impl WakeFdGuard {
         self.fd
     }
 
-    pub(crate) fn as_raw_fd(&self) -> RawFd {
-        self.fd
-    }
 
     pub(crate) fn as_fd(&self) -> BorrowedFd<'_> {
         // SAFETY: only pin_wake_fd constructs this guard. Its reader was

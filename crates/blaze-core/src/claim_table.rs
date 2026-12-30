@@ -142,10 +142,6 @@ impl<'t> Claim<'t> {
         self.owned.at
     }
 
-    /// The owning task.
-    pub(crate) fn owner(&self) -> TaskId {
-        self.owned.me
-    }
 
     /// Publishes `value` (a record's ordinal, or a failure's): the tasks that waited are
     /// returned, to be re-entered. The claim is the proof of ownership (rule 74): nothing is

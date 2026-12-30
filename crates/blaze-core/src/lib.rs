@@ -205,13 +205,6 @@ impl fmt::Display for FileName {
 }
 
 impl FileName {
-    /// The name as a path under `root`, the root of the driver that carries out its effects:
-    /// how a driver writes a name for a person. A core prints its names as they are, relative
-    /// to that root, which it does not know; where a core's message becomes one a person
-    /// reads, the driver writes each name through this.
-    pub(crate) fn under<'a>(&'a self, root: &'a std::path::Path) -> Under<'a> {
-        Under { name: self, root }
-    }
 }
 
 /// A directory an effect names as a whole ([`Effect::List`], [`Effect::SyncDir`]): the driver's
@@ -235,38 +228,8 @@ impl DirName {
         }
     }
 
-    /// Whether `file` is beneath this directory, or is it.
-    pub(crate) fn holds(&self, file: &FileName) -> bool {
-        match self {
-            DirName::Root => true,
-            DirName::Named(dir) => file.is_under(dir),
-        }
-    }
 
-    /// Where, in the name of a file beneath it, the part relative to it starts: past the
-    /// directory's name and its `/`, or 0 for the root.
-    pub(crate) fn start(&self) -> usize {
-        match self {
-            DirName::Root => 0,
-            DirName::Named(dir) => dir.as_str().len() + 1,
-        }
-    }
 
-    /// The name of `child`, one part, directly in this directory; `None` where it is no part
-    /// of a name (an invalid [`FileName`] or a name containing a slash).
-    pub(crate) fn child(&self, child: &str) -> Option<FileName> {
-        if child.contains('/') {
-            return None;
-        }
-        match self {
-            DirName::Root => FileName::new(child),
-            DirName::Named(dir) => {
-                // alloc: once per name made, as `FileName::new`.
-                let joined = format!("{dir}/{child}");
-                FileName::new(&joined)
-            }
-        }
-    }
 }
 
 impl From<FileName> for DirName {
@@ -425,15 +388,6 @@ impl Mapping {
         }
     }
 
-    /// The bytes mapped before the first of [`Mapping::bytes`]: a range's offset past the
-    /// system's mapping granularity (`blaze_core::fs::granularity`), which the mapping holds in
-    /// memory too. 0 for a whole file and for bytes copied.
-    pub(crate) fn slack(&self) -> usize {
-        match &*self.0 {
-            Held::File(mapped) => mapped.slack(),
-            Held::Copied(_) | Held::Owned(_) => 0,
-        }
-    }
 
     /// Whether `other` is a clone of this mapping, not just the same bytes.
     pub(crate) fn same(&self, other: &Mapping) -> bool {
@@ -488,9 +442,6 @@ impl MappingWrite {
         }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
 }
 
 impl fmt::Debug for MappingWrite {

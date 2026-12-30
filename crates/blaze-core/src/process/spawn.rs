@@ -74,61 +74,7 @@ pub(super) struct Spawned {
     pub(super) stderr: OwnedFd,
 }
 
-/// `program` started with its output piped, its input piped where it has `input` (else
-/// `/dev/null`), joining the cgroup whose `cgroup.procs` is `procs` before its program runs.
-pub(super) fn spawn(
-    program: &Program<'_>,
-    input: bool,
-    procs: Option<&CStr>,
-) -> io::Result<Spawned> {
-    spawn_with(program, input, procs, &[], false)
-}
 
-/// As [`spawn`], and besides: each `(source, target)` of `extra` is the child's descriptor
-/// `target`, a copy of the parent's `source` (`dup2` in the child, after its standard ones),
-/// and with `group` the child leads a process group of its own (`setpgid(0, 0)` before its
-/// program runs), whose id is its pid, so that one signal reaches it and all it starts.
-///
-/// The caller ([`super::linked`]) makes every `source` distinct from every `target` and past
-/// all of them and 2, and every `target` past 2 and distinct: then no copy lands on a
-/// descriptor a later copy still reads, and none on a standard one. Both are true when this
-/// returns: the group is made before the program runs (Linux: in the child, which the parent
-/// waits for, CLONE_VFORK; macOS: by `posix_spawn` itself, `POSIX_SPAWN_SETPGROUP`).
-pub(super) fn spawn_with(
-    program: &Program<'_>,
-    input: bool,
-    procs: Option<&CStr>,
-    extra: &[(RawFd, RawFd)],
-    group: bool,
-) -> io::Result<Spawned> {
-    let plan = Plan::new(program)?;
-    let (stdin_child, stdin) = match input {
-        true => {
-            let (read, write) = pipe()?;
-            (read, Some(write.into_parent()))
-        }
-        false => (open(c"/dev/null", rustix::fs::OFlags::RDONLY)?, None),
-    };
-    let (stdout, stdout_child) = pipe()?;
-    let (stderr, stderr_child) = pipe()?;
-    let fds = [&stdin_child, &stdout_child, &stderr_child];
-    let (stdout, stderr) = (stdout.into_parent(), stderr.into_parent());
-    // The child's ends close when this returns: by then the child has its own copies.
-    #[cfg(target_os = "linux")]
-    {
-        let procs = procs.map(|path| open(path, rustix::fs::OFlags::WRONLY)).transpose()?;
-        let joins = procs.as_ref().map_or(-1, |it| it.raw());
-        let child = ChildAsk { procs: joins, extra, group, session: false, parent: 0 };
-        let Cloned { pid, pidfd } = while_busy(|| clone(&plan, fds, &child))?;
-        Ok(Spawned { pid, pidfd, stdin, stdout, stderr })
-    }
-    #[cfg(target_os = "macos")]
-    {
-        debug_assert!(procs.is_none(), "no cgroups on macOS");
-        let pid = posix_spawn(&plan, fds, extra, group, false)?;
-        Ok(Spawned { pid, stdin, stdout, stderr })
-    }
-}
 
 /// The program, its arguments, environment and directory as the system calls take them.
 struct Plan {

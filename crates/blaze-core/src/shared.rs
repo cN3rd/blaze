@@ -112,9 +112,6 @@ impl Shared {
         unsafe { core::slice::from_raw_parts(self.words.as_ptr(), self.layout.size() / WORD) }
     }
 
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
-    }
 
     /// Sleeps while word `index`'s low 32 bits hold `expected`, until a [`Shared::wake_all`] of
     /// it from any process that mapped the file, or `deadline` on `clock`. `Ready` when woken or

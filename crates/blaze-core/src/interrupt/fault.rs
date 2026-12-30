@@ -599,49 +599,6 @@ mod native {
     }
 
     impl FaultReport {
-        /// Installs the fatal signal self-report handler if not already installed in this process.
-        /// Idempotent and infallible: nested calls return an inert no-op guard.
-        pub(crate) fn install() -> FaultReport {
-            if FAULT
-                .installed
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                .is_err()
-            {
-                return FaultReport { installed: false, prev: [None; 4] };
-            }
-            FAULT.in_handler.store(false, Ordering::Release);
-            // Warm up Darwin's lazy `dlsym` stubs once at install time so `on_fault` never touches
-            // the dynamic linker inside a signal handler.
-            #[cfg(target_os = "macos")]
-            {
-                let _ = unsafe { sig::__error() };
-                let me = unsafe { sig::pthread_self() };
-                // SAFETY: `me` is the calling thread.
-                let _ = unsafe {
-                    (
-                        sig::pthread_get_stackaddr_np(me),
-                        sig::pthread_get_stacksize_np(me),
-                    )
-                };
-                let mut empty = unsafe { core::mem::zeroed() };
-                unsafe { sig::sigemptyset(&mut empty); sig::sigprocmask(sig::SIG_UNBLOCK, &empty, core::ptr::null_mut()); }
-            }
-            let mut prev = [None; 4];
-            let mut ours: sig::sigaction = unsafe { core::mem::zeroed() };
-            let handler: extern "C" fn(c_int, *mut sig::siginfo_t, *mut c_void) = on_fault;
-            // SAFETY: an `extern "C"` function pointer has the same representation as `*const ()`,
-            // and POSIX `sa_sigaction` expects its exposed address as `sighandler_t`.
-            ours.sa_sigaction = handler as usize;
-            ours.sa_flags = sig::SA_SIGINFO | sig::SA_RESETHAND | sig::SA_ONSTACK;
-            for (slot, &signal) in prev.iter_mut().zip(FAULT_SIGNALS.iter()) {
-                let mut before: sig::sigaction = unsafe { core::mem::zeroed() };
-                // SAFETY: action pointers are valid for the duration of sigaction.
-                if unsafe { sig::sigaction(signal, &ours, &mut before) } == 0 {
-                    *slot = Some(before);
-                }
-            }
-            FaultReport { installed: true, prev }
-        }
     }
 
     impl Drop for FaultReport {

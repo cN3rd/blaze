@@ -72,15 +72,7 @@ impl<A: Allocator + Clone> Roots<A> {
 }
 
 impl<A: Allocator> Roots<A> {
-    /// How many times the system's store was read to make these (not part of equality).
-    pub(crate) fn reads(&self) -> u32 {
-        self.reads
-    }
 
-    /// How many roots.
-    pub(crate) fn len(&self) -> usize {
-        self.ends.len()
-    }
 
     pub(crate) fn is_empty(&self) -> bool {
         self.ends.is_empty()

@@ -352,9 +352,6 @@ impl MappedWrite {
         self.len
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.len == 0
-    }
 
     pub(crate) fn bytes(&self) -> &[u8] {
         if self.len == 0 {
@@ -385,64 +382,6 @@ impl Drop for MappedWrite {
     }
 }
 
-/// `path` made (or cut, or grown) to exactly `len` zero bytes and mapped read-write and shared,
-/// for [`crate::Effect::MapWrite`], its missing directories made durably as every effect makes
-/// them (the folders rule, on [`crate::Effect`]; the simulation made them and this did not
-/// before 2026-11-20). Unix only: elsewhere it fails, naming the effect.
-pub(crate) fn map_write(path: &Path, len: u64) -> io::Result<crate::MappingWrite> {
-    #[cfg(unix)]
-    {
-        // Reject lengths that cannot form a Rust slice before truncating the file.
-        let size = isize::try_from(len).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidInput, "a writable mapping larger than memory")
-        })?;
-        let open = || {
-            std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(path)
-        };
-        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)?;
-        }
-        let file = open()?;
-        // Zero bytes of `len`: a hole, which takes no block until written.
-        file.set_len(len)?;
-        let len = size.unsigned_abs();
-        if len == 0 {
-            return Ok(crate::MappingWrite::file(MappedWrite {
-                base: NonNull::dangling(),
-                len: 0,
-            }));
-        }
-        // SAFETY: the kernel chooses a new address. Nothing else writes, cuts or maps this
-        // file while the shared mapping lives (the effect's contract).
-        let base = unsafe {
-            sys_io::mmap(
-                core::ptr::null_mut(),
-                len,
-                sys_io::ProtFlags::READ | sys_io::ProtFlags::WRITE,
-                sys_io::MapFlags::SHARED,
-                file,
-                0,
-            )
-        }
-        .map_err(io::Error::from)?;
-        let base =
-            NonNull::new(base.cast()).ok_or_else(|| io::Error::other("mmap returned null"))?;
-        Ok(crate::MappingWrite::file(MappedWrite { base, len }))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, len);
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Effect::MapWrite: a writable mapping is built on Unix only",
-        ))
-    }
-}
 
 #[cfg(unix)]
 mod sys {
