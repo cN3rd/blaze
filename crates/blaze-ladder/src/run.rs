@@ -255,6 +255,7 @@ pub(crate) const UNWIND_RAISE: &str = "_Unwind_RaiseException";
 
 /// What a run that stubs its refused instances ([`build_stubbed`], then [`ran_built`]) ended with: the program's
 /// status, and how many of the instances it reaches are not built (none of them was called).
+#[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Ran {
     pub status: u8,
@@ -1702,12 +1703,14 @@ pub struct NewFront<'a> {
 }
 
 /// A single hosted entry call borrows both the wire table and its callback state.
+#[cfg(any(test, feature = "testing"))]
 #[derive(Debug)]
 pub struct HostTable<'a> {
     raw: NonNull<c_void>,
     _borrow: core::marker::PhantomData<&'a ()>,
 }
 
+#[cfg(any(test, feature = "testing"))]
 impl<'a> HostTable<'a> {
 }
 
@@ -1716,6 +1719,7 @@ impl<'a> HostTable<'a> {
 /// that starts at bstd's hosted entry is called with it, and refused without one; any other
 /// program does not read it.
 /// `alloc` holds what the run keeps past the program (a trap's names): the caller's.
+#[cfg(any(test, feature = "testing"))]
 pub fn run(files: &[SourceFile<'_>], root: &str, host: Option<HostTable<'_>>, new: NewFront<'_>) -> Result<u8, RunError> {
     let built = build_new(files, root, new)?;
     run_built(built, host)
@@ -1723,6 +1727,7 @@ pub fn run(files: &[SourceFile<'_>], root: &str, host: Option<HostTable<'_>>, ne
 
 /// The last stage of [`run`]: `built` placed in this process and its entry called; the
 /// program's status.
+#[cfg(any(test, feature = "testing"))]
 pub fn run_built(built: Built, host: Option<HostTable<'_>>) -> Result<u8, RunError> {
     ran_built(built, host).map(|ran| ran.status)
 }
@@ -1730,6 +1735,7 @@ pub fn run_built(built: Built, host: Option<HostTable<'_>>) -> Result<u8, RunErr
 /// [`run_built`], with the count of instances not built; a called stub is
 /// [`RunError::NotBuilt`] with that instance's refusal. A trap's names are kept in `alloc`, the
 /// caller's (D102: no allocator is fetched here).
+#[cfg(any(test, feature = "testing"))]
 pub fn ran_built(built: Built, host: Option<HostTable<'_>>) -> Result<Ran, RunError> {
     ran_built_given(built, Given { host, args: None })
 }
@@ -1739,6 +1745,7 @@ pub fn ran_built(built: Built, host: Option<HostTable<'_>>) -> Result<Ran, RunEr
 /// Both come from one command line: the caller makes its `Argv` (crate::argv) once, hands the
 /// host `Argv::strings` and this `Argv::c`. An entry that needs one that is `None` is refused
 /// by name ([`RunError::NoHost`], [`RunError::NoArgs`]).
+#[cfg(any(test, feature = "testing"))]
 #[derive(Debug)]
 pub struct Given<'a> {
     /// bstd's `wire::HostTable`, alive until the run returns (the caller holds its `Hosting`).
@@ -1748,6 +1755,7 @@ pub struct Given<'a> {
 }
 
 /// [`ran_built`], given the host's table and the command line ([`Given`]).
+#[cfg(any(test, feature = "testing"))]
 pub fn ran_built_given(mut built: Built, given: Given<'_>) -> Result<Ran, RunError> {
     let entry = match (built.start, given.host.as_ref(), given.args.as_deref().copied()) {
         // L1b: a Rust-edition program never runs inside blaze's process (its `process::exit`
@@ -1824,6 +1832,7 @@ pub fn ran_built_given(mut built: Built, given: Given<'_>) -> Result<Ran, RunErr
 /// Every stage of [`run`] before placing: the program's names resolved by the names library
 /// over the toolchain `new` names, then front2's answers to the back half ([`build_with`]):
 /// read, check, build and emit.
+#[cfg(any(test, feature = "testing"))]
 pub fn build_new(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>) -> Result<Built, RunError> {
     // The in-process path (D91): the program's inputs say Unwind, Rust's default, so std binds
     // panic_unwind and a raise stops at D91's `UnwindRaised`; the code is built Abort.
@@ -1840,6 +1849,7 @@ pub fn build_new(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>) -> Res
 /// [`build_new`] from the program's names on: front2's answers to the back half over `names`
 /// (the program's crate at index 0, resolved from `texts`). For a caller that resolved the
 /// names itself (examples/front2_rungs.rs: the toolchain library once, `crates::library`).
+#[cfg(any(test, feature = "testing"))]
 pub fn build_over(names: &blaze_scope::resolve::Names<'_>, files: &[SourceFile<'_>], texts: &ProgramTexts) -> Result<Built, RunError> {
     let frame = crate::front2::locals::LocalSources::default();
     let mut program = Front2Program::new(names, &frame, files).map_err(RunError::Front2)?;
@@ -1860,6 +1870,7 @@ pub fn build_over(names: &blaze_scope::resolve::Names<'_>, files: &[SourceFile<'
 /// not check (the strict front end names why), or a function or item of its own crate was left
 /// out ([`Front2Program::own_left_out`]). Only a library's function blaze cannot check or
 /// build is left behind a stub.
+#[cfg(any(test, feature = "testing"))]
 pub fn build_stubbed(names: &blaze_scope::resolve::Names<'_>, files: &[SourceFile<'_>], texts: &ProgramTexts) -> Result<Built, RunError> {
     let frame = crate::front2::locals::LocalSources::default();
     // The survey front leaves a fn it refuses out of the program (each caller's build then
@@ -1887,6 +1898,7 @@ pub fn build_stubbed(names: &blaze_scope::resolve::Names<'_>, files: &[SourceFil
 /// The back half over any front end (crate::seam): its bodies checked, consts and statics
 /// evaluated, instances built from the entry forward, emitted, with the profile's `overflow`.
 /// `alloc` is the caller's: the build's tables and scratch live in it.
+#[cfg(any(test, feature = "testing"))]
 pub fn build_with<P: FrontEnd>(program: &mut P, overflow: OverflowChecks) -> Result<Built, RunError> {
     // Only a survey goes on with no entry: a run's `None` is no `main`. Placed in this process
     // (place.rs): built Abort with D91's stop, until run.md piece 13 deletes this path.
@@ -1897,6 +1909,7 @@ pub fn build_with<P: FrontEnd>(program: &mut P, overflow: OverflowChecks) -> Res
 /// Builds one test row of a whole-program suite ([`crate::front2::program::suite::SuiteEntry`]):
 /// either the test fn directly (`Direct`, `Entry::Unit`) or its test report shim (`Report`,
 /// `Entry::I32`, calling `test()` then `<R as Termination>::report`, returning the `ExitCode` byte).
+#[cfg(any(test, feature = "testing"))]
 pub fn build_suite_entry<P: FrontEnd>(program: &mut P, entry: crate::front2::program::suite::SuiteEntry, overflow: OverflowChecks) -> Result<Built, RunError> {
     let mode = match entry {
         crate::front2::program::suite::SuiteEntry::Direct { row } => BuildEntry::Direct(row),
@@ -1933,6 +1946,7 @@ pub(crate) fn build_records<P: FrontEnd>(program: &mut P, records: &mut crate::c
 
 /// [`build_records`] over the new front end, the program read as [`build_new`] reads it: the
 /// run path of `blaze run` on front2 (run.md piece 3).
+#[cfg(any(test, feature = "testing"))]
 pub fn build_records_new(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, records: &mut crate::code_records::RecordRun<'_>) -> Result<(), RunError> {
     build_records_for_unit(files, root, new, records, None, |_, _| {})
 }

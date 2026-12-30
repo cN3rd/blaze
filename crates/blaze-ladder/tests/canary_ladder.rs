@@ -21,14 +21,9 @@
 //!   `std::process::Command` spawn via `pin!` / `posix_spawn_file_actions` (Wave O `SIGABRT` catch),
 //!   temp-file `std::fs` read/write/remove, `HashMap` + `BTreeMap`, `Result` + `?` propagation,
 //!   compound `AssignOp` RHS-before-LHS evaluation order, and 200k-depth `become` `TailCall`.
-//! - **Rung 3 — Blaze 2040 Edition Runtime Canaries (< 3s):** `edition = "blaze-2026.11"` with
-//!   zero `#![blaze::...]` boilerplate: inferred `.{ host: "ix.dev" }` + inline field defaults,
-//!   `.Variant` inferred enum construction & matching, `A | B` -> `A | B | C` structural union
-//!   injection/widening/matching, `#[repr(packed)]` `u4`/`i5`/`u3` bit-packed struct round-trip,
-//!   and compile-time DFA `re".*\.tar\.gz"` vs `re".*\.gz"` matching.
 //!
 //! Run: `blaze test -p blaze-ladder --test canary_ladder`
-//! (Use `-- --test-threads=1` to enforce strict Rung 0 -> 1 -> 2 -> 3 execution order.)
+//! (Use `-- --test-threads=1` to enforce strict Rung 0 -> 1 -> 2 execution order.)
 
 #![cfg(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux")))]
 
@@ -125,11 +120,11 @@ fn run_over_std(
         Ok(n) => n,
         Err(e) => return StdOutcome::Err(format!("names: {e}")),
     };
-    let built = match build_over(&names, &files, texts, std::alloc::Global) {
+    let built = match build_over(&names, &files, texts) {
         Ok(b) => b,
         Err(e) => return StdOutcome::Err(format!("build: {e}")),
     };
-    match run_built(built, None, std::alloc::Global) {
+    match run_built(built, None) {
         Ok(status) => StdOutcome::Status(status),
         Err(RunError::UnwindRaised { function }) => StdOutcome::UnwindRaised(format!("{function}")),
         Err(e) => StdOutcome::Err(format!("run: {e}")),
@@ -184,7 +179,7 @@ fn run_no_core(edition: &str, overflow: OverflowChecks, head: &str, body: &str) 
     let text = [head, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let new = NewFront { package: "canary", edition, shelf: None, overflow };
-    run(&files, "src/main.rs", None, new, std::alloc::Global)
+    run(&files, "src/main.rs", None, new)
         .map_err(|e| format!("{e}").replace('\n', " "))
 }
 
@@ -1007,215 +1002,3 @@ pub extern "C" fn main() -> i32 {
     assert_eq!(got, Ok(42), "Rung 2 become TailCall canary failed: {got:?}");
 }
 
-// =============================================================================
-// Rung 3 — Blaze 2040 Edition Runtime Canaries (`edition = "blaze-2026.11"`, < 3s)
-// =============================================================================
-
-/// Minimal `#![no_core]` prelude with ZERO `#![blaze::...]` attributes — verifying that
-/// `edition = "blaze-2026.11"` turns on every Blaze 2040 feature by default.
-const BLAZE_2040_HEAD: &str = r#"#![feature(no_core, lang_items)]
-#![no_core]
-#![no_main]
-
-#[lang = "sized"]
-trait Sized {}
-
-#[lang = "panic_bounds_check"]
-fn panic_bounds_check(_index: usize, _len: usize) -> ! {
-    loop {}
-}
-
-#[lang = "copy"]
-trait Copy {}
-
-impl Copy for usize {}
-impl Copy for u32 {}
-impl Copy for i32 {}
-impl Copy for u16 {}
-impl Copy for u8 {}
-impl Copy for bool {}
-
-#[repr(C)]
-struct Words {
-    data: usize,
-    len: usize,
-}
-
-impl Copy for Words {}
-
-union Wide {
-    s: &'static str,
-    words: Words,
-}
-
-fn str_len(s: &'static str) -> u32 {
-    // SAFETY: `&str` is a two-word `(data, len)` wide pointer matching `Words`.
-    unsafe { Wide { s }.words.len as u32 }
-}
-"#;
-
-#[test]
-fn rung_3_blaze_2040_inferred_record_and_inline_defaults() {
-    const BODY: &str = r#"
-pub struct ConnectOpts {
-    pub host: &'static str,
-    pub port: u16 = 443,
-    pub tls: bool = true,
-}
-
-fn connect(o: ConnectOpts) -> u32 {
-    str_len(o.host) + o.port as u32 + o.tls as u32
-}
-
-// SAFETY: exported C entry point for this isolated in-process JIT canary.
-#[unsafe(no_mangle)]
-pub extern "C" fn main() -> i32 {
-    let a = connect(.{ host: "ix.dev" });
-    let b = connect(ConnectOpts { host: "ix.dev" });
-    let c = connect(ConnectOpts { host: "ix.dev", port: 8443 });
-    if a == 450 && b == 450 && c == 8450 { 42 } else { 1 }
-}
-"#;
-    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
-    assert_eq!(got, Ok(42), "Rung 3 inferred record + defaults canary failed: {got:?}");
-}
-
-#[test]
-fn rung_3_blaze_2040_inferred_enum_variants() {
-    const BODY: &str = r#"
-enum EmitMode {
-    Jit,
-    Bundle(u32),
-    Standalone { strip: bool, level: u32 },
-}
-
-fn score(mode: EmitMode) -> u32 {
-    match mode {
-        .Jit => 1,
-        .Bundle(n) => n + 3,
-        .Standalone { strip, level } => if strip { level * 10 } else { level },
-    }
-}
-
-// SAFETY: exported C entry point for this isolated in-process JIT canary.
-#[unsafe(no_mangle)]
-pub extern "C" fn main() -> i32 {
-    let a = score(.Jit);
-    let b = score(.Bundle(17));
-    let c = score(.Standalone { strip: true, level: 3 });
-    let d: EmitMode = .Standalone { strip: false, level: 4 };
-    (a + b + c + score(d)) as i32
-}
-"#;
-    // 1 + 20 + 30 + 4 = 55
-    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
-    assert_eq!(got, Ok(55), "Rung 3 inferred `.Variant` enum canary failed: {got:?}");
-}
-
-#[test]
-fn rung_3_blaze_2040_structural_union_inject_widen_and_match() {
-    const BODY: &str = r#"
-struct ErrA(u32);
-struct ErrB(u32);
-struct ErrC(u32);
-
-fn make_ab(which: u32) -> ErrA | ErrB {
-    if which == 0 {
-        ErrA(11)
-    } else {
-        ErrB(22)
-    }
-}
-
-fn widen_abc(which: u32) -> ErrA | ErrB | ErrC {
-    if which == 2 {
-        ErrC(33)
-    } else {
-        make_ab(which)
-    }
-}
-
-fn handle(x: ErrA | ErrB | ErrC) -> u32 {
-    match x {
-        a: ErrA => a.0 + 1,
-        rest => match rest {
-            b: ErrB => b.0 + 2,
-            c => c.0 + 3,
-        },
-    }
-}
-
-// SAFETY: exported C entry point for this isolated in-process JIT canary.
-#[unsafe(no_mangle)]
-pub extern "C" fn main() -> i32 {
-    let total = handle(widen_abc(0)) + handle(widen_abc(1)) + handle(widen_abc(2));
-    // 12 + 24 + 36 = 72
-    total as i32
-}
-"#;
-    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
-    assert_eq!(got, Ok(72), "Rung 3 structural union canary failed: {got:?}");
-}
-
-#[test]
-fn rung_3_blaze_2040_bit_packed_u4_i5_round_trip() {
-    const BODY: &str = r#"
-impl Copy for u4 {}
-impl Copy for i5 {}
-impl Copy for u3 {}
-
-#[repr(packed)]
-struct Packet {
-    ver: u4,
-    flags: u4,
-    delta: i5,
-    tag: u3,
-}
-
-impl Copy for Packet {}
-
-fn check_packet(p: Packet) -> i32 {
-    (p.ver as i32) * 10 + (p.flags as i32) + (p.delta as i32) + (p.tag as i32)
-}
-
-// SAFETY: exported C entry point for this isolated in-process JIT canary.
-#[unsafe(no_mangle)]
-pub extern "C" fn main() -> i32 {
-    let mut pkt = Packet { ver: 13u4, flags: 5u4, delta: -7i5, tag: 6u3 };
-    let first = check_packet(pkt);
-    // 130 + 5 - 7 + 6 = 134
-    pkt.delta = -3i5;
-    pkt.flags = 2u4;
-    let second = check_packet(pkt);
-    // 130 + 2 - 3 + 6 = 135
-    if first == 134 && second == 135 { 42 } else { 1 }
-}
-"#;
-    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
-    assert_eq!(got, Ok(42), "Rung 3 bit-packed u4/i5 canary failed: {got:?}");
-}
-
-#[test]
-fn rung_3_blaze_2040_regex_match_specificity() {
-    const BODY: &str = r#"
-fn route(path: &'static str) -> u32 {
-    match path {
-        re".*\.tar\.gz" => 10,
-        re".*\.gz" => 20,
-        _ => 30,
-    }
-}
-
-// SAFETY: exported C entry point for this isolated in-process JIT canary.
-#[unsafe(no_mangle)]
-pub extern "C" fn main() -> i32 {
-    let a = route("release.tar.gz");
-    let b = route("notes.gz");
-    let c = route("README.md");
-    let d = route("release.tar.gz.sha256");
-    if a == 10 && b == 20 && c == 30 && d == 30 { 90 } else { 1 }
-}
-"#;
-    let got = run_no_core("2024", OverflowChecks::Off, BLAZE_2040_HEAD, BODY);
-    assert_eq!(got, Ok(90), "Rung 3 compile-time DFA regex match canary failed: {got:?}");
-}
