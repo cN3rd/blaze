@@ -24,17 +24,13 @@ hashbrown.workspace = true
 
 [features]
 # The test language, its arena and its in-memory world (src/testing/), on `std`: for this crate's
-# tests (always on under `cfg(test)`) and `examples/cost.rs`.
+# tests (always on under `cfg(test)`).
 testing = []
 
 [dev-dependencies]
-# The cost example's entry frame and each test's top frame: memory from the OS, handed down.
+# Each test's top frame: memory from the OS, handed down.
 # `check`, `control`: the prefilter's property and its planted-bug control.
 blaze-sim.workspace = true
-
-[[example]]
-name = "cost"
-required-features = ["testing"]
 
 [lints]
 workspace = true

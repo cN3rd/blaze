@@ -47,12 +47,12 @@ machine-check = ["dep:blaze-machine"]
 # Late typed lint dispatch (`check_with_typed_lints`, `ActiveLintMask`, `blaze-lint-defs`).
 typed-lints = ["dep:blaze-lint-defs"]
 regex = ["dep:regex-automata", "dep:regex-syntax"]
-# `fixture` is the hand-written world and body builder for `examples/cost.rs` and tests.
+# `fixture` is the hand-written world and body builder for tests.
 testing = []
 
 [dev-dependencies]
 blaze-expand.workspace = true
-# Itself with fixtures for `examples/cost.rs` and DFA analysis for the regex tests.
+# Itself with fixtures and DFA analysis for the regex tests.
 blaze-typeck = { workspace = true, features = ["testing", "regex"] }
 # `check`, `control`: the properties of typeck.md, "Proof".
 blaze-sim.workspace = true

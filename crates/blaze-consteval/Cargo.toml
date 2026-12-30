@@ -36,7 +36,7 @@ blaze-ids = { path = "../blaze-ids", default-features = false }
 blaze-zir = { workspace = true, optional = true }
 
 [features]
-# `fixture`: a world and bodies written by hand, for the tests and `examples/cost.rs`.
+# `fixture`: a world and bodies written by hand, for the tests.
 testing = ["dep:blaze-zir", "blaze-typeck/testing"]
 
 [dev-dependencies]
@@ -45,12 +45,5 @@ blaze-consteval = { workspace = true, features = ["testing"] }
 blaze-build = { workspace = true, features = ["testing"] }
 # `check`, `control`: the arithmetic property and its planted bugs.
 blaze-sim.workspace = true
-# `examples/cost.rs`: each evaluation in a task's frame, as the builder runs it (rule 11).
-# `examples/census.rs`: real trees parsed as ZIR, macros expanded by name.
-blaze-expand.workspace = true
-blaze-surface.workspace = true
-blaze-zir.workspace = true
-blaze-typeck = { path = "../blaze-typeck", default-features = false }
-
 [lints]
 workspace = true

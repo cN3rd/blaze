@@ -1,6 +1,6 @@
 [package]
 name = "blaze-build-script"
-description = "A build script's run as blaze keys and keeps it, sans-IO: the instruction lines it prints read into typed values, the environment it is given computed from its unit, the record of its outputs (instructions and the files it wrote into OUT_DIR) and the record's key; the census of a workspace's scripts as an example"
+description = "A build script's run as blaze keys and keeps it, sans-IO: the instruction lines it prints read into typed values, the environment it is given computed from its unit, the record of its outputs (instructions and the files it wrote into OUT_DIR) and the record's key"
 publish = false
 
 version.workspace = true
@@ -55,22 +55,14 @@ leb128.workspace = true
 rand_xoshiro.workspace = true
 # Self dev-dep enables `runner` so `blaze test -p blaze-build-script` runs the full suite.
 blaze-build-script.workspace = true
-# `Alloc::global()` in the tests and the census; `testing::heap()`, a test's root allocator (D102).
-# The census's entry frame and each test's top frame: memory from the OS, handed down.
+# `Alloc::global()` in the tests; `testing::heap()`, a test's root allocator (D102).
+# Each test's top frame: memory from the OS, handed down.
 blaze-sim.workspace = true
 # git_tests.rs: a hand-built delta's two sizes, LEB128 by its one home.
-# The census reads the lock and every package's manifest, as blaze-unit-graph's example does.
-blaze-manifest = { workspace = true, default-features = false }
-# The census reads sources from the fetch store's records (`PackView`), never cargo's caches.
-blaze-fetch.workspace = true
 # git_tests.rs and its neighbours: the object ids and index trailers of the packs they build.
 # git_tests.rs: a path's stable inode, 32-bit FNV-1a (its one home).
 # Tests: canonical `.blaze/` checkout and home paths (`blaze_paths`).
 blaze-paths.workspace = true
-
-[[example]]
-name = "census"
-required-features = ["runner"]
 
 [lints]
 workspace = true

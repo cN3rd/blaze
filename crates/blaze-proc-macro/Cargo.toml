@@ -93,19 +93,8 @@ blaze-zir.workspace = true
 blaze-sim.workspace = true
 # `native_unit`'s test builds a unit graph by hand: a unit's edition.
 edition.workspace = true
-# `tempo_scripts`: the graph of a workspace (blaze-unit-graph, a dependency, over the lock
-# and the manifests) and its packages' files from the fetch store's records.
-blaze-manifest = { workspace = true, default-features = false }
-# `tempo_scripts`: the build scripts' shared setup `blaze check` opens too (blaze-world
-# script_setting.rs `ScriptSetup`: the probe tables over the graph's world, the spawn setting,
-# the native runner), over the pinned toolchain read from the shelf. A dev-dependency cycle,
-# which Cargo allows: the example links the one library both name.
-blaze-world = { workspace = true, features = ["procs-run"] }
-blaze-toolchain.workspace = true
-# `tempo_pipeline`: package editions and source ranges for the ZIR body expansion pipeline.
+# Source ranges and editions for the ZIR outline test.
 blaze-surface.workspace = true
-# `tempo_pipeline`: each ZIR body converted through `blaze_typeck::zir::to_typeck`.
-blaze-typeck.workspace = true
 
 # N7 (D112): a native script's `sw_vers` answered by the fact shim; the test binary is both the
 # script and the shim (argv[0]), so it has its own main.
@@ -142,30 +131,6 @@ required-features = ["runtime"]
 [[example]]
 name = "clang_shelf"
 required-features = ["runtime", "clang-fetch"]
-
-[[example]]
-name = "compile_modules"
-required-features = ["runtime"]
-
-[[example]]
-name = "git_status_floor"
-required-features = ["runtime"]
-
-[[example]]
-name = "native_run"
-required-features = ["runtime"]
-
-[[example]]
-name = "script_run"
-required-features = ["runtime"]
-
-[[example]]
-name = "tempo_pipeline"
-required-features = ["runtime"]
-
-[[example]]
-name = "tempo_scripts"
-required-features = ["runtime"]
 
 [lints]
 workspace = true
