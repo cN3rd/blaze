@@ -162,20 +162,7 @@ mod tests {
         Ok(body)
     }
 
-    fn site(view: &BodyView<'_>, expr: ExprId, is_option: bool) -> ConstTryDischarge {
-        let range = view.expr_range(expr);
-        ConstTryDischarge {
-            expr_index: expr.0,
-            is_option,
-            span_start: range.start,
-            span_end: range.end,
-        }
-    }
 
-    fn assert_type(fx: &Fx, body: &Checked<'_>, expr: ExprId, expected: &str) {
-        let actual = body.expr_ty.get(expr.ix()).map(|&ty| show(fx, body.types.view(), ty));
-        assert_eq!(actual.as_deref(), Some(expected), "{expr:?}");
-    }
 
     #[test]
     fn legacy_const_items_and_blocks_require_from_residual() -> Result<(), Stop> {

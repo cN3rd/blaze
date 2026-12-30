@@ -232,13 +232,6 @@ pub(crate) enum FieldNameSet<'s, T> {
 }
 
 impl<'s, T: HasFieldName> FieldNameSet<'s, T> {
-    pub(crate) fn new(items: &'s [T]) -> Self {
-        if items.len() <= NAME_HASH_THRESHOLD {
-            FieldNameSet::Linear(items)
-        } else {
-            Self::with_duplicate(items).0
-        }
-    }
 
     /// Keep the first repeated name in source order. Membership alone would erase
     /// a second occurrence, including a second mutable binding to the same field.

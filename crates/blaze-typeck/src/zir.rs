@@ -3903,22 +3903,7 @@ mod record_ops_tests {
             }
         }
 
-        fn define_alias(&mut self, name: &str, ty: PTy) {
-            {  self.aliases.push((Name::of(name), ty)); }
-        }
 
-        fn lower_alias_sig(&mut self, src: &str, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
-            let lowered = success(blaze_zir::body::lower_signature_with_extensions(
-                src,
-                blaze_surface::Edition::E2024,
-                blaze_zir::Extensions::NONE,
-                &mut TestCfg,
-            ));
-            let view = lowered.view();
-            assert!(view.diags.is_empty(), "diags: {:?}", view.diags);
-            let root = TypeId(present(view.head_opt(head::TY)));
-            self.ty(&view, root, tys)
-        }
     }
 
     impl Types for RecordTestTypes {
@@ -3987,93 +3972,5 @@ mod record_ops_tests {
         }
     }
 
-    /// Use the real parser, body lowerer and inference engine. Only the other items' heads
-    /// come from the fixture, so a dropped qualifier or block marker fails the test.
-    fn check_modes(src: &str, mode: blaze_zir::FnMode) -> Result<tc::Checked<'static>, &'static str> {
-        struct VerifyCfg;
-        impl blaze_zir::body::Cfg for VerifyCfg {
-            fn atom(&mut self, _: &str, _: Option<&str>) -> blaze_zir::body::CfgAnswer {
-                blaze_zir::body::CfgAnswer::Yes
-            }
-
-            fn verification_enabled(&self) -> blaze_zir::VerificationEnabled {
-                blaze_zir::VerificationEnabled::Enabled
-            }
-        }
-
-        let mut fx = tc::fixture::Fx::new();
-        let unit = fx.unit();
-        let boolean = fx.ty(tc::PNode::Bool);
-        // The executable closure control must resolve Copy when it consumes x.
-        let sized = fx.tr("Sized", 1, Default::default(), &[]);
-        fx.lang(tc::LangItem::Sized, sized);
-        let copy = fx.tr("Copy", 1, Default::default(), &[]);
-        fx.lang(tc::LangItem::Copy, copy);
-        fx.imp("impl Copy for bool", 0, boolean, Some((copy, &[])), &[], Default::default());
-        let owner = fx.func("f", 0, &[], unit, Default::default());
-        fx.set_fn_mode(owner, mode);
-        let predicate = fx.func("predicate", 0, &[], boolean, Default::default());
-        fx.set_fn_mode(predicate, FnMode::Spec);
-        let ghost = fx.func("ghost_predicate", 0, &[], boolean, Default::default());
-        use blaze_zir::SyntaxKind as K;
-        let ghost_mode = verification_mode(&mut [K::GHOST_KW, K::FN_KW].into_iter()).ok_or("ghost fn mode")?;
-        fx.set_fn_mode(ghost, ghost_mode);
-        let lemma = fx.func("lemma", 0, &[], unit, Default::default());
-        fx.set_fn_mode(lemma, FnMode::Proof);
-        fx.func("runtime", 0, &[], boolean, Default::default());
-        let signature = fx.list(&[boolean]);
-        let pointer = fx.ty(tc::PNode::FnPtr(signature, tc::FnPtrHeader::RUST));
-        fx.func("take_ptr", 0, &[pointer], unit, Default::default());
-        let unit_signature = fx.list(&[unit]);
-        let unit_pointer = fx.ty(tc::PNode::FnPtr(unit_signature, tc::FnPtrHeader::RUST));
-        fx.func("take_unit_ptr", 0, &[unit_pointer], unit, Default::default());
-        let imp = fx.imp("impl bool", 0, boolean, None, &[], Default::default());
-        let method = fx.impl_fn(imp, "logical", true, &[boolean], boolean);
-        fx.set_fn_mode(method, FnMode::Spec);
-        let proof_method = fx.impl_fn(imp, "establish", true, &[boolean], unit);
-        fx.set_fn_mode(proof_method, FnMode::Proof);
-        fx.impl_fn(imp, "observe", true, &[boolean], boolean);
-        fx.finish();
-
-        let lowered = success(blaze_zir::body::lower_body_with_extensions(
-            src,
-            blaze_surface::Edition::E2024,
-            blaze_zir::Extensions::NONE,
-            &mut VerifyCfg,
-            &mut blaze_zir::body::NoModule,
-        ));
-        let view = lowered.view();
-        assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
-        let mut tys = PortableTys::new();
-        let mut env = RecordTestTypes::new();
-        let body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
-        let body = { body.clone() };
-        assert_eq!(body.fn_mode, mode, "{src}");
-        let mut cx = tc::InferCtx::new();
-        let input = body.view(tys.view());
-        let checked = match success(tc::check(&input, &fx, &mut cx, &tc::Needs::new())) {
-            tc::Outcome::Done(checked) => checked,
-            tc::Outcome::Need(_) => return Err("unexpected verification dependency"),
-        };
-        {
-            let projection = { tc::project_exec(&input, &checked) };
-            match mode {
-                FnMode::Spec | FnMode::Proof => assert!(matches!(projection, Ok(None)), "{src}"),
-                FnMode::Exec if checked.diags.is_empty() => {
-                    let exec = success(projection).ok_or("executable owner")?;
-                    let runtime = exec.body();
-                    assert!(!runtime.needs_erasure(), "{src}");
-                    assert_eq!(runtime.exprs.len(), exec.checked().expr_ty.len(), "{src}");
-                    assert_eq!(runtime.pats.len(), exec.checked().local_ty.len(), "{src}");
-                    assert_eq!(runtime.source_expr(runtime.root), input.root, "{src}");
-                }
-                FnMode::Exec => assert!(matches!(
-                    projection,
-                    Err(tc::CheckError::Malformed(tc::Malformed::ExecProjection { owner: rejected })) if rejected == owner
-                ), "{src}"),
-            }
-        }
-        Ok(checked)
-    }
 
 }

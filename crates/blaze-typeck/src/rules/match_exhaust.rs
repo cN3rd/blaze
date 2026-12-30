@@ -205,9 +205,6 @@ pub(crate) struct PayloadCoverage {
 }
 
 impl PayloadCoverage {
-    pub(super) fn new() -> Self {
-        Self { scalar: ScalarCoverage::new(), columns: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
-    }
 }
 
 /// One cell in a Maranget pattern matrix.
@@ -437,54 +434,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
 
-    /// Use the reference-stripped view for union discrimination, but check
-    /// explicit references against their own type since some may be implicit.
-    fn peel_payload(&mut self, mut id: PatId, view: TyView) -> Result<(PatId, Pat), Stop> {
-        let mut pat = self.body.pat(id)?;
-        let mut fuel = crate::machine::RECURSION_LIMIT;
-        while let Pat::Ref { inner, .. } | Pat::Bind { sub: Some(inner), .. } = pat {
-            if let Pat::Ref { mutbl, .. } = pat {
-                let ty = self.checked_pat_ty(id)?;
-                if !matches!(self.view(ty), TyView::Ref(m, _) if m == mutbl) {
-                    break;
-                }
-            } else if matches!(view, TyView::Union(_)) && matches!(pat, Pat::Bind { ty: Some(_), .. }) {
-                break;
-            }
-            fuel = fuel.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-            id = inner;
-            pat = self.body.pat(id)?;
-        }
-        Ok((id, pat))
-    }
 
 
 
-    /// Keep literal-only columns independent of the resolution index.
-    fn scalar_rank(&mut self, id: PatId, domain: Domain) -> Result<Option<u128>, Stop> {
-        if !matches!(self.body.pat(id)?, Pat::Path(_)) {
-            return self.literal_rank(id, domain);
-        }
-        let scratch = self.indexed_matrix_scratch()?;
-        let rank = self.const_rank(id, domain, &scratch);
-        self.matrix_scratch = Some(scratch);
-        rank
-    }
 
 
-    /// Keep only the resolution index and reusable buffers across searches.
-    /// Charge repeated prefix scans before materializing rows. A single DFS
-    /// visit can otherwise revisit every previous arm for just one step.
-    pub(super) fn payloads_cover_type(&mut self, roots: &[PatId], ty: Ty, steps: &mut usize) -> Result<bool, Stop> {
-        if roots.len() >= MAX_STEPS.saturating_sub(*steps) {
-            return Err(CheckError::Limit(Limit::Steps).into());
-        }
-        *steps += roots.len();
-        let mut scratch = self.indexed_matrix_scratch()?;
-        let uncovered = self.matrix_has_uncovered_budgeted(roots.iter().copied(), ty, &mut scratch, steps);
-        self.matrix_scratch = Some(scratch);
-        Ok(uncovered?.is_none())
-    }
 
     /// Checks exhaustiveness of every `Expr::Match` in the body (including structural unions
     /// `T | U`, both top-level and nested inside compound scrutinees).
@@ -2545,15 +2499,6 @@ use crate::tests::{present, success};
         }
     }
 
-    fn assert_byte_char_residual(checked: &crate::Checked<'_>, rest: PatId) {
-        assert_eq!(checked.union_pat_of(rest), Some(super::UnionPat::Residual));
-        let view = checked.types.view();
-        let residual = present(checked.local_ty.get(rest.ix()).copied());
-        let PNode::Union(list) = success(view.node(residual)) else { panic!("expected residual union") };
-        let &[number, character] = success(view.list(list)) else { panic!("expected two members") };
-        assert_eq!(view.node(number), Ok(PNode::Uint(UintTy::U8)));
-        assert_eq!(view.node(character), Ok(PNode::Char));
-    }
 
     #[test]
     fn scalar_ranges_use_dense_ranks_and_include_an_omitted_upper_bound() {
