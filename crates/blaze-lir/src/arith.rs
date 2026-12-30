@@ -12,8 +12,7 @@
 
 use crate::{FloatCond, IntCond, Op, Ty};
 
-#[path = "eval/float.rs"]
-pub(crate) mod float;
+pub(crate) use crate::soft_float as float;
 
 // Add the rounding bit after division so even the maximum numerator fits.
 pub(crate) const fn ceil_div_u32(n: u32, d: u32) -> u32 {

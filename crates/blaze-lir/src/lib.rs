@@ -229,6 +229,9 @@ pub mod defunc;
 /// backend's tests through the `eval` feature. Never in a build.
 #[cfg(any(test, feature = "eval"))]
 pub mod eval;
+/// Shared Rust IEEE floating-point arithmetic.
+#[path = "eval/float.rs"]
+pub mod soft_float;
 /// Outline frame-requiring paths after module inlining.
 pub mod fastpath;
 pub mod flags;

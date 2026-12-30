@@ -26,6 +26,7 @@ use core::cmp::Ordering;
 
 use alloc::vec::Vec;
 use blaze_typeck::FloatTy;
+use blaze_lir::soft_float;
 
 use crate::lit::LitError;
 use crate::error::Refusal;
@@ -41,9 +42,37 @@ const fn low(n: u32) -> u128 {
 
 /// An IEEE 754 binary interchange format: its exponent and fraction field widths.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Format {
+struct LegacyFormat {
     exp: u32,
     frac: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Format(soft_float::Format);
+
+impl Format {
+    pub(crate) const fn of(f: FloatTy) -> Self {
+        let ty = match f {
+            FloatTy::F16 => blaze_lir::Ty::F16, FloatTy::F32 => blaze_lir::Ty::F32,
+            FloatTy::F64 => blaze_lir::Ty::F64, FloatTy::F128 => blaze_lir::Ty::F128,
+        };
+        match soft_float::Format::of(ty) { Some(f) => Self(f), None => panic!("float type"), }
+    }
+    pub(crate) const fn width(self) -> u32 { self.0.width() }
+    pub(crate) const fn sign(self) -> u128 { self.0.sign() }
+    pub(crate) const fn nan(self) -> u128 { self.0.nan() }
+    pub(crate) fn add(self, a: u128, b: u128) -> u128 { self.0.add(a, b) }
+    pub(crate) fn sub(self, a: u128, b: u128) -> u128 { self.0.sub(a, b) }
+    pub(crate) fn mul(self, a: u128, b: u128) -> u128 { self.0.mul(a, b) }
+    pub(crate) fn div(self, a: u128, b: u128) -> u128 { self.0.div(a, b) }
+    pub(crate) fn rem(self, a: u128, b: u128) -> u128 { self.0.rem(a, b) }
+    pub(crate) fn compare(self, a: u128, b: u128) -> Option<Ordering> { self.0.compare(a, b) }
+    pub(crate) fn convert(self, to: Self, a: u128) -> u128 { self.0.convert(to.0, a) }
+    pub(crate) fn from_int(self, negative: bool, magnitude: u128) -> u128 { self.0.from_int(negative, magnitude) }
+    pub(crate) fn to_int(self, a: u128, bits: u32, signed: bool) -> u128 { self.0.to_int(a, bits, signed) }
+    pub(crate) fn parse(self, text: &str) -> Result<u128, Refusal> {
+        LegacyFormat::of_width(self.width()).parse(text)
+    }
 }
 
 /// What a float's bits hold.
@@ -56,15 +85,22 @@ enum Class {
     Finite { m: u128, e: i32 },
 }
 
-impl Format {
+#[allow(dead_code)]
+impl LegacyFormat {
     /// The format of a float type: field widths from IEEE 754-2008 table 3.5 (binary16: 5 and
     /// 10; binary32: 8 and 23; binary64: 11 and 52; binary128: 15 and 112).
-    pub(crate) const fn of(f: FloatTy) -> Format {
+    const fn of_width(width: u32) -> Self {
+        match width {
+            16 => Self::of(FloatTy::F16), 32 => Self::of(FloatTy::F32),
+            64 => Self::of(FloatTy::F64), 128 => Self::of(FloatTy::F128), _ => panic!("float width"),
+        }
+    }
+    pub(crate) const fn of(f: FloatTy) -> LegacyFormat {
         match f {
-            FloatTy::F16 => Format { exp: 5, frac: 10 },
-            FloatTy::F32 => Format { exp: 8, frac: 23 },
-            FloatTy::F64 => Format { exp: 11, frac: 52 },
-            FloatTy::F128 => Format { exp: 15, frac: 112 },
+            FloatTy::F16 => LegacyFormat { exp: 5, frac: 10 },
+            FloatTy::F32 => LegacyFormat { exp: 8, frac: 23 },
+            FloatTy::F64 => LegacyFormat { exp: 11, frac: 52 },
+            FloatTy::F128 => LegacyFormat { exp: 15, frac: 112 },
         }
     }
 
@@ -279,7 +315,7 @@ impl Format {
     /// `a as T` from this format to `to` ("Type cast expressions": exact when widening, the
     /// closest value when narrowing, ties to even); an infinity stays one, a NaN becomes the
     /// preferred NaN.
-    pub(crate) fn convert(self, to: Format, a: u128) -> u128 {
+    pub(crate) fn convert(self, to: LegacyFormat, a: u128) -> u128 {
         let (negative, class) = self.unpack(a);
         match class {
             Class::Nan => to.nan(),
@@ -455,7 +491,7 @@ const fn bit_len(m: u128) -> u32 {
 /// `0 <= t < 1` and `t > 0` exactly when `sticky`. A caller passes `sticky` only with `m` of
 /// more than the format's precision plus one bits, so the rounding shifts right by at least
 /// two and `t` lies below the round bit.
-fn round_pack(format: Format, negative: bool, m: u128, e: i32, sticky: bool) -> u128 {
+fn round_pack(format: LegacyFormat, negative: bool, m: u128, e: i32, sticky: bool) -> u128 {
     let sign = format.signed(negative);
     let n = bit_len(m);
     if n == 0 {
