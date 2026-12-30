@@ -715,9 +715,6 @@ pub(crate) enum DefKindTag {
 }
 
 impl DefKindTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 5] =
-        [Self::Module, Self::Enum, Self::Trait, Self::Macro, Self::Other];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -864,8 +861,6 @@ pub(crate) enum VisibilityTag {
 }
 
 impl VisibilityTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 3] = [Self::Public, Self::Crate, Self::Restricted];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -975,14 +970,6 @@ pub enum VisibilityClass {
 
 impl VisibilityClass {
 
-    /// What [`VisibilityClass::to_record`] wrote.
-    pub(crate) fn from_record(tag: VisibilityTag, key: ContentId) -> VisibilityClass {
-        match tag {
-            VisibilityTag::Public => VisibilityClass::Public,
-            VisibilityTag::Crate => VisibilityClass::Crate,
-            VisibilityTag::Restricted => VisibilityClass::Restricted(ItemKey(key)),
-        }
-    }
 }
 
 // SAFETY: a tag and, when restricted, an item key.
@@ -1052,16 +1039,6 @@ pub(crate) enum WrittenVisTag {
 }
 
 impl WrittenVisTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 7] = [
-        Self::Private,
-        Self::Pub,
-        Self::Crate,
-        Self::Super,
-        Self::SelfOnly,
-        Self::In,
-        Self::WithoutIn,
-    ];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -1077,18 +1054,6 @@ impl WrittenVisTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::Private => 0,
-            Self::Pub => 1,
-            Self::Crate => 2,
-            Self::Super => 3,
-            Self::SelfOnly => 4,
-            Self::In => 5,
-            Self::WithoutIn => 6,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -1407,8 +1372,6 @@ pub(crate) enum StateTag {
 }
 
 impl StateTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 2] = [Self::Determined, Self::Ambiguous];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -1419,13 +1382,6 @@ impl StateTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::Determined => 0,
-            Self::Ambiguous => 2,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -1531,8 +1487,6 @@ pub(crate) enum PlaceTag {
 }
 
 impl PlaceTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 2] = [Self::File, Self::Expansion];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -1543,13 +1497,6 @@ impl PlaceTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::File => 0,
-            Self::Expansion => 1,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

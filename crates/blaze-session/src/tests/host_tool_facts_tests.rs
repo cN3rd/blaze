@@ -53,7 +53,7 @@ impl ScriptRunner for UsbScript {
         let cells: std::vec::Vec<_> = checkout.iter().map(|read| (read.name(), read.answer)).collect();
         let outputs = Outputs::read(b"cargo::rustc-cfg=vendored\n", "/out", OutputLimits::DEFAULT).expect("the script's cfg");
         let did = outputs_record(name, &cells, RanAs::Native, &outputs, "libusb1-sys 0.7.0");
-        PooledScript { did: Ok(did), used: 0, ns: 0, checkout, unkept }
+        PooledScript { did: Ok(did), used: 0, checkout, unkept }
     }
 }
 
@@ -134,7 +134,7 @@ impl ScriptRunner for CcScript {
         let cells: std::vec::Vec<_> = checkout.iter().map(|read| (read.name(), read.answer)).collect();
         let outputs = Outputs::read(b"cargo::rustc-cfg=vendored\n", "/out", OutputLimits::DEFAULT).expect("the script's cfg");
         let did = outputs_record(name, &cells, RanAs::Native, &outputs, "zstd-sys 2.0.16");
-        PooledScript { did: Ok(did), used: 0, ns: 0, checkout, unkept }
+        PooledScript { did: Ok(did), used: 0, checkout, unkept }
     }
 }
 
@@ -284,7 +284,7 @@ exit 1
             let cells: std::vec::Vec<_> = checkout.iter().map(|read| (read.name(), read.answer)).collect();
             let outputs = Outputs::read(&process.stdout, "/out", OutputLimits::DEFAULT).expect("use what pkg-config printed");
             let did = outputs_record(name, &cells, RanAs::Native, &outputs, "probe 1.0.0");
-            PooledScript { did: Ok(did), used: 0, ns: 0, checkout, unkept }
+            PooledScript { did: Ok(did), used: 0, checkout, unkept }
         }
     }
 

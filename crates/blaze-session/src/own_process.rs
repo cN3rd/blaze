@@ -2976,7 +2976,7 @@ impl SymbolTierFlags {
             | Self::HAS_PROMOTED.bits(),
     );
 
-    const fn from_bits(bits: u8) -> Option<Self> {
+    #[cfg(test)] const fn from_bits(bits: u8) -> Option<Self> {
         let flags = Self::from_bits_truncate(bits);
         if flags.bits() == bits { Some(flags) } else { None }
     }
@@ -3271,7 +3271,7 @@ impl<'t> SymbolTierTable<'t> {
         }
     }
 
-    fn for_each_promoted(&self, mut f: impl FnMut([u8; 32])) {
+    #[cfg(test)] fn for_each_promoted(&self, mut f: impl FnMut([u8; 32])) {
         for &i in self.changed_rows.as_slice() {
             let row = &self.rows[i];
             if row.flags.contains(SymbolTierFlags::HAS_PROMOTED) {

@@ -181,7 +181,7 @@ fn target_ptr_bits(target: blaze_ty::TargetLayout) -> blaze_air::checked_arith::
     }
 }
 
-pub(crate) fn build_layout(target: blaze_ty::TargetLayout) -> blaze_build::layout::TargetLayout {
+#[cfg(test)] pub(crate) fn build_layout(target: blaze_ty::TargetLayout) -> blaze_build::layout::TargetLayout {
     use blaze_build::layout::{PtrBytes, TargetLayout};
     TargetLayout::new(match target.ptr_bytes {
         blaze_ty::PtrBytes::B4 => PtrBytes::B4,

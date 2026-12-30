@@ -25,7 +25,7 @@ use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::project::BodyRef;
 use blaze_ladder::front2::project_records::{Listing, list_with};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};
-use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts};
+use blaze_ladder::front2::tables::recorder::Recorder;
 use blaze_ladder::front2::tables::task::{BodyFrame, BodyOut, Make, MakeRefused, SaidWhat, check_body};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use std::string::String;

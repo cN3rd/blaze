@@ -49,7 +49,7 @@ fn a_failed_head_reenters_when_its_own_head_moves() {
 /// The recorder's record-time set bounds a repeated cell to one retained read.
 #[test]
 fn ten_thousand_offers_of_one_cell_are_recorded_once() {
-    use blaze_ladder::front2::tables::recorder::{PlacedCell, Recorder, RecorderOpts, TableRead};
+    use blaze_ladder::front2::tables::recorder::{PlacedCell, Recorder, TableRead};
     use blaze_scope::names_cells::NameCell;
 
     let recorder = Recorder::new();

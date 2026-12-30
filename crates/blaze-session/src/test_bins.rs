@@ -152,7 +152,7 @@ impl BinPool<'_, '_, '_> {
 }
 
 /// Why binary launcher stubs could not be prepared before running tests.
-pub(crate) enum BinStubError {
+pub enum BinStubError {
     Roots { package: String, bin: String, why: blaze_ladder::run::special::RootsError },
     Parent { package: String, bin: String, why: ParentError },
     Cache(Box<DriveError>),
@@ -169,7 +169,7 @@ pub(crate) enum BinStubError {
 
 /// Typed host-side failure while serving code to a spawned workspace binary during `blaze test`.
 #[derive(Debug)]
-pub(crate) struct BinServeError {
+pub struct BinServeError {
     /// Owning `(suite, row)` from the completed 12-byte handshake, or `None` if the failure
     /// occurred before a valid owner handshake completed.
     pub(crate) owner: Option<(u32, u32)>,

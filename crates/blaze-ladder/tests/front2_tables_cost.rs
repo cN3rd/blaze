@@ -33,7 +33,7 @@ use blaze_ladder::front2::heads::NeedsMet;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::tables::cost::{Cost, Gauge, PARTS, Spent};
-use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
+use blaze_ladder::front2::tables::recorder::{Recorder, TableRead};
 use blaze_ladder::front2::tables::head::{ConstValues, SeededHeads, SeededHeadsOpts, StoreConsts};
 use blaze_scope::body_macros::Prepares;
 use blaze_ladder::front2::tables::seeds::{Freezing, FrozenTable, TableView};

@@ -28,7 +28,7 @@ use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::tables::head::signature_name;
-use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
+use blaze_ladder::front2::tables::recorder::{Recorder, TableRead};
 use blaze_ladder::front2::tables::task::{BodyFrame, BodyOut, Make, MakeRefused, SaidWhat, check_body};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_scope::graph::{CrateId, Sysroot};

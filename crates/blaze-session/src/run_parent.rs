@@ -277,7 +277,7 @@ pub enum ParentError {
 /// and a suite's stop print them ([`ParentError::Walk`]'s, byte for byte). The words are in the
 /// command's heap, handed in.
 #[derive(Clone, Debug)]
-pub(crate) struct CodeRefusal {
+pub struct CodeRefusal {
     /// The refused instance's tabled fn and the byte of its body where its make refused (`0`: the
     /// body, no place); `None`: a fault that is the suite's, not one test's.
     pub(crate) at: Option<(ItemKey, u32)>,

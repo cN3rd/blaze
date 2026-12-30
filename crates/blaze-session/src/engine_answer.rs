@@ -691,7 +691,7 @@ pub(crate) fn tools_digest(tools: &Tools) -> ContentId {
 
 /// Which CAS reach root of a stored answer was missing or expired when validated at load time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum MissingReachRoot {
+pub enum MissingReachRoot {
     /// `<prefix>.answer` (pins root directory, radix leaf shards, lines, headers).
     Answer,
     /// `<prefix>.reach` (flat or single-root page reach index).

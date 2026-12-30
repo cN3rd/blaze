@@ -221,7 +221,7 @@ pub(crate) fn run_logged<E: AsRef<OsStr>>(argv: &[String], cwd: &Path, env: &[(&
 }
 
 /// Whether the process `pid` exists, including one we lack permission to signal.
-pub(crate) fn alive(pid: i32) -> bool {
+#[cfg(test)] pub(crate) fn alive(pid: i32) -> bool {
     if pid <= 0 {
         return false;
     }

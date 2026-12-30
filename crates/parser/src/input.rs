@@ -390,7 +390,7 @@ impl<'t> Tokens<'t> {
     }
 
     /// Every per-token or file extension in this input.
-    #[inline]
+    #[cfg(test)] #[inline]
     pub(crate) fn any_extensions(self) -> Extensions {
         self.extensions.with(self.marked)
     }
@@ -399,7 +399,7 @@ impl<'t> Tokens<'t> {
     /// word's. The grammar asks it of the token that makes the extension's form (the `uniq`
     /// of `&uniq T`, the `|` of `A | B`), so a macro's tokens and its caller's each keep
     /// their own crate's syntax in one expansion.
-    #[inline]
+    #[cfg(test)] #[inline]
     pub(crate) fn extensions_at(self, idx: usize) -> Extensions {
         match self.marked.is_none() {
             true => self.extensions,

@@ -384,7 +384,7 @@ fn lines_of(data: impl Iterator<Item = Datum>, named: impl Iterator<Item = Symbo
 /// in its code row, so no rows past the cap are without one (the variant `ValuesPast`, rows of
 /// values with no code row, is gone with the bare-row encoder).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum CapError {
+pub enum CapError {
     Full { symbol: Symbol },
 }
 

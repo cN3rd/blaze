@@ -620,7 +620,7 @@ fn chain_names(planned: &[blaze_engine::Planned]) -> [(blaze_drive::Name, blaze_
 }
 
 pub(in crate::engine_check) fn observe_schedule(
-    schedule: &super::super::schedule::Schedule,
+    schedule: &super::super::schedule::Schedule<'_>,
     planned: &[blaze_engine::Planned],
 ) {
     if OBSERVE.get() != Some(Observe::Schedule) || !planned.iter().any(|p| p.name.kind == blaze_drive::Kind::BodyCheck) {

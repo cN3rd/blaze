@@ -78,7 +78,7 @@ impl crate::engine_scripts::ScriptRunner for Double {
     fn run(&self, root: &std::path::Path, name: blaze_drive::Name, kept: Option<crate::engine_scripts::KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> crate::scripts::PooledScript {
         self.runs.fetch_add(1, Ordering::SeqCst);
         let (plant, view) = kept.expect("the request plans the reads' cells, so a member's reads are kept");
-        let done = |did: crate::scripts::Ran, checkout, unkept| crate::scripts::PooledScript { did: Ok(did), used: 0, ns: 0, checkout, unkept };
+        let done = |did: crate::scripts::Ran, checkout, unkept| crate::scripts::PooledScript { did: Ok(did), used: 0, checkout, unkept };
         let recorded = match self.checkout_tree() {
             Some(tree) => ["git-scope:pkg", "git:\nstatus --porcelain --untracked-files=no"].into_iter()
                 .map(|subject| (subject, blaze_proc_macro::script_sandbox::answer_now(&tree, subject).unwrap())).collect(),

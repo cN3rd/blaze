@@ -56,8 +56,7 @@ pub(crate) enum Why {
     Fetched,
     /// History no command makes again.
     History,
-    /// The checkout's ignore file: not state.
-    Ignore,
+
 }
 
 impl fmt::Display for Why {
@@ -68,7 +67,6 @@ impl fmt::Display for Why {
             Why::LiveHelper => "live processes coordinate through it",
             Why::Fetched => "fetched over the network; a clean never makes the next command fetch it again",
             Why::History => "each run's telemetry, history no command makes again",
-            Why::Ignore => "keeps blaze's folder out of the checkout's git status; not state",
         })
     }
 }

@@ -54,7 +54,7 @@ impl TempDir {
     /// fit in its address (104 bytes on macOS, 108 on Linux), which a long `TMPDIR` (macOS's
     /// `/var/folders/...`, a Nix shell's) leaves no room for. Reserve at least nine bytes
     /// on Unix for the separator, socket filename and terminating NUL.
-    pub(crate) fn for_socket(prefix: &str) -> io::Result<TempDir> {
+    #[cfg(test)] pub(crate) fn for_socket(prefix: &str) -> io::Result<TempDir> {
         let short = Path::new("/tmp");
         match short.is_dir() {
             true => TempDir::new_in(short, prefix, true),

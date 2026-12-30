@@ -305,7 +305,7 @@ impl<'t, S: Sink> Parser<'t, S> {
 
     /// Runs `parse` inside a `comptime for` associated-item block, enabling checked identifier
     /// interpolation (`{f.name}`, `set_{f.name}`) for associated item names inside it.
-    pub(crate) fn with_comptime_for(&mut self, parse: impl FnOnce(&mut Parser<'t, S>)) {
+    #[cfg(test)] pub(crate) fn with_comptime_for(&mut self, parse: impl FnOnce(&mut Parser<'t, S>)) {
         self.with_flag(ParserFlags::IN_COMPTIME_FOR, true, parse);
     }
 
@@ -566,7 +566,7 @@ impl<'t, S: Sink> Parser<'t, S> {
 
 
     /// Look past a parenthesized group without rescanning nested `with` calls.
-    pub(crate) fn after_paren(&mut self, offset: usize) -> SyntaxKind {
+    #[cfg(test)] pub(crate) fn after_paren(&mut self, offset: usize) -> SyntaxKind {
         let open = self.pos.saturating_add(offset);
         if open < self.paren_base
             || open >= self.inp.len()

@@ -388,7 +388,7 @@ fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
         impl_ops.push(header);
     }
     let mut fps: Vec<Fingerprint> = Vec::new();
-    for (header, &l) in impl_ops.iter().zip(lists.iter()) {
+    for (_, &l) in impl_ops.iter().zip(lists.iter()) {
         let fp = match head {
             Head::Real => prefilter::fingerprint_impl(Portable { nodes: &port.nodes, lists: &port.lists }, l),
         };

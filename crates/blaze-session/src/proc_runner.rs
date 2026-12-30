@@ -65,8 +65,7 @@ pub(crate) enum MakeError {
     Runtime(std::string::String),
     /// A macro crate whose module is in the store and could not be read.
     Module { krate: std::string::String, why: std::string::String },
-    /// The command's derived-fact pin setting for dependency build scripts could not be opened.
-    Probes(crate::scripts::ProbeSetupError),
+
     /// The lazy caller pack opener could not reserve room on the command heap.
     Trees(&'static str),
     Allocation(&'static str, std::collections::TryReserveError),
@@ -80,7 +79,6 @@ impl core::fmt::Display for MakeError {
             MakeError::Store(why) => write!(f, "the proc-macro module store: {why}"),
             MakeError::Runtime(why) => write!(f, "the native proc-macro runtime: {why}"),
             MakeError::Module { krate, why } => write!(f, "the proc-macro module of {krate} could not be read: {why}"),
-            MakeError::Probes(why) => write!(f, "{why}"),
             MakeError::Trees(why) => write!(f, "the proc-macro runner's lazy pack table: {why}"),
             MakeError::Allocation(table, why) => write!(f, "allocating proc-macro {table}: {why}"),
         }

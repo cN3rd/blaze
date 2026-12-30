@@ -3030,7 +3030,7 @@ mod legacy_const_read_tests {
     use crate::front2::keys::{Keys, checker_of};
     use crate::front2::source::NamesSource;
     use crate::front2::tables::head_tests::world_of;
-    use crate::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
+    use crate::front2::tables::recorder::{Recorder, TableRead};
     use crate::front2::tables::view::{Tables, TablesOpts};
 
     #[test]

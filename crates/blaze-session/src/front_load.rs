@@ -74,7 +74,7 @@ pub(crate) struct CrateRecords<'n> {
 
 /// Why a crate's sections could not be served (rule: blaze-cli front_load.rs).
 #[derive(Debug)]
-pub(crate) enum LoadError {
+pub enum LoadError {
     /// The store holds no record at the key the machine gave for `name`: the caller has it made.
     NotInStore { name: Name, at: Key },
     /// The bytes at the key are not a whole record of this tool's form.

@@ -10987,7 +10987,7 @@ fn scheduled_consumer(
     engine: &mut Engine<Everything, Answer<'_>>,
     store: &crate::store::CommandStore<'_, '_>,
     stage: &NamesStage<'_>,
-    (index, schedule): &mut (ScopeIndex, schedule::Schedule),
+    (index, schedule): &mut (ScopeIndex, schedule::Schedule<'_>),
     sealed: bool,
     mut remaining: usize,
 ) -> Result<Option<Phase>, CliError> {
@@ -11398,7 +11398,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     store: &mut crate::store::CommandStore<'m, '_>,
     read: &mut crate::engine_records::EngineRecords<'m>,
     records: &mut RecordKeys<'_>,
-    mut schedule: Option<&mut schedule::Schedule>,
+    mut schedule: Option<&mut schedule::Schedule<'_>>,
 ) -> Result<(), CliError> {
     let board = rq.board;
     let _serve = board.enter_coordinator(CoordinatorOp::ServeFound, board.now(&rq.clock));

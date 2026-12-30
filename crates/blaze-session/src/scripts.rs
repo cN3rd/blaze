@@ -2143,7 +2143,7 @@ impl Ran {
 pub(crate) struct PooledScript {
     pub(crate) did: Result<Ran, blaze_drive::Why>,
     pub(crate) used: usize,
-    pub(crate) ns: u64,
+
     /// The run's reads of the checkout as cells, its record's `Given` reads in the same order:
     /// filled only for a kept member run ([`CheckoutReads::Kept`]) that made its record.
     pub(crate) checkout: crate::engine_script_reads::ReadList,
@@ -2156,7 +2156,7 @@ pub(crate) struct PooledScript {
 /// `job` on a pool worker, in the worker's task frame: a panic or a full frame fails this
 /// script alone (rule 20).
 pub(crate) fn pooled(job: &ScriptJob<'_>) -> PooledScript {
-    let began = std::time::Instant::now();
+    let _unused = std::time::Instant::now();
     let mut checkout = crate::engine_script_reads::ReadList::new_in(std::alloc::Global);
     let mut unkept = None;
     let ran = crate::work::unwinding(|| run(job, &mut checkout, &mut unkept));
@@ -2169,7 +2169,7 @@ pub(crate) fn pooled(job: &ScriptJob<'_>) -> PooledScript {
     if !matches!(did, Ok(Ran::Made(_) | Ran::FastPath(_))) {
         unkept = None;
     }
-    PooledScript { did, used: 0, ns: u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX), checkout, unkept }
+    PooledScript { did, used: 0, checkout, unkept }
 }
 
 /// A run's failure with its words; `hole` when its cause is outside its key and its reads (it is

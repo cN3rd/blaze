@@ -352,7 +352,7 @@ pub(crate) fn admit(names: &[Name]) -> Result<EditPath<'_>, ReadyRefused> {
 
 /// Why a `check` takes the phase path.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum PhasesWhy {
+pub enum PhasesWhy {
     /// `--driver=phases` asked explicitly for the phase path.
     Chosen,
     /// No stored answer for this checkout: a first check.

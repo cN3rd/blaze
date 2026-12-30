@@ -77,24 +77,6 @@ impl Top100World {
     }
 
     
-    fn free(self) {
-        drop(self.adts);
-        drop(self.deref_impls);
-        drop(self.copy_args_none);
-        drop(self.field_counts);
-        drop(self.variant_field_counts);
-        drop(self.assoc_items);
-        drop(self.implied_params);
-        drop(self.implied_regions);
-        drop(self.variances);
-        drop(self.c_variadics);
-        drop(self.fn_traits);
-        drop(self.owner_trait_impls);
-        drop(self.trait_lts);
-        drop(self.alias_lts);
-        drop(self.drop_args);
-        drop(self.drop_strict);
-    }
 }
 
 impl crate::lower::LowerFacts for Top100World {

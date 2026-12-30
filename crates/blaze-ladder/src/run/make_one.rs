@@ -3398,7 +3398,7 @@ fn held_owners_slice<P: FrontEnd>(
     skip: Option<ItemKey>,
     tabled: ItemKey,
 ) -> Result<Held, RunError> {
-    /// The most distinct type nodes one instance's arguments are walked through (rule 18).
+    // The most distinct type nodes one instance's arguments are walked through (rule 18).
     let malformed = |_| RunError::OneBody { key: tabled, why: "an instance's ground arguments refer past their table (make_one.rs `held_owners`)" };
     let mut owners = CapVec::new();
     let mut items = CapVec::new();

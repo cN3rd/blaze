@@ -505,9 +505,6 @@ pub(crate) enum AttrTag {
 }
 
 impl AttrTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 6] =
-        [Self::Doc, Self::Cfg, Self::CfgAttr, Self::Path, Self::MacroExport, Self::Other];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -522,17 +519,6 @@ impl AttrTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::Doc => 0,
-            Self::Cfg => 1,
-            Self::CfgAttr => 2,
-            Self::Path => 3,
-            Self::MacroExport => 4,
-            Self::Other => 5,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

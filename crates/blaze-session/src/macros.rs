@@ -504,8 +504,7 @@ pub(crate) enum MacrosError {
     NoLock,
     /// The module store could not be listed, or a path crate's files read.
     Procs(blaze_world::procs::ProcsError),
-    /// The command's derived-fact pin setting for dependency build scripts could not be opened.
-    Probes(crate::scripts::ProbeSetupError),
+
 }
 
 impl core::fmt::Display for MacrosError {
@@ -514,7 +513,6 @@ impl core::fmt::Display for MacrosError {
             MacrosError::Graph(refused) => write!(f, "the unit graph record at byte {}: {}", refused.at, refused.why),
             MacrosError::NoLock => f.write_str("no lock was read this command"),
             MacrosError::Procs(error) => write!(f, "{error}"),
-            MacrosError::Probes(error) => write!(f, "{error}"),
         }
     }
 }

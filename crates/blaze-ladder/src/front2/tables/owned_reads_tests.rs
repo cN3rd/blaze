@@ -22,7 +22,7 @@ use crate::sorted::dedup_sorted;
 use super::head::{ConstValues, SeededHeads, SeededHeadsOpts, StoreConsts, head_task, want_bytes};
 use super::head_tests::{CORE_AT, Src, a, cells, own_wants, world_of};
 use super::owned_reads::{BothOwners, OwnedRecorder, OwnedRecorderOpts, Owning, ReadOwners};
-use super::recorder::{Recorder, RecorderOpts, TableRead};
+use super::recorder::{Recorder, TableRead};
 use super::view::{Tables, TablesOpts};
 use crate::front2::consts::ConstFail;
 use crate::front2::heads::{Store, Want};

@@ -397,7 +397,7 @@ impl<'b> LirStubView<'b> {
     }
 
     /// Iterates every carried `(vtable_symbol, raw_datum_bytes)` slice without re-parsing datums.
-    pub(crate) fn each_vtable_bytes<E>(
+    #[cfg(test)] pub(crate) fn each_vtable_bytes<E>(
         &self,
         mut each: impl FnMut(Symbol, &'b [u8]) -> Result<(), E>,
         malformed: impl Fn(EntryError) -> E,

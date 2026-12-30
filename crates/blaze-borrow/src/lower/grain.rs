@@ -69,7 +69,7 @@ pub(super) fn whole_fields<'a, 'c>(ck: &'a Checked<'c>, expr: ExprId) -> blaze_t
 /// Captured lifetime groups recorded by [`Lower::lay_slots`] for return-position `impl Trait`
 /// opaques nested inside a signature output (e.g. `Result<impl Trait, E>`). Each entry in
 /// `slots` maps a laid output slot index to its group index in `groups`, which slices `caps`.
-pub(crate) struct RpitLaid {
+pub struct RpitLaid {
     pub(crate) slots: Vec<(u32, u32)>,
     pub(crate) groups: Vec<(u32, u32, ItemKey)>,
     pub(crate) caps: Vec<Region>,
@@ -87,7 +87,7 @@ impl RpitLaid {
 }
 
 /// THE GRAIN of a place's origins: a type parameter of the lowering through its call rule.
-pub(crate) trait Grain {
+pub trait Grain {
     /// `true` for [`RegionSlots`].
     const SLOTS: bool;
     /// How many origins a value of type `t` has.
@@ -133,7 +133,7 @@ impl Grain for Positions {
 }
 
 /// The type's region slots (the one rule's grain, the module doc).
-pub(crate) struct RegionSlots;
+pub struct RegionSlots;
 
 impl Grain for RegionSlots {
     const SLOTS: bool = true;

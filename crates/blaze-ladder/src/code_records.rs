@@ -1863,7 +1863,7 @@ pub struct SeenInstance<'s> {
     pub func: Verified<'s>,
     pub(crate) names: &'s InstanceNames<'s>,
     pub(crate) routines: blaze_tier::RoutinePlaces,
-    pub(crate) declares: crate::declared_names::DeclaredNames,
+
 }
 
 /// Every target one instance's code can name, declared (D106, blaze-tier record/declared.rs):

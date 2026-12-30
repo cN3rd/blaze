@@ -120,14 +120,6 @@ impl Fields<'_> {
         }
     }
 
-    /// A `float` field. JSON's `1` is not a float's `1.0`.
-    pub(crate) fn float(&self, name: &str, default: Option<f64>) -> Result<f64, InputError> {
-        match self.get(name) {
-            None => self.required(name, default),
-            Some(value @ Value::Number(n)) if n.is_f64() => n.as_f64().ok_or_else(|| self.not_a(name, "float", value)),
-            Some(other) => Err(self.not_a(name, "float", other)),
-        }
-    }
 
     /// A `bool` field.
     pub(crate) fn bool(&self, name: &str, default: Option<bool>) -> Result<bool, InputError> {
@@ -190,15 +182,6 @@ impl Fields<'_> {
     }
 
 
-    /// A `tuple[T, ...]` field of objects, each read into `T`; `required` refuses its absence,
-    /// and otherwise it is empty when not given.
-    pub(crate) fn objects<T: Input>(&self, name: &str, required: bool) -> Result<Vec<T>, InputError> {
-        let Some(value) = self.get(name) else {
-            return if required { self.required(name, None) } else { Ok(Vec::new()) };
-        };
-        let Value::Array(items) = value else { return Err(self.not_a(name, "list", value)) };
-        items.iter().enumerate().map(|(i, item)| of::<T>(item, &format!("{}[{i}]", self.at(name)))).collect()
-    }
 
     /// An `Any` field: the value as given, null when it was not.
     pub(crate) fn any(&self, name: &str) -> Value {

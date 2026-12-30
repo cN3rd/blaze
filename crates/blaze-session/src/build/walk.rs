@@ -2208,7 +2208,6 @@ pub(super) fn walk_remaining_parallel<'n>(
     pending_typed_batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
     pending_body_ir_puts: &mut Vec<DepBodyIrRecord>,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
-    dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
     maker: &mut SerialMaker<
         'n,
         crate::run_ids::Runnable,
@@ -2594,7 +2593,6 @@ pub(super) fn stage_export_walk(
                     &mut state.pending_typed_batches,
                     &mut state.pending_body_ir_puts,
                     &mut state.dep_typed_program,
-                    &mut state.dep_typed_toolchain,
                     &mut state.maker,
                     &mut state.verified,
                     &mut state.edge_recorder,

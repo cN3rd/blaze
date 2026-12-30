@@ -954,8 +954,7 @@ impl<'s> Reader<'s> {
         };
         let kinds = entry(table, "crate-type").map(is_proc_macro).transpose()?;
         let underscored = entry(table, "crate_type").map(is_proc_macro).transpose()?;
-        let shadowed_proc_macro =
-            shadowed || key == "lib" && kinds.is_some() && underscored == Some(true);
+        let _unused = shadowed || key == "lib" && kinds.is_some() && underscored == Some(true);
         let proc_macro = proc_macro || key == "lib" && kinds.or(underscored) == Some(true);
         let required_features = match entry(table, "required-features") {
             Some(item) => self.texts(item, "required-features")?,

@@ -1719,11 +1719,6 @@ struct Blocks {
     body: Block,
 }
 
-fn scratch<T>(
-    value: Vec<T>,
-) -> Vec<T> {
-    value
-}
 
 #[cfg(test)]
 pub(crate) fn lower_stage_a_to_b(

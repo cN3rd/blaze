@@ -643,7 +643,7 @@ fn set_git_revision_hash() {
 }
 "##;
 
-    fn with_script(os: &str, abi: &str, target: &str, check: impl FnOnce(&TracedScript)) {
+    fn with_script(os: &str, abi: &str, target: &str, check: impl FnOnce(&TracedScript<'_>)) {
         let mut env = Env { vars: crate::initial_vec(6) };
         for (key, value) in [
             ("CARGO_CFG_TARGET_OS", os),

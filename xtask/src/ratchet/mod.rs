@@ -197,38 +197,6 @@ pub(crate) fn item_end(text: &str, from: usize) -> Option<usize> {
     None
 }
 
-/// The byte of the bracket that closes the one at `open` (`(`, `[` or `{`), brackets of every
-/// kind nested, comments, strings and characters skipped; `None` when the text ends first.
-pub(crate) fn close_of(text: &str, open: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let mut depth: usize = 0;
-    let mut at = open;
-    // Bounded: every turn moves `at` forward, to the end of the text at most.
-    while at < bytes.len() {
-        let byte = bytes[at];
-        let next = bytes.get(at + 1).copied();
-        at = match byte {
-            b'/' if next == Some(b'/') => text[at..].find('\n').map_or(bytes.len(), |n| at + n),
-            b'/' if next == Some(b'*') => comment_end(bytes, at),
-            b'"' => string_end(bytes, at + 1),
-            b'\'' => quote_end(text, at),
-            b'{' | b'(' | b'[' => {
-                depth += 1;
-                at + 1
-            }
-            b'}' | b')' | b']' => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(at);
-                }
-                at + 1
-            }
-            b'_' | b'a'..=b'z' | b'A'..=b'Z' => word_end(text, at),
-            _ => at + 1,
-        };
-    }
-    None
-}
 
 /// The byte after the block comment that opens at `from`, comments nested in it included.
 pub(crate) fn comment_end(bytes: &[u8], from: usize) -> usize {
@@ -535,13 +503,6 @@ impl<const N: usize> Moves<N> {
         self.files.iter().flat_map(|it| [it.moved.from_crate.clone(), it.moved.to_crate.clone()]).collect()
     }
 
-    /// The most the row of `krate` may be in `column` when its base's row was `then`: `then`,
-    /// plus what moved in, less what moved out; `None` when more moved out than `then` and the
-    /// moves in hold (the moved sites were not counted in it at the base: test code then, or a
-    /// crate not counted), which no row satisfies.
-    pub(crate) fn allowed(&self, krate: &str, column: usize, then: usize) -> Option<usize> {
-        Transfer { incoming: self.into(krate, column), outgoing: self.out_of(krate, column) }.allowed(then)
-    }
 
     /// The refusal of the row of `krate` (`now` in `column`, named `name` for a list of more
     /// than one column) over what its base's row `then` and the moves allow, or none: a line of

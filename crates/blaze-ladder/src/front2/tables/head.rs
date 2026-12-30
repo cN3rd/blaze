@@ -2188,9 +2188,9 @@ pub(crate) fn reads_seen<'a, H: HeadSource>(reads: &[Want], source: &mut H) -> R
 }
 
 /// The domain of a head task's source: its item's whole text.
-const HEAD_SOURCE: &str = "blaze head task source: item text";
+#[cfg(test)] const HEAD_SOURCE: &str = "blaze head task source: item text";
 /// The domain of a head task's source when its item has no text (the task fails `NoText`).
-const HEAD_NO_TEXT: &str = "blaze head task source: no text, by cell";
+#[cfg(test)] const HEAD_NO_TEXT: &str = "blaze head task source: no text, by cell";
 
 /// One head task's result, in the shape of blaze-engine `Done` (engine.rs): a failed head is a
 /// result too, carrying its typed reason, its `out` [`ABSENT`] and its `defines` and `reads`

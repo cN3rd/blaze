@@ -1247,17 +1247,17 @@ impl SharedLazyFront {
     }
 
     /// Number of distinct frozen head cells currently stored.
-    pub(crate) fn heads_len(&self) -> usize {
+    #[cfg(test)] pub(crate) fn heads_len(&self) -> usize {
         self.heads.len()
     }
 
     /// Number of distinct `const_bits` entries currently stored.
-    pub(crate) fn const_bits_len(&self) -> usize {
+    #[cfg(test)] pub(crate) fn const_bits_len(&self) -> usize {
         self.const_bits.len()
     }
 
     /// Number of distinct pure constant [`DataRecord`]s currently stored.
-    pub(crate) fn pure_consts_len(&self) -> usize {
+    #[cfg(test)] pub(crate) fn pure_consts_len(&self) -> usize {
         self.pure_consts.len()
     }
 
@@ -1270,14 +1270,14 @@ impl SharedLazyFront {
 
     /// Looks up a previously frozen `BZFZ` head cell by `want_bytes(cell)`, waiting if a sibling
     /// worker holds an active singleflight claim, without leaving a stuck claim on miss/error.
-    pub(crate) fn get_head(&self, key: &[u8; WANT_BYTES]) -> Option<SharedBytes> {
+    #[cfg(test)] pub(crate) fn get_head(&self, key: &[u8; WANT_BYTES]) -> Option<SharedBytes> {
         self.probe_head(key, None)
     }
 
     /// Looks up a previously frozen `BZFZ` head cell by [`crate::front2::heads::Want`], checking
     /// the in-memory sharded table first and consulting [`Self::backing_heads`] on miss (caching
     /// any backing hit in memory so subsequent lookups never re-probe CAS).
-    pub(crate) fn get_head_want(&self, cell: crate::front2::heads::Want) -> Option<SharedBytes> {
+    #[cfg(test)] pub(crate) fn get_head_want(&self, cell: crate::front2::heads::Want) -> Option<SharedBytes> {
         self.probe_head(&crate::front2::tables::head::want_bytes(cell), Some(cell))
     }
 
@@ -1371,7 +1371,7 @@ impl SharedLazyFront {
     }
 
     /// Explicit key-sharded bounded singleflight probe for frozen head `key` (Rule 18).
-    pub(crate) fn claim_or_wait_head(&self, key: &[u8; WANT_BYTES], max_wait: Duration) -> SingleflightClaim {
+    #[cfg(test)] pub(crate) fn claim_or_wait_head(&self, key: &[u8; WANT_BYTES], max_wait: Duration) -> SingleflightClaim {
         let shard = shard_of_want(key);
         let row = self.counters.row(shard);
         self.heads_flight.claim_or_wait(shard, *key, max_wait, || {
@@ -1810,14 +1810,14 @@ impl SharedLazyFront {
     }
 
     /// Number of verified fn-text proofs currently retained.
-    pub(crate) fn verified_texts_len(&self) -> usize {
+    #[cfg(test)] pub(crate) fn verified_texts_len(&self) -> usize {
         self.verified_texts.len()
     }
 
     // ---- Shared immutable `FnRow` head facts ----
 
     /// Number of immutable `FnRow` head-fact entries currently retained.
-    pub(crate) fn fn_row_facts_len(&self) -> usize {
+    #[cfg(test)] pub(crate) fn fn_row_facts_len(&self) -> usize {
         self.fn_row_facts.len()
     }
 
@@ -1877,7 +1877,7 @@ impl SharedLazyFront {
     // ---- Shared canonical front-end query caches (`resolve`, `drop_impl`, `track_caller`) ----
 
     /// Number of canonical `resolve` entries currently retained.
-    pub(crate) fn resolve_cache_len(&self) -> usize {
+    #[cfg(test)] pub(crate) fn resolve_cache_len(&self) -> usize {
         self.resolve_cache.len()
     }
 
@@ -1907,7 +1907,7 @@ impl SharedLazyFront {
     }
 
     /// Number of `adt_drop_impl` entries currently retained.
-    pub(crate) fn drop_impl_cache_len(&self) -> usize {
+    #[cfg(test)] pub(crate) fn drop_impl_cache_len(&self) -> usize {
         self.drop_impl_cache.len()
     }
 
@@ -1936,7 +1936,7 @@ impl SharedLazyFront {
     }
 
     /// Number of `track_caller` entries currently retained.
-    pub(crate) fn track_caller_cache_len(&self) -> usize {
+    #[cfg(test)] pub(crate) fn track_caller_cache_len(&self) -> usize {
         self.track_caller_cache.len()
     }
 

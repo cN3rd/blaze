@@ -141,7 +141,7 @@ impl ScalarCoverage {
         self.intervals.as_slice() == [(0, domain.last)]
     }
 
-    fn cover_range(&mut self, domain: Domain, range: RankedRange) -> Result<bool, Stop> {
+    #[cfg(test)] fn cover_range(&mut self, domain: Domain, range: RankedRange) -> Result<bool, Stop> {
         if domain.last == u128::from(u8::MAX) {
             return self.cover_byte(range);
         }

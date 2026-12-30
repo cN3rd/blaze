@@ -687,7 +687,7 @@ impl From<HeadReadFault> for crate::engine_check::EngineCheckError {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum HeadSource {
+pub enum HeadSource {
     Stored,
     Overlay,
 }

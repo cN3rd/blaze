@@ -2202,7 +2202,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
 ) -> Result<(Summary, bool), FactUnread> {
 
 
-    use super::tables::recorder::{Recorder, RecorderOpts, MOST_READS};
+    use super::tables::recorder::{Recorder, MOST_READS};
     use super::tables::view::{Tables, TablesOpts};
     // The private head store requires item-lifetime handles. Its receiver
     // inference and temporary table recorder only live through this probe.

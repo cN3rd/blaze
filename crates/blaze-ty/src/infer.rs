@@ -463,15 +463,6 @@ impl Vars {
             + self.bound.capacity() * core::mem::size_of::<VarId>()
     }
 
-    /// Which kinds of variable exist, for a check that every table was rolled back.
-    pub(crate) fn counts(&self) -> [usize; 5] {
-        let mut c = [0; 5];
-        for t in Table::ALL {
-            c[t.at()] = self.count(t);
-        }
-        c[4] = self.re_universe.len();
-        c
-    }
 }
 
 impl Table {

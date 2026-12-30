@@ -12,7 +12,7 @@ use blaze_ladder::front2::keys::{MemberKind, checker_of, member_key_of};
 use blaze_ladder::front2::internal_symbol::{InternalRefused, definition};
 use blaze_ladder::front2::program::{Front2Program, Front2Refusal, lazy::LazyProgram};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
-use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
+use blaze_ladder::front2::tables::recorder::{Recorder, TableRead};
 use blaze_ladder::front2::tables::task::{BodyFrame, Make, MakeRefused, check_body};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_ladder::program_texts::ProgramTexts;

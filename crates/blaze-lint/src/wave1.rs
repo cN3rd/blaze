@@ -15,7 +15,7 @@ pub(crate) enum Anchor {
     Int,
     Float,
     Lit,
-    Life,
+
     AnyWord,
 }
 
@@ -286,7 +286,6 @@ pub(super) const fn spec_masks<C: Copy, const N: usize>(
             Anchor::Int => masks[INT_CLASS] |= bits,
             Anchor::Float => masks[FLOAT_CLASS] |= bits,
             Anchor::Lit => masks[LIT_CLASS] |= bits,
-            Anchor::Life => masks[LIFE_CLASS] |= bits,
             Anchor::AnyWord => {
                 let mut word = WORD_BASE;
                 while word <= OTHER_WORD {

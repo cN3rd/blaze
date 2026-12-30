@@ -224,7 +224,7 @@ pub enum Reach {
 }
 
 /// A class of ask the list does not hold (module docs, "What is not listed").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(test)] #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NotListed {
     /// The macros the body's calls name, and their definitions' texts, asked while lowering.
     LoweringMacros,

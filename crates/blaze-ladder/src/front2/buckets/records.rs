@@ -53,7 +53,7 @@ use blaze_typeck::{FloatTy, IntTy, UintTy};
 use super::{Ask, Box, BucketIndex, BucketRead, Buckets, CapVec, FileCounts, Filed, Filing, Global, Home, Homes, INCOHERENT_FACT, ImplRow, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, OnceCell, PathSelf, PrimShape, Shape, ShapeHead, Unread, Vec, arbitrary_widths, asked, checker_of, classify_shape_head, file_rows, fits};
 use crate::sorted::{dedup_sorted, dedup_sorted_by};
 use crate::front2::source::Records;
-use crate::front2::tables::recorder::{PlacedCell, ReadsFull, Recorder, RecorderOpts, TableRead};
+use crate::front2::tables::recorder::{PlacedCell, ReadsFull, Recorder, TableRead};
 use crate::front2::tables::task::{ReadKeyer, TaskError};
 use crate::front2::tables::view::{Tables, TablesOpts};
 
@@ -586,7 +586,7 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
     let mut named = CapVec::new();
     let mut final_row_index = unchanged;
     let unchanged_count = final_row_index.len();
-    let (counts, no_checker_type) = file_indexed_rows(
+    let (counts, _) = file_indexed_rows(
         names, krate, &dirty_inputs,
         |key| {
             let at = curr.binary_search_by_key(&key, |entry| entry.0).ok()?;

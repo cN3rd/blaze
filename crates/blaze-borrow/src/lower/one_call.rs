@@ -28,7 +28,7 @@ use crate::lower::{At, Facts, Form, Lower, MOST_POSITIONS, PInfo, Refusal, TyD, 
 /// One call as `call_done` hands it to the rule: a call of an item (known or not), never of a
 /// value (`call_through_value` takes those, outside the seam, under both rules).
 #[derive(Clone, Copy)]
-pub(crate) struct CallSite<'s> {
+pub struct CallSite<'s> {
     pub(crate) e: ExprId,
     /// The value arguments in source order, receiver first and implicit capabilities last.
     pub(crate) vs: &'s [Val],
@@ -43,7 +43,7 @@ pub(crate) struct CallSite<'s> {
 }
 
 /// THE SEAM: how a call's regions are related.
-pub(crate) trait CallRule: Sized {
+pub trait CallRule: Sized {
     /// Whether this lowering uses the production call rule.
     const ONE: bool;
     /// `false` for [`Erased`] alone: the lowering relates no region and reads no head's regions

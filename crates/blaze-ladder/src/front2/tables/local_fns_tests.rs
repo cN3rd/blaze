@@ -6,7 +6,7 @@ use blaze_engine::{CellId, Made, Phase, Planned, SVec, Stage, Task};
 use blaze_ids::id::ContentId;
 
 use super::head_tests::{CORE_AT, Src, cells, world_of};
-use super::recorder::{Recorder, RecorderOpts};
+use super::recorder::Recorder;
 use super::task::{BodyFrame, BodyOut, Coverage, Make, MakeRefused, SaidWhat, check_body, check_body_in};
 use super::view::{Tables, TablesOpts};
 use crate::front2::heads::{NeedsMet, Want};

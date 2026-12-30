@@ -1561,7 +1561,7 @@ mod tests {
     use blaze_ids::id::{ContentId, ItemKey};
     use blaze_scope::names_cells::NameCell;
 
-    use super::{ReadOf, ReadSink, Recorder, RecorderOpts, Repeats, TableRead};
+    use super::{ReadOf, ReadSink, Recorder, Repeats, TableRead};
 
     fn key(n: u8) -> ItemKey {
         ItemKey(ContentId([n; 32]))

@@ -62,8 +62,6 @@ const NAME_PARTS: [&str; 16] = [
 /// the text of what they are called on, and say nothing of it themselves.
 const ACCESSORS: [&str; 7] = ["as_str", "as_ref", "text", "to_string", "deref", "borrow", "as_bytes"];
 
-/// The methods that test a text by spelling.
-const METHODS: [&str; 5] = ["starts_with", "ends_with", "contains", "strip_prefix", "strip_suffix"];
 
 /// Rust's keywords (strict, reserved and weak, every edition): spellings the language defines,
 /// which a comparison may decide by.

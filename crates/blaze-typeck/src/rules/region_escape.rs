@@ -263,7 +263,7 @@ impl RegionEnv {
 /// nested regions checked inside it first), its budget is updated in place and left active for
 /// the caller's [`RegionEnv::pop_region`]. Otherwise `block.region` is pushed as a child of the
 /// current active region and popped before returning (on both `Ok` and `Err`).
-pub(crate) fn check_region_block(
+#[cfg(test)] pub(crate) fn check_region_block(
     env: &mut RegionEnv,
     block: &RegionBlock<'_>,
 ) -> Result<RegionCheckOutcome, RegionEscapeError> {

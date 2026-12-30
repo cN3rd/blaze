@@ -468,37 +468,6 @@ impl<'id> FuncInstSoa<'id> {
     fn flags(&self) -> &[u8] {
         &self.flags
     }
-    fn columns(
-        &self,
-    ) -> (
-        &[u32],
-        &[u32],
-        &[u32],
-        &[u32],
-        &[u32],
-        &[u32],
-        &[usize],
-        &[u32],
-        &[u32],
-        &[u32],
-        &[u16],
-        &[u8],
-    ) {
-        (
-            &self.use_block[..],
-            &self.last_use_inst[..],
-            &self.same_block_val_uses[..],
-            &self.seg_rem_uses[..],
-            &self.seg_stamp[..],
-            &self.rep_param_stamp[..],
-            &self.global_rep_head[..],
-            &self.val_map[..],
-            &self.blk_last_use[..],
-            &self.blk_stamp[..],
-            &self.rem_non_exit_uses[..],
-            &self.flags[..],
-        )
-    }
     fn columns_mut(
         &mut self,
     ) -> (
@@ -622,20 +591,6 @@ impl<'id> SegInstSoa<'id> {
     }
     fn flags_mut(&mut self) -> &mut [u16] {
         &mut self.flags
-    }
-    fn columns(
-        &self,
-    ) -> (&[u32], &[u32], &[u32], &[u32], &[u32], &[usize], &[Option<(u32, u32)>], &[u16]) {
-        (
-            &self.pred_rem[..],
-            &self.lat[..],
-            &self.intra_val_uses[..],
-            &self.height[..],
-            &self.ready_at[..],
-            &self.rep_head[..],
-            &self.select_fam[..],
-            &self.flags[..],
-        )
     }
     fn columns_mut(
         &mut self,

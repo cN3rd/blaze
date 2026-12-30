@@ -369,7 +369,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
     /// Capture the definitions the task evaluates, including its local bodies and callees.
     pub(crate) fn record_const_texts(&mut self) {
-        use super::tables::recorder::{Recorder, RecorderOpts};
+        use super::tables::recorder::Recorder;
         self.store.maps.const_text_reads = Some(Recorder::new());
     }
 

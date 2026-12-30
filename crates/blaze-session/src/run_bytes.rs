@@ -346,7 +346,7 @@ impl<'s> Sent<'s> {
 
 /// Why a record could not be sent inline, or found again for a replay or a crash's read.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum SentWhy {
+pub enum SentWhy {
     /// It has no bytes: a part is never empty (wire/bytes.rs), so it cannot be sent.
     Empty,
     /// It is longer than `BYTES_RECORD_MOST` (1 GiB), which the child refuses before it

@@ -137,7 +137,7 @@ pub(super) fn encode_to<T: Copy + Into<u64>>(
 }
 
 
-pub(super) fn encode_u64_to(
+#[cfg(test)] pub(super) fn encode_u64_to(
     values: &[u64], out: &mut Vec<u8>,
 ) -> Result<usize, EliasFanoError> {
     encode_to(values, out)
@@ -278,7 +278,7 @@ impl<'a> EliasFanoView<'a> {
     }
 
     /// Adjacent offsets, or an empty span at the end if no pair remains.
-    #[inline(always)]
+    #[cfg(test)] #[inline(always)]
     pub(super) fn get_pair(&self, i: usize) -> (u64, u64) {
         let end = (self.universe, self.universe);
         if i >= self.n.saturating_sub(1) {
@@ -304,7 +304,7 @@ impl<'a> EliasFanoView<'a> {
 
     /// Rightmost offset <= val. Jump to the end of its bucket and inspect
     /// the last low field first. Binary search only inside a crowded bucket.
-    pub(super) fn predecessor(&self, val: u64) -> Option<(usize, u64)> {
+    #[cfg(test)] pub(super) fn predecessor(&self, val: u64) -> Option<(usize, u64)> {
         if self.is_empty() {
             return None;
         }

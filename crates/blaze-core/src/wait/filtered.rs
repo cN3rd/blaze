@@ -125,7 +125,7 @@ fn message(panic: &(dyn core::any::Any + Send)) -> &str {
 /// what the case returned, 3 having said its panic, 4 for a name that is no case of `cases`.
 /// In any other process it returns at once. Called from an entry of the test binary's
 /// `.init_array`, before any other thread exists.
-pub(crate) fn take_over(cases: &[Case]) {
+#[cfg(test)] pub(crate) fn take_over(cases: &[Case]) {
     use std::io::Write as _;
 
     let Some(name) = std::env::var_os(CASE) else { return };

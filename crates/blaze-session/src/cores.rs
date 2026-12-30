@@ -27,7 +27,7 @@ pub(crate) const RESERVED: usize = 2;
 /// with no shared jobserver), the test binaries `blaze test`'s live view runs at once. Four:
 /// the -sys build scripts of a workspace mostly run in a burst of a handful, and four children
 /// at a quarter each fill the budget; a lone one on the critical path still gets a quarter.
-pub(crate) const NESTED: usize = 4;
+#[cfg(test)] pub(crate) const NESTED: usize = 4;
 
 /// What `BLAZE_CORES` says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

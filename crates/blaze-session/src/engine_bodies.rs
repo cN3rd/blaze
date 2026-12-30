@@ -1406,8 +1406,8 @@ impl Held {
 }
 
 // PLANTED BUG, tests only (rule 23): a body's scratch is never reset between bodies, so a run's
-/// scratch holds every body's findings at once; the answers must not change. Read on the
-/// coordinator's thread when a phase begins ([`BodiesStage::run_phase`]).
+// scratch holds every body's findings at once; the answers must not change. Read on the
+// coordinator's thread when a phase begins ([`BodiesStage::run_phase`]).
 #[cfg(test)]
 thread_local! {
     pub(crate) static PLANT_KEEP_SCRATCH: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
@@ -6409,7 +6409,7 @@ pub(crate) struct BodyRun<'f> {
 // Bounded where declared (rule 76; [`Census`]): 62 KiB each with the census by value.
 const _: () = assert!(core::mem::size_of::<BodyRun<'static>>() <= 4 << 10);
 const _: () = assert!(core::mem::size_of::<BodiesStage<'static>>() <= 4 << 10);
-const _: () = assert!(core::mem::size_of::<Result<(Buffer, SVec<Ran>, RunOut), EngineCheckError>>() <= 4 << 10);
+const _: () = assert!(core::mem::size_of::<Result<(Buffer, SVec<Ran<'_>>, RunOut), EngineCheckError>>() <= 4 << 10);
 
 /// What a body run reads of its [`BodiesStage`], and nothing more: the request-wide impl shelf,
 /// the heads not frozen and how names reads are kept, all read only and `Sync`. A run never

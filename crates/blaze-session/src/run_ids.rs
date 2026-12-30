@@ -421,7 +421,7 @@ impl ProofFold {
 /// Why a workspace body's proof could not be read (rule 19: each names the check): the call
 /// that needed it is refused by name ([`NotRunnable::Unread`]); the other calls run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Unread {
+pub enum Unread {
     /// The stored answer has no row of `check` today (dropped, or never planned).
     NoRow { check: Name },
     /// The stored answer refused the page holding `check`'s row or one of its reads.
@@ -1896,7 +1896,7 @@ pub(crate) fn workspace_of_delta(
 
 /// Why a workspace body has no record valid today (its `BodyId` has no reads).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Missing {
+pub enum Missing {
     /// The store holds nothing at its task key: never checked under this text and checker.
     NoRecord,
     /// Its shape reads `name`, which the command has no digest for today.
@@ -1925,7 +1925,7 @@ pub(crate) enum Grain {
 /// changes what a body does and whose findings are notes until `BORROWS_ARE_ERRORS`). Anything
 /// else is a typed stop of the parent naming the class, never a second check.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Checked {
+pub enum Checked {
     /// Its record valid today holds no finding that is an error (main.rs `every_rule`) and none
     /// saying the check did not finish.
     Clean,
@@ -2143,7 +2143,7 @@ pub(crate) enum NoRowReason {
 /// table does not hold. D152 point 1 removes the gap (a package's test unit is its library under
 /// one more fact, one key).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct NoRow {
+pub struct NoRow {
     /// The called item's crate prefix.
     pub(crate) called: [u8; 8],
     /// The workspace crate rows' prefixes, the first [`NO_ROW_CRATES`] in prefix order.
@@ -3723,7 +3723,7 @@ impl<'a> RunIds<'a> {
 
     /// Builds [`RunIds`] directly from a [`Walked`] result whose `facts` already hold each
     /// workspace body's `(key, checked)`, eliminating duplicate `Answer::body` store reads.
-    #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
+    #[cfg(test)] #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
     pub(crate) fn from_walked<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,

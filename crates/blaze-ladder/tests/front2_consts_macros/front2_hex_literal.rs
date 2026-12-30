@@ -16,7 +16,7 @@ use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld, Refused};
 use blaze_ladder::front2::project_records::BodySource;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records, RecordsStorage};
-use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
+use blaze_ladder::front2::tables::recorder::{Recorder, TableRead};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::resolve::{Ns, Paths};

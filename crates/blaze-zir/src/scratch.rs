@@ -1,4 +1,4 @@
-use alloc::{collections::TryReserveError, string::String, vec::Vec};
+use alloc::{collections::TryReserveError, vec::Vec};
 
 pub(crate) fn try_reserved<T>(capacity: usize) -> Result<Vec<T>, TryReserveError> {
     let mut values = Vec::new();
@@ -21,12 +21,5 @@ pub(crate) fn try_extend<T: Copy>(out: &mut Vec<T>, slice: &[T]) -> Result<(), T
 pub(crate) fn try_push<T>(out: &mut Vec<T>, value: T) -> Result<(), TryReserveError> {
     out.try_reserve(1)?;
     out.push(value);
-    Ok(())
-}
-
-
-pub(crate) fn try_push_str(out: &mut String, text: &str) -> Result<(), TryReserveError> {
-    out.try_reserve(text.len())?;
-    out.push_str(text);
     Ok(())
 }

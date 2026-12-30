@@ -1959,7 +1959,6 @@ pub(super) fn run_export_lto_phase<'n>(
             &mut pending_typed_batches,
             &mut pending_body_ir_puts,
             dep_typed_program,
-            dep_typed_toolchain,
             maker,
             &mut verified,
             &mut edge_recorder,

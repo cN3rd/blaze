@@ -285,10 +285,6 @@ impl World {
         World { io: TestWorld::new(), shelf: Shelf::Fixture, files: std::vec::Vec::new() }
     }
 
-    /// This world with the fixture whose core declares the borrow check's lang items.
-    pub(super) fn langs(self) -> World {
-        World { shelf: Shelf::Langs, ..self }
-    }
 
     /// This world with `text` written at `path` of the checkout.
     pub(super) fn file(mut self, path: &str, text: &str) -> World {

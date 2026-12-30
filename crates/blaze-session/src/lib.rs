@@ -16,7 +16,7 @@
 //! `CLICOLOR_FORCE`, lines otherwise; blaze_report::frame::detect), `--stats` (the profile's
 //! summary line on stderr).
 
-#![feature(macro_attr, alloc_error_hook, const_type_name, default_field_values)]
+#![feature( alloc_error_hook, const_type_name, default_field_values)]
 // Names owns borrowed world columns across a scoped pool join. Its lifetime
 // extensions are checked at the construction and dispatch boundaries.
 #![deny(unsafe_code)]
@@ -128,7 +128,7 @@ mod run_fault {
     pub(crate) type Named = blaze_cli_fault::run_fault::Named<Box<str>>;
     pub(crate) type SiteShown = blaze_cli_fault::run_fault::SiteShown<Box<str>>;
 }
-mod run_ids;
+pub mod run_ids;
 // `blaze run`'s human-readable progress on stderr.
 mod run_line;
 mod run_names;
@@ -155,9 +155,9 @@ pub(crate) use blaze_cli_inputs::graph_payload;
 mod doctest;
 mod test_args;
 mod jit_test_runner;
-mod test_bins;
+pub mod test_bins;
 mod test_cache;
-mod test_drive;
+pub mod test_drive;
 mod test_loop;
 mod test_run;
 pub(crate) use blaze_cli_fault::unbuilt_stub;

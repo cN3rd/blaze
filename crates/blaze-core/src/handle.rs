@@ -600,7 +600,7 @@ impl<'io, K, V> HandleTable<'io, K, V> {
 
     /// Removes and returns the value for `handle`, verifying ownership and bumping (or retiring
     /// at `u32::MAX`) the slot's generation.
-    pub(crate) fn remove(
+    #[cfg(test)] pub(crate) fn remove(
         &mut self,
         handle: Handle<'io, K>,
         caller: TaskId,
@@ -691,7 +691,7 @@ impl<'io, K, V> HandleTable<'io, K, V> {
     /// - On [`ExitKind::Cancelled`]: returns `Ok(reclaimed_count)`.
     /// - On [`ExitKind::Normal`]: returns `Ok(0)` if the task closed everything cleanly, or
     ///   `Err(LeakedHandles { task, count })` if the driver had to reclaim any leaked handle.
-    pub(crate) fn reclaim_task(
+    #[cfg(test)] pub(crate) fn reclaim_task(
         &mut self,
         task: TaskId,
         exit: ExitKind,

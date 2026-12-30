@@ -1836,7 +1836,7 @@ fn line_sensitive_where_const_and_field_default_record_file_read_for_invalidatio
     use blaze_ladder::front2::heads::Want;
     use blaze_ladder::front2::source::{Load, Log, Records as SourceRecords};
     use blaze_ladder::front2::tables::head::{HeadCells, SeededHeads, SeededHeadsOpts, StoreConsts};
-    use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
+    use blaze_ladder::front2::tables::recorder::{Recorder, TableRead};
     use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
     use blaze_scope::items_record::encode as encode_items;
     use blaze_scope::names_record::encode as encode_names;

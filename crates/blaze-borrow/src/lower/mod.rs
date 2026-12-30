@@ -76,11 +76,11 @@ mod callee_value;
 mod variance;
 /// THE GRAIN of a place's origins, a type parameter through the call rule (D156, D190 step
 /// 3): the flow's positions under the old paths, the type's region slots under the one rule.
-mod grain;
+pub mod grain;
 
 /// The call rule as a type parameter at one seam (D156, rule 78): `OneRule` (production) and
 /// `Erased` (region-erased async witnesses).
-pub(crate) mod one_call;
+pub mod one_call;
 pub use one_call::{CountAt, MalformedWhy, OneRuleWhy, Unselected};
 
 /// Which check of a signature's laying refused it ([`Form::SigPositionsUnaligned`]). `input`:

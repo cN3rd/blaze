@@ -837,8 +837,7 @@ pub(crate) struct PendingDiag {
     /// For an E0282 about a variable: where it was made and the goals pending on it
     /// ([`PendingDiag::with_undecided`]).
     pub undecided: Option<PendingUndecided>,
-    /// Built only by a constructor of src/diag/about.rs.
-    said: Said,
+
 }
 
 /// A diagnostic of the record.

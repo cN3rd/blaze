@@ -33,7 +33,7 @@ use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::project_records::{Listed, Listing, list_with};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
-use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts};
+use blaze_ladder::front2::tables::recorder::Recorder;
 use blaze_ladder::front2::tables::task::{BodyFrame, BodyOut, Facts, Make, MakeRefused, SaidWhat, check_body, verdict_bytes};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_scope::graph::{CrateId, Sysroot};

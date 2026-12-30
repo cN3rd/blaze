@@ -62,7 +62,7 @@ pub(crate) enum Plant {
 
 /// Why a pointer file of this form is not whole: a write that a crash cut short.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Torn {
+pub struct Torn {
     /// The file's length, and the length its header claims (0 when no header).
     pub(crate) len: u32,
     pub(crate) claims: u32,

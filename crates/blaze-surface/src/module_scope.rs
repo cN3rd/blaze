@@ -136,17 +136,6 @@ pub(crate) enum UnresolvedTag {
 }
 
 impl UnresolvedTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 8] = [
-        Self::NotFound,
-        Self::Private,
-        Self::NotAModule,
-        Self::NoParent,
-        Self::NoCrate,
-        Self::Ambiguous,
-        Self::WrongMacroKind,
-        Self::DeriveAfterAttrMacro,
-    ];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -461,21 +450,6 @@ pub(crate) enum ErrorTag {
 }
 
 impl ErrorTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 12] = [
-        Self::Import,
-        Self::Macro,
-        Self::ExternCrate,
-        Self::RestrictedNotAncestor,
-        Self::Duplicate,
-        Self::WiderReexport,
-        Self::Ambiguous,
-        Self::Inconsistent,
-        Self::RecursionLimit,
-        Self::RefusedScript,
-        Self::RefusedEnv,
-        Self::RefusedExpansion,
-    ];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -591,8 +565,6 @@ pub(crate) enum SiteTag {
 }
 
 impl SiteTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 3] = [Self::None, Self::Import, Self::Call];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {

@@ -10,7 +10,7 @@
 #![forbid(unsafe_code)]
 // Tests build `TestArenaOpts { .. }` from its field defaults.
 #![cfg_attr(test, feature(default_field_values))]
-#![feature(allocator_ext, try_reserve_kind)]
+#![feature( try_reserve_kind)]
 extern crate alloc;
 // #![deny(blaze::std_use)]
 

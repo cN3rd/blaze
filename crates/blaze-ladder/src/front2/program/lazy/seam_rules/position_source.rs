@@ -11,6 +11,6 @@
 use super::NamesSource;
 
 /// Every [`NamesSource`].
-pub(crate) trait PositionSource<'n>: NamesSource<'n> {}
+pub trait PositionSource<'n>: NamesSource<'n> {}
 
 impl<'n, S: NamesSource<'n>> PositionSource<'n> for S {}

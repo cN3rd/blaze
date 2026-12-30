@@ -470,7 +470,7 @@ impl<'m> PlainPlace<'m> {
     /// Stage-boundary flush: delegates to [`PlainPlace::flush_puts_if_large`] so intermediate
     /// stages flush large (`>= STAGE_FLUSH_BYTES`) arenas while small edits stay in the shared
     /// `InArena` until [`after_answer`].
-    pub(crate) fn flush_puts(&mut self) -> Result<(), PlaceError> {
+    #[cfg(test)] pub(crate) fn flush_puts(&mut self) -> Result<(), PlaceError> {
         self.flush_puts_par(&Serial)
     }
 

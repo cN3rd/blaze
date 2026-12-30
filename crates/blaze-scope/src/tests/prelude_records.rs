@@ -37,20 +37,8 @@ pub mod prelude {
 }
 ";
 
-const BSTD: &str = "#![no_std]
-pub mod cx { pub struct Cx; }
-pub mod prelude {
-    pub mod blaze_2026_11 {
-        pub use core::prelude::rust_2024::*;
-        pub use crate::cx::Cx;
-        pub(crate) struct Internal;
-    }
-}
-";
 
-const HELLO: &str = "fn main() using (alloc, out, cx) {}\n";
 
-static TEXTS: Texts = Texts(&[&[("/core/lib.rs", CORE)], &[("/bstd/lib.rs", BSTD)], &[("/hello/main.rs", HELLO)]]);
 
 const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
 

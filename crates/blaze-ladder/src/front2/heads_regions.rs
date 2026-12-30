@@ -293,11 +293,6 @@ impl Scope {
         Scope { names: Vec::new(), params: 0, elided: None }
     }
 
-    /// A copy of this scope in `alloc`.
-    pub(crate) fn clone_in(&self) -> Scope {
-
-        Scope { names: self.names.clone(), params: self.params, elided: self.elided }
-    }
 
     /// This scope, with `'_` naming `elided` (the position's elision rule's answer, or why
     /// it has none): a return opaque's bounds' scope.
@@ -423,9 +418,6 @@ impl ClauseBinder {
         ClauseBinder { names: Vec::new(), vars: 0 }
     }
 
-    fn clone_in(&self) -> ClauseBinder {
-        ClauseBinder { names: self.names.clone(), vars: self.vars }
-    }
 
     /// The binder of a clause written under `b`, inside `scope`. A `for<'a>` naming a lifetime
     /// of `scope`, or the bound's `for<'a>` naming one of its where predicate's, is E0496

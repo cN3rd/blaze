@@ -5,7 +5,7 @@
 //! refuses a toolchain whose bridge sources differ from these.
 
 /// Each file of the bridge, by its name, with its text.
-pub(crate) const SOURCES: &[(&str, &str)] = &[
+#[cfg(test)] pub(crate) const SOURCES: &[(&str, &str)] = &[
     ("arena.rs", include_str!("../../../toolchain/bridge/arena.rs")),
     ("buffer.rs", include_str!("../../../toolchain/bridge/buffer.rs")),
     ("client.rs", include_str!("../../../toolchain/bridge/client.rs")),

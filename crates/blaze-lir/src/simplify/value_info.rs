@@ -2178,9 +2178,6 @@ impl<'id> BlockDomSoa<'id> {
     fn nearest_ref_doms(&self) -> &[u32] {
         &self.nearest_ref_dom
     }
-    fn columns(&self) -> (&[u32], &[u32], &[u32]) {
-        (&self.dom_tin[..], &self.dom_tout[..], &self.nearest_ref_dom[..])
-    }
     fn columns_mut(&mut self) -> (&mut [u32], &mut [u32], &mut [u32]) {
         (&mut self.dom_tin[..], &mut self.dom_tout[..], &mut self.nearest_ref_dom[..])
     }
@@ -2237,9 +2234,6 @@ impl<'id> AnalyzeInstSoa<'id> {
     }
     fn flags_mut(&mut self) -> &mut [u8] {
         &mut self.flags
-    }
-    fn columns(&self) -> (&[u32], &[u8]) {
-        (&self.ref_stamp[..], &self.flags[..])
     }
 }
 
@@ -2317,16 +2311,6 @@ impl<'id> AnalyzeBlockSoa<'id> {
     }
     fn assume_spans_mut(&mut self) -> &mut [(u32, u32)] {
         &mut self.assume_span
-    }
-    fn columns(&self) -> (&[(u32, u32)], &[u32], &[(u32, u32)], &[u32], &[u8], &[(u32, u32)]) {
-        (
-            &self.cur_span[..],
-            &self.cur_nearest_ref_dom[..],
-            &self.next_span[..],
-            &self.next_nearest_ref_dom[..],
-            &self.flags[..],
-            &self.assume_span[..],
-        )
     }
     fn columns_mut(
         &mut self,

@@ -706,15 +706,6 @@ pub(crate) enum MacroKindTag {
 }
 
 impl MacroKindTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 6] = [
-        Self::Rules,
-        Self::Macro2,
-        Self::BuiltinFn,
-        Self::BuiltinAttr,
-        Self::BuiltinDerive,
-        Self::ProcMacro,
-    ];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -729,17 +720,6 @@ impl MacroKindTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::Rules => 0,
-            Self::Macro2 => 1,
-            Self::BuiltinFn => 2,
-            Self::BuiltinAttr => 3,
-            Self::BuiltinDerive => 4,
-            Self::ProcMacro => 5,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

@@ -2097,7 +2097,7 @@ pub struct FnHead<'n> {
 
 /// The environment in which a free item body is lowered. A local item's body belongs to
 /// its enclosing module, even when a block module supplied its signature's names.
-pub(super) struct FreeBodyHead<'s, 'n> {
+#[cfg(test)] pub(super) struct FreeBodyHead<'s, 'n> {
     pub(crate) head: &'s FnHead<'n>,
     pub(crate) module: LibKey,
     pub(crate) marks: Option<TextMarks<'n>>,

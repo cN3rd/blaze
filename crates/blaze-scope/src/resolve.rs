@@ -532,67 +532,6 @@ impl<'a> Tables<'a> {
         notes
     }
 
-    fn merge(&mut self, other: Tables<'a>) {
-        // Merge the smaller HashMap into the larger one (preserving `other`-wins semantics on any
-        // key collision) so merging large expansion tables into small file tables avoids repeated
-        // bump-abandoned rehashes during Stage::Publish (~60-70 MB saved on `core`).
-        fn merge_map<'a, K: Eq + core::hash::Hash, V>(
-            dst: &mut HashMap<K, V, foldhash::fast::FixedState>,
-            mut src: HashMap<K, V, foldhash::fast::FixedState>,
-        ) {
-            if src.len() > dst.len() {
-                let prev = core::mem::replace(dst, src);
-                dst.reserve(prev.len());
-                for (k, v) in prev {
-                    dst.entry(k).or_insert(v);
-                }
-            } else {
-                dst.reserve(src.len());
-                for (k, v) in src.drain() {
-                    dst.insert(k, v);
-                }
-            }
-        }
-        let Tables { macros, calls, enums, impls, langs, use_locs, texts, by_place, track_by_place: _, members, ctors, values, proc_harness } = other;
-        if self.track_by_place {
-            merge_map(&mut self.by_place, by_place);
-        }
-        self.values.reserve(values.len());
-        self.values.extend(values);
-        self.proc_harness.reserve(proc_harness.len());
-        self.proc_harness.extend(proc_harness);
-        if members.len() > self.members.len() {
-            let prev = core::mem::replace(&mut self.members, members);
-            self.members.reserve(prev.len());
-            for (owner, mut list) in prev {
-                match self.members.get_mut(&owner) {
-                    Some(existing) => {
-                        list.reserve(existing.len());
-                        list.extend(existing.iter().copied());
-                        *existing = list;
-                    }
-                    None => {
-                        self.members.insert(owner, list);
-                    }
-                }
-            }
-        } else {
-            self.members.reserve(members.len());
-            for (owner, list) in members {
-                self.join_members(owner, list);
-            }
-        }
-        merge_map(&mut self.ctors, ctors);
-        merge_map(&mut self.macros, macros);
-        merge_map(&mut self.calls, calls);
-        merge_map(&mut self.enums, enums);
-        self.impls.reserve(impls.len());
-        self.impls.extend(impls);
-        self.langs.reserve(langs.len());
-        self.langs.extend(langs);
-        merge_map(&mut self.use_locs, use_locs);
-        merge_map(&mut self.texts, texts);
-    }
 }
 
 /// A module a macro wrote (or one inside it): what the walk's `Module` and its record hold

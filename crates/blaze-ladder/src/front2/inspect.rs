@@ -687,7 +687,7 @@ fn write_uint_ty(u: UintTy, out: &mut OwnString) {
     }
 }
 
-const fn float_ty_str(f: FloatTy) -> &'static str {
+#[cfg(test)] const fn float_ty_str(f: FloatTy) -> &'static str {
     match f {
         FloatTy::F16 => "f16",
         FloatTy::F32 => "f32",
@@ -1855,7 +1855,7 @@ fn short_impl_target(header: &str) -> &str {
 /// matching function or method.
 ///
 /// Detailed result of [`inspect_source_detailed`] preserving partial-check stats.
-pub(super) struct DetailedInspect {
+#[cfg(test)] pub(super) struct DetailedInspect {
     pub(super) output: InspectOutput,
     pub(super) skipped: u32,
     pub(super) first_failure: Option<OwnString>,

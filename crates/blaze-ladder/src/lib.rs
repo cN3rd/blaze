@@ -11,9 +11,9 @@
 //! | [`place`] | every body behind its launcher slot in this process, outside symbols by `dlsym`, the entry called | blaze-run's `Parent` launching a child with lazy stubs |
 //! | `run` | the straight line: check, build, emit, place, call | the request machine's tasks |
 
-#![feature(allocator_ext, thread_local, dropck_eyepatch)]
+#![feature(allocator_ext, thread_local, )]
 #![feature(box_into_inner)]
-#![feature(str_as_str)]
+#![feature()]
 
 
 pub mod argv;

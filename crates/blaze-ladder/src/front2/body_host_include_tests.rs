@@ -16,7 +16,7 @@ use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
 use super::body_host::{BodyHost, Sourced};
 use super::source::{Load, LoadedExpansion, Log, NamesSource, Records};
-use super::tables::recorder::{Recorder, RecorderOpts};
+use super::tables::recorder::Recorder;
 use super::tables::view::{Tables, TablesOpts};
 
 const LIB: &str = r#"#![no_core]

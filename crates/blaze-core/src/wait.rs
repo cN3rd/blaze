@@ -563,7 +563,7 @@ pub(crate) fn reap(
 /// Waits until `fd` is ready for `events` (`POLLIN`, `POLLPRI`, ...), by `deadline` on `clock`
 /// (forever for `None`): its `revents`. One `IORING_OP_POLL_ADD` on this thread's wait ring, or
 /// `ppoll` on the direct driver.
-#[cfg(target_os = "linux")]
+#[cfg(test)] #[cfg(target_os = "linux")]
 pub(crate) fn pollable(
     what: &'static str,
     fd: std::os::fd::RawFd,

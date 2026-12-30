@@ -100,7 +100,7 @@ impl PendingDiag {
             About::Unsafe(op) => (None, None, None, Some(Because::Unsafe(op))),
             About::ConstCall(op) => (None, None, None, Some(Because::ConstCall(op))),
         };
-        PendingDiag { code, at, expected, found, name, because, unmet: None, why: None, undecided: None, said: Said(()) }
+        PendingDiag { code, at, expected, found, name, because, unmet: None, why: None, undecided: None }
     }
 
     /// This finding with the undecided variable it is about (an E0282: where the variable was
@@ -113,14 +113,14 @@ impl PendingDiag {
     /// lacks, a rule of dyn compatibility), with the bound's self type and the member named
     /// where there are such.
     pub(crate) const fn because(code: DiagCode, at: At, because: Because, found: Option<Ty>, name: Option<Name>) -> PendingDiag {
-        PendingDiag { code, at, expected: None, found, name, because: Some(because), unmet: None, why: None, undecided: None, said: Said(()) }
+        PendingDiag { code, at, expected: None, found, name, because: Some(because), unmet: None, why: None, undecided: None }
     }
 
     /// A finding about the goal that failed or stayed undecided, entire, and the leaf
     /// where-clause under it where the checker names one; `found` is the goal's self type.
     /// Exported as [`Because::Unmet`].
     pub(crate) const fn unmet(code: DiagCode, at: At, found: Option<Ty>, goal: PendingGoal, leaf: Option<PendingGoal>) -> PendingDiag {
-        PendingDiag { code, at, expected: None, found, name: None, because: None, unmet: Some((goal, leaf)), why: None, undecided: None, said: Said(()) }
+        PendingDiag { code, at, expected: None, found, name: None, because: None, unmet: Some((goal, leaf)), why: None, undecided: None }
     }
 
     /// This finding about the name `name` (an E0599 whose reason is a candidate's unmet bound
@@ -131,7 +131,7 @@ impl PendingDiag {
 
     /// [`PendingDiag::unmet`] with the solver's chain of why the goal has no solution.
     pub(crate) const fn unmet_why(code: DiagCode, at: At, found: Option<Ty>, goal: PendingGoal, leaf: Option<PendingGoal>, why: PendingWhy) -> PendingDiag {
-        PendingDiag { code, at, expected: None, found, name: None, because: None, unmet: Some((goal, leaf)), why: Some(why), undecided: None, said: Said(()) }
+        PendingDiag { code, at, expected: None, found, name: None, because: None, unmet: Some((goal, leaf)), why: Some(why), undecided: None }
     }
 
     /// The record's finding for this one, at writeback: `at` its range, `expected` and `found`

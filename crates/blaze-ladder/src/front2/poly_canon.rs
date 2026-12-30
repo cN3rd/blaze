@@ -581,13 +581,13 @@ impl LayoutShape {
     pub(crate) const INT64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Int64);
 
     /// 64-bit nullable thin pointer scalar without niche (`*const T`, `*mut T`, `Option<&T>`).
-    pub(crate) const PTR64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Ptr64);
+    #[cfg(test)] pub(crate) const PTR64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Ptr64);
 
     /// 64-bit non-null thin pointer/reference (`&T`, `&mut T`, `NonNull<T>`, `fn()`).
     pub(crate) const NON_NULL_PTR: LayoutShape = LayoutShape::with_niche(8, 8, AbiClass::Ptr64, NicheShape::NON_NULL_PTR);
 
     /// 64-bit IEEE float (`f64`).
-    pub(crate) const FLOAT64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Float64);
+    #[cfg(test)] pub(crate) const FLOAT64: LayoutShape = LayoutShape::plain(8, 8, AbiClass::Float64);
 }
 
 /// Whether a generic argument is a type argument or a const generic argument.
@@ -665,7 +665,7 @@ impl ArgInfo {
     /// Overrides [`Self::lir_ptr_scalar`] explicitly (e.g. `*const T` / `Option<&T>` with
     /// `LayoutShape::INT64` and `lir_ptr_scalar = true`, or `NonZero<u64>` with
     /// `LayoutShape::NON_NULL_PTR` and `lir_ptr_scalar = false`).
-    #[inline]
+    #[cfg(test)] #[inline]
     pub(crate) const fn with_lir_ptr_scalar(mut self, lir_ptr_scalar: bool) -> ArgInfo {
         self.lir_ptr_scalar = lir_ptr_scalar;
         self
@@ -6939,7 +6939,7 @@ pub(crate) struct CanonStats {
 
 impl CanonStats {
     /// Deduplication ratio scaled by 100 (e.g. `400` = `4.00x` reduction, `100` = `1.00x`).
-    pub(crate) const fn dedup_ratio_x100(&self) -> usize {
+    #[cfg(test)] pub(crate) const fn dedup_ratio_x100(&self) -> usize {
         if self.unique_canonical == 0 {
             100
         } else {

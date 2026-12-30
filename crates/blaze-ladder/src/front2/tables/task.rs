@@ -62,7 +62,7 @@ use super::super::texts::Texts;
 use super::super::heads::NeedsMet;
 use super::cost::{Cost, Part};
 use super::seeds::{HeadSeed, Heads, SeedError};
-use super::recorder::{CoarseRead, PlacedCell, ReadOf, ReadSink, ReadsFull, Recorder, RecorderOpts, TableRead};
+use super::recorder::{CoarseRead, PlacedCell, ReadOf, ReadSink, ReadsFull, Recorder, TableRead};
 use super::view::Tables;
 
 /// The domain of a body result's `out`.
@@ -2663,7 +2663,7 @@ pub(crate) fn keep_frontend_body<P: crate::seam::FrontEnd>(
 
 #[cfg(test)]
 mod read_id_tests {
-    use super::{ABSENT, BodyFrame, BodyRef, BulkKeyer, CapString, CapVec, Cell, CellId, CoarseRead, ContentId, Cost, FactKind, Front2, HeadSeed, Heads, Index, ItemKey, ItemKind, Keys, Kind, Made, Make, MakeRefused, Name, NameCell, NamesSource, NeedsMet, ObservedReads, PlacedCell, ProjectWorld, ReadIds, ReadKeyer, ReadSink, Recorder, RecorderOpts, Records, STRETCH_FRONT_MAGIC, SVec, SaidWhat, StretchFront, StretchFrontError, StretchStore, TableRead, Tables, Task, TaskError, Texts, UNKNOWN_POINTER_REASONS, cell_id, check_body_item, check_body_reads, check_body_split, encode_pointer, encode_table_read, oracle_heads, oracle_seed, record_body_met};
+    use super::{ABSENT, BodyFrame, BodyRef, BulkKeyer, CapString, CapVec, Cell, CellId, CoarseRead, ContentId, Cost, FactKind, Front2, HeadSeed, Heads, Index, ItemKey, ItemKind, Keys, Kind, Made, Make, MakeRefused, Name, NameCell, NamesSource, NeedsMet, ObservedReads, PlacedCell, ProjectWorld, ReadIds, ReadKeyer, ReadSink, Recorder, Records, STRETCH_FRONT_MAGIC, SVec, SaidWhat, StretchFront, StretchFrontError, StretchStore, TableRead, Tables, Task, TaskError, Texts, UNKNOWN_POINTER_REASONS, cell_id, check_body_item, check_body_reads, check_body_split, encode_pointer, encode_table_read, oracle_heads, oracle_seed, record_body_met};
     use super::super::head_tests::{CORE_AT, world_of};
     use super::super::view::TablesOpts;
 

@@ -164,8 +164,6 @@ pub(crate) enum UseTag {
 }
 
 impl UseTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 2] = [Self::Named, Self::Glob];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -176,13 +174,6 @@ impl UseTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::Named => 0,
-            Self::Glob => 1,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -230,8 +221,6 @@ pub(crate) enum ExternTargetTag {
 }
 
 impl ExternTargetTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 2] = [Self::Dep, Self::SelfCrate];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -242,13 +231,6 @@ impl ExternTargetTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::Dep => 0,
-            Self::SelfCrate => 1,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

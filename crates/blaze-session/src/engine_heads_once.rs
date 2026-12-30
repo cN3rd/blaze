@@ -104,7 +104,7 @@ use blaze_ladder::front2::tables::head::{ConstValues, HeadCells, HeadDone, Known
 #[cfg(test)]
 use blaze_ladder::front2::tables::head::{KnownClaim, SeededHeadsOpts};
 use blaze_ladder::front2::tables::owned_reads::{BothOwners, OwnedRecorder, ReadOwners};
-use blaze_ladder::front2::tables::recorder::{ReadSink, Recorder, RecorderOpts, TableRead};
+use blaze_ladder::front2::tables::recorder::{ReadSink, Recorder, TableRead};
 use blaze_ladder::front2::tables::seeds::MOST_CELLS;
 use blaze_ladder::front2::tables::task::cell_id;
 use blaze_ladder::front2::tables::view::Tables;
@@ -3238,8 +3238,7 @@ mod slab_tests {
         AtomicU32, Cause, CellId, CliError, Conflict, ConstAnswer, ContentId, Cover, CrateItemKey,
         DependencyFinder, Difference, Entry, FailedEntry, Globals, HeadRecords, HeadsOnce,
         KEY_BYTES, Key, Keyed, Known, KnownClaim, KnownHeads, LibKey, LocalHeads, MOST_CELLS, Name,
-        OnceConsts, OnceError, OncePlant, Ordering, Pointers, Put, Recorder,
-        RecorderOpts, ShardOutcomes, SliceRef, SliceSlab, Sources,
+        OnceConsts, OnceError, OncePlant, Ordering, Pointers, Put, Recorder, ShardOutcomes, SliceRef, SliceSlab, Sources,
         TableRead, Tables, Vec, WHOLE, Want, eval_unit, project_head_interface_cell, publish_head,
         want_bytes,
     };

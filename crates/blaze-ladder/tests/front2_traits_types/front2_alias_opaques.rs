@@ -15,7 +15,7 @@ use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::project::head_digest::{opaque_origin, want_heads};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::tables::head::{self, FreezeFailure, FrozenHead, Plant};
-use blaze_ladder::front2::tables::recorder::{Recorder, RecorderOpts, TableRead};
+use blaze_ladder::front2::tables::recorder::{Recorder, TableRead};
 use blaze_ladder::front2::tables::seeds::{FrozenTable, HeadSeed, SeedError};
 use blaze_ladder::front2::tables::task::{BodyFrame, BodyReads, CellAsk, TaskError, check_body_reads};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};

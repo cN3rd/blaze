@@ -15,8 +15,7 @@ use blaze_surface::Namespace;
 
 use super::head_tests::a;
 use super::recorder::{
-    BodyReadScratch, CoarseRead, MOST_READS, PlacedCell, ReadSink, ReadsFull, Recorder,
-    RecorderOpts, Repeats, SharedBindingKeys, TableRead,
+    BodyReadScratch, CoarseRead, MOST_READS, PlacedCell, ReadSink, ReadsFull, Recorder, Repeats, SharedBindingKeys, TableRead,
 };
 use super::owned_reads::{OwnedRecorder, OwnedRecorderOpts, Owning, ReadOwners as _};
 use super::recorder::NamesInto;

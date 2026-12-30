@@ -294,7 +294,7 @@ pub const RADIX_FLAT_MAX_BITS: u8 = 9;
 /// Number of file-directory shards in a radix root (`file.subject.0[0] >> 4`).
 pub const FILE_SHARDS: usize = 16;
 
-pub(super) const ROOT_FLAG_FLAT: u8 = 0;
+#[cfg(test)] pub(super) const ROOT_FLAG_FLAT: u8 = 0;
 pub(super) const ROOT_FLAG_RADIX: u8 = 1;
 pub(super) const ROOT_FLAG_COMPACT: u8 = 2;
 const RADIX_SHARD_HEAD: usize = 4 + 1 + 4;

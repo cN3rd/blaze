@@ -297,7 +297,7 @@ impl fmt::Display for OneError {
 /// A particular first call for which the parent could not produce code. Kept typed until
 /// the plan has matched the answer to the flight for this suite and tests-record row.
 #[derive(Debug)]
-pub(crate) struct InstanceRefusal {
+pub struct InstanceRefusal {
     instance: crate::run_fault::Named,
     symbol: [u8; 32],
     site: Option<InstanceSite>,

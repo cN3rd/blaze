@@ -450,7 +450,7 @@ struct FileJob<'p> {
     task: Task,
     text: FileText<'p>,
     items: blaze_surface::FileItemsView<'p>,
-    payload_len: usize,
+
     parts: &'p [Part],
     in_hand: Option<&'p [u8]>,
     prior: Option<&'p Prior>,
@@ -603,7 +603,7 @@ impl LintsStage {
             return Err(Why::Refused { what: "a `Lint` task its file's outline lists no `Lint` part of", rule: RULE });
         }
         let released = |_| Why::Refused { what: "a `Lint` task whose file's outline record holds no payload", rule: RULE };
-        let payload_len = record.payload_bytes().map_err(released)?.len();
+        let _unused = record.payload_bytes().map_err(released)?.len();
         let items = record.file_items().map_err(released)?
             .map_err(|_| Why::Refused { what: "its file's outline record holds no FileItems payload", rule: RULE })?;
         let prior = match self.priors.get(&name) {
@@ -616,7 +616,7 @@ impl LintsStage {
             .filter(|(src, _)| *src == one.source)
             .map(|(_, bytes)| &bytes[..]);
         let text = FileText { path: &one.path[..], source: one.source, edition: one.edition };
-        Ok(FileJob { task: *task, text, items, payload_len, parts: &record.parts[..], in_hand, prior })
+        Ok(FileJob { task: *task, text, items, parts: &record.parts[..], in_hand, prior })
     }
 
     /// What a job's record is made under.

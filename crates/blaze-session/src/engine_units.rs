@@ -375,7 +375,7 @@ impl fmt::Display for UnitsCause {
 /// Why the graph's stored record, under a row that stands, was not read back. Each names the
 /// key the stored answer gave (rule 19).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BackRefused {
+pub enum BackRefused {
     /// The stored answer names no record key for the graph's row (pages.rs `records`).
     NoKey,
     /// The store holds nothing at the key.

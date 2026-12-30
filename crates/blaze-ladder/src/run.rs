@@ -2688,14 +2688,13 @@ fn finish_code_record<'d>(
     // which emits them itself; no record is made. The walk goes on to the slots it filled.
     if let Some(seen) = run.seen.as_deref_mut() {
         let function = format!("{}", function_name());
-        let declares = crate::code_records::instance_declares(&declared, names, built_vtables, ground.view(), &routines).map_err(fail)?;
+        crate::code_records::instance_declares(&declared, names, built_vtables, ground.view(), &routines).map_err(fail)?;
         let instance = crate::code_records::SeenInstance {
             function: &function,
             symbol: parts.symbol,
             func,
             names,
             routines: *routines.places(),
-            declares,
         };
         seen.seen(instance);
         run.met.push(crate::code_records::Met { symbol: parts.symbol, key, parts, function: function.into_boxed_str(), found: false });

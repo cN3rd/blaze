@@ -626,9 +626,6 @@ impl X64InstTable {
 
 
 
-    fn last_use(&self) -> &[usize] {
-        &self.last_use
-    }
 
 
 
@@ -677,9 +674,6 @@ impl X64BlockTable {
         )
     }
 
-    fn depth(&self) -> &[u32] {
-        &self.depth
-    }
 
 
 

@@ -43,9 +43,6 @@ pub(crate) enum PathTag {
 }
 
 impl PathTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 6] =
-        [Self::Plain, Self::Crate, Self::SelfMod, Self::Super, Self::Abs, Self::DollarCrate];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -229,8 +226,6 @@ pub(crate) enum RenameTag {
 }
 
 impl RenameTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 3] = [Self::Same, Self::To, Self::Underscore];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -242,14 +237,6 @@ impl RenameTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::Same => 0,
-            Self::To => 1,
-            Self::Underscore => 2,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -356,8 +343,6 @@ pub(crate) enum MacroUseTag {
 }
 
 impl MacroUseTag {
-    /// Every value, in byte order: an array, so `for x in T::ALL` yields values.
-    pub(crate) const ALL: [Self; 3] = [Self::None, Self::All, Self::Only];
 
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
@@ -369,14 +354,6 @@ impl MacroUseTag {
         }
     }
 
-    /// Its byte, as a record holds it.
-    pub(crate) const fn byte(self) -> u8 {
-        match self {
-            Self::None => 0,
-            Self::All => 1,
-            Self::Only => 2,
-        }
-    }
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

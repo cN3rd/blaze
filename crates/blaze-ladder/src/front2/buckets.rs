@@ -2592,7 +2592,7 @@ impl BucketIndex {
     /// Whether `k` is a candidate of questions it may not answer: unread, or an inherent impl
     /// whose self type's shape was not read as written (an alias, a qualified path). Such a
     /// candidate's failed header is a listed gap of the body, not the end of its check.
-    pub(crate) fn is_unsure(&self, k: LibKey) -> bool {
+    #[cfg(test)] pub(crate) fn is_unsure(&self, k: LibKey) -> bool {
         self.is_unread(k) || self.inherent_any.contains(&k)
     }
 

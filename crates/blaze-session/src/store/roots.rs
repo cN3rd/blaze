@@ -139,7 +139,7 @@ impl<C: Class> Rooted<C> {
 
 /// A root's name: a five-byte class word and the 64 hex of the 32-byte id it is kept by.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct RootName([u8; ROOT_NAME_LEN]);
+pub struct RootName([u8; ROOT_NAME_LEN]);
 
 const ROOT_NAME_LEN: usize = 5 + 64;
 

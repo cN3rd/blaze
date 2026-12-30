@@ -373,7 +373,7 @@ fn wait_channel(
 
 impl Channel {
     /// Wraps an already-prepared non-blocking descriptor as a [`Channel`].
-    pub(crate) fn from_end(end: DeadlineFd) -> Channel {
+    #[cfg(test)] pub(crate) fn from_end(end: DeadlineFd) -> Channel {
         Channel { end }
     }
 
@@ -530,7 +530,7 @@ impl Channel {
     /// `want_write`), an optional [`WakePipe`] (`PollEvents::IN` on its read end), and the
     /// process's active [`crate::interrupt::CommandInterrupt`] self-pipe (`wake_fd`). Returns
     /// `(ready, woken)` where `woken` is `true` when `wake` or the command interrupt pipe signaled.
-    pub(crate) fn wait_ready_or_wake(
+    #[cfg(test)] pub(crate) fn wait_ready_or_wake(
         &self,
         want_read: bool,
         want_write: bool,
