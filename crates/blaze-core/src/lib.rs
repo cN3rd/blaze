@@ -10,7 +10,6 @@ pub mod claim_table;
 pub mod create_process;
 pub mod decimal;
 pub mod fs;
-pub mod handle;
 pub mod home;
 mod linked_types;
 #[cfg(target_os = "macos")]
@@ -83,7 +82,6 @@ use core::fmt;
 
 pub use crate::boot::{Boot, NoBoot};
 pub use crate::fs::Advice as MapAdvice;
-pub use crate::handle::{Brand, with_brand};
 /// `blaze_core::testing::os()`: a test's root of real-OS authority (the `testing` feature).
 #[cfg(any(test, feature = "testing"))]
 pub use crate::os::testing;
