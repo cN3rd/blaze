@@ -461,20 +461,6 @@ impl A64MemOperands {
 
 impl Pass<'_, '_> {
     
-    fn free(self) {
-        { 
-            drop(self.words);
-            drop(self.byval_fixes);
-            drop(self.patches);
-            drop(self.block_at);
-            drop(self.pool);
-            drop(self.edge_writes);
-            drop(self.data_index);
-            drop(self.placed);
-            drop(self.sp_fixes);
-        }
-        self.far.free();
-    }
 }
 
 /// Runs the pass (see [`crate::emit`]).

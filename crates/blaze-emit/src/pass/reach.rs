@@ -145,14 +145,6 @@ impl Far {
 
 impl Far {
     
-    pub(super) fn free(self) {
-        { 
-            drop(self.pending);
-            drop(self.fixups);
-            drop(self.literal_copies);
-            drop(self.word_copies);
-        }
-    }
 }
 
 /// The last byte a short field at `at` reaches forward.

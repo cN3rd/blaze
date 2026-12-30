@@ -864,17 +864,7 @@ pub(crate) fn agrees(func: &Func, args: &[u128]) {
     }
 }
 
-/// Edge values of a width, as unsigned bits.
-pub(crate) fn edges(bits: u32) -> Vec<u128> {
-    let m = u128::from(mask(bits));
-    let mut out: Vec<u128> =
-        [0, 1, 2, 3, 7, m, m - 1, m >> 1, (m >> 1) + 1, 0x5a5a_5a5a_5a5a_5a5a, 0x8000, 100].map(|it| it & m).into();
-    out.sort();
-    out.dedup();
-    out
-}
 
-pub(crate) const WIDTHS: [Ty; 5] = [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64];
 
 #[cfg(target_arch = "aarch64")]
 #[test]
@@ -1239,22 +1229,6 @@ fn a_slot_aligned_past_the_stack() {
 
 // Calls.
 
-/// `callee(a: i32, b: i8 signext) -> i32 = a * 3 + sext(b)`.
-pub(crate) fn callee() -> Func {
-    let mut b = Builder::<Full>::new(64);
-    let params = [Param::of(Ty::I32), Param { ext: Ext::Sext, ..Param::of(Ty::I8) }];
-    let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I32)]);
-    b.set_signature(sig);
-    let entry = b.create_block(BlockKind::Normal);
-    b.begin(entry);
-    let (a, c) = (b.param(Ty::I32), b.param(Ty::I8));
-    let three = b.iconst(Ty::I32, 3);
-    let a3 = b.binary(Op::Mul, Flags::NONE, a, three);
-    let c = b.convert(Op::Sext, Flags::NONE, Ty::I32, c);
-    let out = b.binary(Op::Add, Flags::NONE, a3, c);
-    b.ret(&[out]);
-    must_ok_msg(b.finish_checked(), "builds")
-}
 
 /// `caller(x: i32, y: i8) -> i32 = callee(x, y) + 1`, the callee at place 0; returns `ret`.
 pub(crate) fn caller_of(ret: Ty) -> (Func, ()) {
@@ -1321,30 +1295,8 @@ fn calls_through_an_address_and_a_slot() {
 
 // Traps: run in a child process of this test binary, which the `brk` stops with SIGTRAP.
 
-const TRAP_CHILD: &str = "BLAZE_EMIT_TRAP_CHILD";
 
-/// The function that traps for `which`, and its arguments.
-fn trapping(which: &str) -> (Func, [u64; 4]) {
-    let divide = |op: Op, ty: Ty| one(&[ty, ty], ty, |b, v| b.binary(op, Flags::NONE, v[0], v[1]));
-    match which {
-        "udiv by zero" => (divide(Op::Udiv, Ty::I32), [7, 0, 0, 0]),
-        "srem by zero" => (divide(Op::Srem, Ty::I8), [7, 0x100, 0, 0]),
-        "sdiv i64 MIN by -1" => (divide(Op::Sdiv, Ty::I64), [1 << 63, u64::MAX, 0, 0]),
-        "sdiv i16 MIN by -1" => (divide(Op::Sdiv, Ty::I16), [0x8000, 0xffff, 0, 0]),
-        "trap" => {
-            let mut b = Builder::<Full>::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
-            b.set_signature(sig);
-            let entry = b.create_block(BlockKind::Normal);
-            b.begin(entry);
-            b.trap(3);
-            (must_ok_msg(b.finish_checked(), "builds"), [0; 4])
-        }
-        _ => panic!("no trapping case {which}"),
-    }
-}
 
-const TRAPS: [&str; 5] = ["udiv by zero", "srem by zero", "sdiv i64 MIN by -1", "sdiv i16 MIN by -1", "trap"];
 
 #[cfg(all(target_arch = "aarch64", unix))]
 #[test]

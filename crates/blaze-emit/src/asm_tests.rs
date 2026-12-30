@@ -154,14 +154,6 @@ fn unsaved_registers_refused() {
     }
 }
 
-/// The template's own bytes: the code of `body` less the code of the same block with an
-/// empty template (the same operands, so the same loads and stores).
-fn template_bytes(ty: Ty, class: &str, body: &[AsmPiece<'_>], isa: Isa) -> usize {
-    let with = must_ok_msg(emitted_for(barrier(ty, class, body).view(), &[], isa), "the barrier emits");
-    // The empty template is no piece (blaze-lir verify.rs refuses an empty text piece).
-    let without = must_ok_msg(emitted_for(barrier(ty, class, &[]).view(), &[], isa), "the empty block emits");
-    with.bytes.len() - without.bytes.len()
-}
 
 /// The barrier forms of the real sites: the value comes back unchanged and the template makes
 /// no byte (the floor: an optimization barrier is no instruction).

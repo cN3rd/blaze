@@ -2045,9 +2045,6 @@ mod tests {
         MemSize, PReg,
     };
 
-    fn test_alloc() -> ::alloc::alloc::Global {
-        ::alloc::alloc::Global
-    }
 
     fn new_post_ra() -> MFunc {
         MFunc::new(MFuncOpts {
