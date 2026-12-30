@@ -139,7 +139,7 @@ impl<T, C: Clock, F: FnMut(Option<Duration>) -> std::io::Result<Once<T>>> retry:
     reason = "the waits of a process where io_uring is refused: futex, ppoll, pidfd_open, waitid and clock_nanosleep, one call each"
 )]
 mod direct;
-#[cfg(target_os = "linux")]
+#[cfg(all(test, target_os = "linux"))]
 pub mod filtered;
 #[cfg(target_os = "linux")]
 #[expect(unsafe_code, reason = "Linux's waits: io_uring_enter, one call")]
