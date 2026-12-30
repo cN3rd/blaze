@@ -252,7 +252,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 #[cfg(test)]
 mod tests {
 use super::{
-        ArgBindingError, ArgSlotMapping, CallArgSpec,
+        ArgBindingError, CallArgSpec,
         ExprId, Name, NamedArgFix, bind_named_call_args,
     };
     use crate::fixture::Fx;

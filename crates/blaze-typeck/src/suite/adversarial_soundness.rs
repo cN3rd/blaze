@@ -15,9 +15,8 @@
 
 use alloc::vec::Vec;
 
-use blaze_ty::view_ty::{FieldSet, FieldView};
 
-use crate::body::{Expr, IntSuffix, Lit, UnOp};
+use crate::body::{IntSuffix, Lit};
 use crate::diag::DiagCode;
 use crate::fixture::{Bb, Fx};
 use crate::ids::{ExprId, IntTy, ItemKey, Mutbl, Name, UintTy};

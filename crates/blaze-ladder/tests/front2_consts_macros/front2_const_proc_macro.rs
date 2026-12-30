@@ -83,7 +83,7 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 2).then_some(RUNNER)
     }
 
-    fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         if def.site().krate != RUNNER || !matches!(call.kind, ProcKind::FnLike) || def.proc_name() != Some("make") {
             return Err(refused);

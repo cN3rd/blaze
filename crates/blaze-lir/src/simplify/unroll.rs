@@ -785,7 +785,7 @@ pub fn unroll_scalar_loops(
     let mut blk_map = { alloc::vec::Vec::with_capacity(blocks) };
     for b in 0..blocks {
         {
-            { blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + 3) }) }
+            blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + 3) })
         };
     }
     let orig_header_new = match plan.shape {

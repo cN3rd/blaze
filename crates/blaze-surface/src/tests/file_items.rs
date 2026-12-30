@@ -148,7 +148,7 @@ struct Drawn {
 }
 
 fn drawn(tape: &Tape) -> Drawn {
-    { draw_file(tape) }
+    draw_file(tape)
 }
 
 fn draw_file(tape: &Tape) -> Drawn {
@@ -342,7 +342,7 @@ fn a_cfg_attributes_text_is_the_only_byte_it_adds() {
     blaze_sim::check(Config::cases(200), |tape| {
         let mut drawn = drawn(tape);
         let names: usize =
-            drawn.items.iter().map(|item| item.name.map_or(0, |name| (name.len() as usize))).sum();
+            drawn.items.iter().map(|item| item.name.map_or(0, |name| name.len() as usize)).sum();
         let texts: usize = drawn
             .items
             .iter()

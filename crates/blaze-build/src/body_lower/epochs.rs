@@ -82,7 +82,7 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
             let Some(parent) = self.enclosing_contextual_ancestor(owner) else { return Ok(()) };
             owner = parent;
         };
-        let stmt = self.air.statements.get_mut((emitted.stmt_index as usize))
+        let stmt = self.air.statements.get_mut(emitted.stmt_index as usize)
             .ok_or(malformed("an AIR emitted drop statement"))?;
         let StmtKind::DropWith { place, next, .. } = stmt.kind else {
             return Err(malformed("a recorded allocator drop without DropWith"));
@@ -428,7 +428,7 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
                     continue;
                 }
                 let Some(last) = block.last else { continue };
-                let stmt = self.air.statements.get((last as usize)).ok_or(malformed("an AIR loop terminator"))?;
+                let stmt = self.air.statements.get(last as usize).ok_or(malformed("an AIR loop terminator"))?;
                 let mut found = false;
                 air_stmt_succs(&self.air.cases, stmt.kind, |next, _| {
                     found |= next == head.0 || reaches(Block(next), &reaches_head);

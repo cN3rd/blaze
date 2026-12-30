@@ -60,7 +60,7 @@ fn draw(tape: &Tape, depth: u32, nvars: usize) -> M {
             M::Tuple((0..n).map(|_| draw(tape, depth - 1, nvars)).collect())
         }
         2 => {
-            let d = (tape.index(3, "adt") as u8);
+            let d = tape.index(3, "adt") as u8;
             let n = tape.index(3, "adt arity");
             M::Adt(d, (0..n).map(|_| draw(tape, depth - 1, nvars)).collect())
         }

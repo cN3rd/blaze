@@ -1232,7 +1232,7 @@ fn step_copy_clone<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Resu
         // An async coroutine is immovable: never `Copy` or `Clone`.
         TyKind::Coroutine(..) => return Ok(Step::No),
         TyKind::Tuple(l) | TyKind::Record(_, _, l) | TyKind::Union(l) => {
-            {  tys.extend_from_slice(cx.list_small(l)?.as_slice()) }
+            tys.extend_from_slice(cx.list_small(l)?.as_slice())
         }
         // A pattern type is `Copy`/`Clone` as its base (core's `niche_types` derives both over
         // one; no impl in core).

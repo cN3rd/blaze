@@ -11,7 +11,7 @@ use super::{
 use crate::{must_err, must_ok};
 
 fn keys(start: u32, count: u32, salt: u32) -> Vec<Digest> {
-    let mut keys = Vec::with_capacity((count as usize));
+    let mut keys = Vec::with_capacity(count as usize);
     for i in start..start + count {
         let word = (u64::from(salt) << 32) | u64::from(i);
         let digest = ContentId::of("blaze rateless IBLT test digest", &word.to_le_bytes()).0;
@@ -75,7 +75,7 @@ fn iblt_exact_difference_and_symbol_overhead() {
             let remote_tail = keys(overlap + local_only, remote_only, 0);
             remote.extend_from_slice(&remote_tail);
             local.reverse();
-            let result = exchange(&local, &remote, (delta as usize), || 1);
+            let result = exchange(&local, &remote, delta as usize, || 1);
             same_keys(&result.local_only, &local[..(local_only as usize)]);
             same_keys(&result.remote_only, &remote_tail);
             let symbols = result.metrics.symbols_exchanged;
@@ -83,7 +83,7 @@ fn iblt_exact_difference_and_symbol_overhead() {
             if delta <= 1 {
                 assert_eq!(symbols, 1);
             } else {
-                let delta = (delta as usize);
+                let delta = delta as usize;
                 assert!(symbols >= delta);
                 let max_ratio_percent = if delta < 100 { 250 } else if delta < 5_000 { 200 } else { 172 };
                 assert!(100 * symbols <= max_ratio_percent * delta, "delta {delta} needed {symbols} symbols");
@@ -245,7 +245,7 @@ fn iblt_simulated_overlap_chunking_and_faults() {
             let mut remote = keys(0, overlap, salt);
             let remote_tail = keys(overlap + deleted, added, salt);
             remote.extend_from_slice(&remote_tail);
-            let diff = exchange(&local, &remote, ((added + deleted) as usize), || tape.int_in(1..=16usize, "stream batch size"));
+            let diff = exchange(&local, &remote, (added + deleted) as usize, || tape.int_in(1..=16usize, "stream batch size"));
             same_keys(&diff.local_only, &local[(overlap as usize)..]);
             same_keys(&diff.remote_only, &remote_tail);
 

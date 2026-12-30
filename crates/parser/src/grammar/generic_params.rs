@@ -343,9 +343,9 @@ pub(super) fn opt_where_clause_with_delegation<S: Sink>(
     m.complete(p, WHERE_CLAUSE);
 
     fn at_where_tail<S: Sink>(p: &Parser<'_, S>) -> bool {
-        (p.at_contextual_kw(BY_KW)
+        p.at_contextual_kw(BY_KW)
                 && expressions::EXPR_FIRST.contains(p.nth(1))
-                && !matches!(p.nth(1), COLON | L_ANGLE))
+                && !matches!(p.nth(1), COLON | L_ANGLE)
     }
 
     fn is_where_predicate<S: Sink>(p: &mut Parser<'_, S>) -> bool {

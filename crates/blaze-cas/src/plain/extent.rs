@@ -204,7 +204,7 @@ pub(super) fn seal_segment_in_place(
     }
     let payload = spec
         .extent
-        .checked_range(STORE_EXTENT_ALIGNMENT, (bytes.len() as u64))
+        .checked_range(STORE_EXTENT_ALIGNMENT, bytes.len() as u64)
         .ok_or_else(|| ExtentError::LengthOverflow)?;
     let (head, rest) = bytes.split_at_mut(payload.start);
     let (data, tail) = rest.split_at_mut(payload.len());
@@ -246,8 +246,8 @@ pub(super) fn checked_record(seg: &Segment, entry: Entry, record: &[u8]) -> Opti
     }
     let (spec, key) = ExtentSpec::parse(record.get(..PREFIX)?)?;
     let payload_len = spec.extent.len;
-    let payload_at = entry.at.checked_add((EXTENT_ENVELOPE_HEAD_LEN as u64))?;
-    let tail = (record_len(payload_len, false)? as usize);
+    let payload_at = entry.at.checked_add(EXTENT_ENVELOPE_HEAD_LEN as u64)?;
+    let tail = record_len(payload_len, false)? as usize;
     let loc = ExtentLoc {
         segment: seg.id,
         segment_digest: seg.digest,
@@ -269,7 +269,7 @@ impl ExtentLoc {
     /// Directory rows omit physical padding. Check the entire stride against
     /// the live index boundary and leave a minimum stride for every other row.
     pub(super) fn record_len_in(&self, seg: &Segment) -> Option<u32> {
-        let start = (HEADER as u64);
+        let start = HEADER as u64;
         let others = seg.count.checked_sub(1)?;
         let len = record_len(self.payload_len, others != 0)?;
         let end = self.record_at.checked_add(u64::from(len))?;
@@ -277,7 +277,7 @@ impl ExtentLoc {
             || end > seg.index_at
             || seg.index_at > SEGMENT_MOST
             || !self.spec.extent.is_store_aligned(self.payload_at)
-            || self.record_at.checked_add((EXTENT_ENVELOPE_HEAD_LEN as u64))? != self.payload_at
+            || self.record_at.checked_add(EXTENT_ENVELOPE_HEAD_LEN as u64)? != self.payload_at
         {
             return None;
         }
@@ -306,12 +306,12 @@ impl ExtentLoc {
         if proof.segment().0 != self.segment_digest
             || extent.len != self.payload_len
             || !extent.is_store_aligned(self.payload_at)
-            || self.record_at.checked_add((EXTENT_ENVELOPE_HEAD_LEN as u64))
+            || self.record_at.checked_add(EXTENT_ENVELOPE_HEAD_LEN as u64)
                 != Some(self.payload_at)
         {
             return None;
         }
-        let range = extent.checked_range(self.payload_at, (map.len() as u64))?;
+        let range = extent.checked_range(self.payload_at, map.len() as u64)?;
         let verified =
             VerifiedExtentBytes(ExtentPayload { spec: self.spec, bytes: map.get(range)? });
         Some(ExtentLend { verified, proof, file_offset: self.payload_at })

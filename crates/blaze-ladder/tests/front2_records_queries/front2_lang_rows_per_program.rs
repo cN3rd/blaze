@@ -18,7 +18,7 @@
 //!
 //! Prints (each test): `test <name> ... ok`.
 
-use crate::test_assert::{Must, MustErr};
+use crate::test_assert::MustErr;
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::linked::Linked;
 use blaze_ladder::front2::{Front2, FrontError};

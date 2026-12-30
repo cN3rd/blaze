@@ -17,7 +17,7 @@ const U64: PNode = PNode::Uint(UintTy::U64);
 
 /// A byte string literal pattern of `text`'s bytes (tests.rs `str_pat` reads `pat_strs`).
 fn bytes_pat(b: &mut BodyBuf, text: &'static str) -> PatId {
-    let p = b.pat(Pat::Lit(Lit::ByteStr((text.len() as u64))));
+    let p = b.pat(Pat::Lit(Lit::ByteStr(text.len() as u64)));
     { 
         b.pat_strs.push((p, text));
     }

@@ -42,7 +42,7 @@
 //! Before the fix (the call made with the declaration's "Rust"): (s1) 64, (s2) 250, (s3) 250,
 //! (s4) 100. After it (made with the definition's ABI, `Adts::abi`'s doc): all four 250.
 
-use super::{MemoryStore, PASSED, alloc, fixture, run_whole, walk_into};
+use super::{MemoryStore, PASSED, fixture, run_whole, walk_into};
 
 /// The lang items, `Copy` for the types copied out of `&self`, `AlignmentEnum`'s first eight
 /// variants as `A8`, `W` as `Alignment` (a named field, as core's `_inner_repr_trick`), `L` as

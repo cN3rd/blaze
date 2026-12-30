@@ -115,8 +115,8 @@ fn leaf(t: &Tape, side: Side) -> Leaf {
     match t.below(kinds, "leaf") {
         0 => Leaf::Prim(t.below(crate::len64(PRIMS.len()), "primitive") as u8),
         1 => Leaf::Unit,
-        2 => Leaf::Adt0((t.below(3, "struct") as u8)),
-        3 => Leaf::Param((t.below(3, "parameter") as u8)),
+        2 => Leaf::Adt0(t.below(3, "struct") as u8),
+        3 => Leaf::Param(t.below(3, "parameter") as u8),
         4 => Leaf::Var,
         5 => Leaf::IntVar,
         6 => Leaf::FloatVar,
@@ -126,9 +126,9 @@ fn leaf(t: &Tape, side: Side) -> Leaf {
 
 fn len(t: &Tape, side: Side) -> Len {
     match (side, t.below(3, "length")) {
-        (_, 0) => Len::Lit((t.below(2, "length value") as u8)),
+        (_, 0) => Len::Lit(t.below(2, "length value") as u8),
         (Side::Goal, 1) => Len::Var,
-        (Side::Goal | Side::Impl, _) => Len::Param((t.below(2, "const parameter") as u8)),
+        (Side::Goal | Side::Impl, _) => Len::Param(t.below(2, "const parameter") as u8),
     }
 }
 
@@ -148,7 +148,7 @@ fn term(t: &Tape, side: Side, ops: &mut Vec<Op>) {
                 }
                 Op::Tuple(n)
             }
-            _ => Op::Adt1((t.below(2, "struct with a parameter") as u8)),
+            _ => Op::Adt1(t.below(2, "struct with a parameter") as u8),
         };
         ops.push(op);
     }
@@ -181,7 +181,7 @@ impl Mk for PortMk {
     }
 
     fn list(&mut self, items: &[Ty]) -> Result<List, Broke> {
-        let start = (self.lists.len() as u32);
+        let start = self.lists.len() as u32;
         self.lists.extend_from_slice(items);
         Ok(List { start, len: (items.len() as u32) })
     }

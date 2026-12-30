@@ -1,6 +1,5 @@
 //! Lowering from checked Rust into portable, item-relative AIR.
 
-use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
     AggregateKind, AirBody, AirBodyBuilder, AirTy, Block, BlockDecl, BlockKind, BorrowKind, Callee, CalleeId,
@@ -142,7 +141,7 @@ impl DirectAirLowering {
                 let mut at = start;
                 loop {
                     let slot = order.get_mut(at).ok_or(malformed("an AIR statement order index"))?;
-                    let next = (core::mem::replace(slot, ix(at)?) as usize);
+                    let next = core::mem::replace(slot, ix(at)?) as usize;
                     if next == start {
                         break;
                     }
@@ -894,7 +893,7 @@ fn hash_proj_key(parent: PlaceId, projection: Proj) -> u64 {
         ^ p_hash.wrapping_mul(0xbf58_476d_1ce4_e5b9)
 }
 
-impl<'a, 'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
+impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
     fn new(
         body: &'b BodyView<'v>,
         checked: &'b Checked<'c>,
@@ -1208,7 +1207,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
                 let decl = self.air.locals.get(local.index()).ok_or(malformed("an AIR drop local"))?;
                 return Err(match decl.kind {
                     LocalKind::Var(id) => BuildError::UnsupportedPat { pat: PatId(id), what },
-                    LocalKind::Param(i) => self.body.params.get((i as usize)).copied()
+                    LocalKind::Param(i) => self.body.params.get(i as usize).copied()
                         .map_or(BuildError::UnsupportedSig { what }, |pat| BuildError::UnsupportedPat { pat, what }),
                     LocalKind::Temp(id) => BuildError::Unsupported { expr: ExprId(id), what },
                     LocalKind::DropFlag(_) | LocalKind::Return => BuildError::UnsupportedSig { what },
@@ -2284,7 +2283,7 @@ let builder = self.air;        Ok(DirectAirLowering {
         }
         let pending = work.blocks.get_mut(block.index()).ok_or(malformed("an AIR block index"))?;
         if let Some(last) = pending.last {
-            *work.stmt_next.get_mut((last as usize)).ok_or(malformed("an AIR statement predecessor"))? = at;
+            *work.stmt_next.get_mut(last as usize).ok_or(malformed("an AIR statement predecessor"))? = at;
         } else {
             pending.first = Some(at);
         }

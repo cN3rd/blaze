@@ -92,7 +92,7 @@ impl CrateIndex {
     }
 
     const fn at(self) -> usize {
-        (self.0 as usize)
+        self.0 as usize
     }
 
     /// The index at bit `at` of a row of this graph's ([`CrateGraphView::closure_row`],
@@ -376,15 +376,15 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
     // The crates by key: input places sorted by key, which sorts them by prefix as well.
     let mut by_key: Vec<u32> = Vec::with_capacity(n);
     by_key.extend(0..(n as u32));
-    by_key.sort_unstable_by_key(|&p| crates[(p as usize)].key);
+    by_key.sort_unstable_by_key(|&p| crates[p as usize].key);
     for &p in by_key.iter() {
-        let krate = crates[(p as usize)].key;
+        let krate = crates[p as usize].key;
         if krate.prefix() == [0; 8] {
             return Err(GraphError::ReservedPrefix { krate });
         }
     }
     for pair in by_key.windows(2) {
-        let (first, second) = (crates[(pair[0] as usize)].key, crates[(pair[1] as usize)].key);
+        let (first, second) = (crates[pair[0] as usize].key, crates[pair[1] as usize].key);
         if first == second {
             return Err(GraphError::DuplicateCrate { krate: first });
         }
@@ -394,13 +394,13 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
     }
     let mut rank = alloc::vec![0u32; n];
     for (r, &p) in by_key.iter().enumerate() {
-        rank[(p as usize)] = r as u32;
+        rank[p as usize] = r as u32;
     }
     let place_of = |key: CrateItemKey| {
         by_key
-            .binary_search_by_key(&key, |&p| crates[(p as usize)].key)
+            .binary_search_by_key(&key, |&p| crates[p as usize].key)
             .ok()
-            .map(|r| (by_key[r] as usize))
+            .map(|r| by_key[r] as usize)
     };
     // Each edge's target, by input place, in each crate's run of `starts`.
     let mut starts = alloc::vec![0usize; n + 1];
@@ -437,8 +437,8 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
     let mut rev = alloc::vec![0u32; targets.len()];
     for p in 0..n {
         for &q in &targets[starts[p]..starts[p + 1]] {
-            rev[rev_fill[(q as usize)]] = p as u32;
-            rev_fill[(q as usize)] += 1;
+            rev[rev_fill[q as usize]] = p as u32;
+            rev_fill[q as usize] += 1;
         }
     }
     // Kahn's order, the ready crate of least key first: a bit per rank.
@@ -449,7 +449,7 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
     for p in 0..n {
         remaining[p] = starts[p + 1] - starts[p];
         if remaining[p] == 0 {
-            let r = (rank[p] as usize);
+            let r = rank[p] as usize;
             ready[r / 64] |= 1 << (r % 64);
             ready_words |= 1u128 << (r / 64);
         }
@@ -468,21 +468,21 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
             cursor.copy_from_slice(&starts[..n]);
             finish.clear();
             for &root in by_key.iter() {
-                if index[(root as usize)] != UNPLACED {
+                if index[root as usize] != UNPLACED {
                     continue;
                 }
-                index[(root as usize)] = VISITED;
+                index[root as usize] = VISITED;
                 stack.push(root);
                 while let Some(&top) = stack.last() {
-                    let p = (top as usize);
+                    let p = top as usize;
                     if cursor[p] == starts[p + 1] {
                         finish.push(p);
                         let _ = stack.pop();
                     } else {
                         let dep = targets[cursor[p]];
                         cursor[p] += 1;
-                        if index[(dep as usize)] == UNPLACED {
-                            index[(dep as usize)] = VISITED;
+                        if index[dep as usize] == UNPLACED {
+                            index[dep as usize] = VISITED;
                             stack.push(dep);
                         }
                     }
@@ -498,9 +498,9 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
                 index[root] = 0;
                 stack.push(root as u32);
                 while let Some(top) = stack.pop() {
-                    let p = (top as usize);
+                    let p = top as usize;
                     for &other in &rev[rev_starts[p]..rev_starts[p + 1]] {
-                        let q = (other as usize);
+                        let q = other as usize;
                         if index[q] == VISITED {
                             // Discovering a second member proves both are cyclic.
                             krate = krate.min(crates[root].key).min(crates[q].key);
@@ -512,20 +512,20 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
             }
             return Err(GraphError::Cycle { krate });
         }
-        let word = (ready_words.trailing_zeros() as usize);
+        let word = ready_words.trailing_zeros() as usize;
         let r = word * 64 + (ready[word].trailing_zeros() as usize);
         ready[word] &= ready[word] - 1;
         if ready[word] == 0 {
             ready_words &= ready_words - 1;
         }
-        let p = (by_key[r] as usize);
+        let p = by_key[r] as usize;
         index[p] = i as u32;
         order.push(p as u32);
         for &d in &rev[rev_starts[p]..rev_starts[p + 1]] {
-            let d = (d as usize);
+            let d = d as usize;
             remaining[d] -= 1;
             if remaining[d] == 0 {
-                let r = (rank[d] as usize);
+                let r = rank[d] as usize;
                 ready[r / 64] |= 1 << (r % 64);
                 ready_words |= 1u128 << (r / 64);
             }
@@ -537,10 +537,10 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
     let mut names: Vec<u8> = Vec::new();
     let mut slots: Vec<usize> = Vec::new();
     for &p in order.iter() {
-        let krate = &crates[(p as usize)];
+        let krate = &crates[p as usize];
         slots.clear();
         slots.extend(0..krate.deps.len());
-        let target_index = |slot: usize| index[(targets[starts[(p as usize)] + slot] as usize)];
+        let target_index = |slot: usize| index[targets[starts[p as usize] + slot] as usize];
         slots.sort_unstable_by(|&a, &b| {
             (krate.deps[a].name.as_bytes(), target_index(a))
                 .cmp(&(krate.deps[b].name.as_bytes(), target_index(b)))
@@ -590,8 +590,8 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
     }
     let mut prefix_rows: Vec<PrefixRow> = Vec::with_capacity(n);
     prefix_rows.extend(by_key.iter().map(|&p| PrefixRow {
-        prefix: crates[(p as usize)].key.prefix(),
-        index: index[(p as usize)],
+        prefix: crates[p as usize].key.prefix(),
+        index: index[p as usize],
     }));
 
     let mut out =
@@ -648,7 +648,7 @@ fn fill_closure(row: &mut [u64], i: usize, crates: &[CrateRow], edges: &[EdgeRow
     let words = row.len();
     row[i / 64] |= 1 << (i % 64);
     for edge in edges {
-        let t = (edge.dep as usize);
+        let t = edge.dep as usize;
         if !CrateFlags(crates[t].flags).contains(CrateFlags::PROC_MACRO) {
             for (it, from) in row.iter_mut().zip(&done[t * words..][..words]) {
                 *it |= *from;
@@ -754,7 +754,7 @@ impl<'a> CrateGraphView<'a> {
                 return Err(bad("crate runs do not partition the edges"));
             }
             let end = next_edge
-                .checked_add((krate.edges_len as usize))
+                .checked_add(krate.edges_len as usize)
                 .ok_or(bad("edge run overflow"))?;
             let edges = view.edges.get(next_edge..end).ok_or(bad("edge run past the table"))?;
             next_edge = end;
@@ -774,7 +774,7 @@ impl<'a> CrateGraphView<'a> {
                     return Err(bad("invalid extern name run"));
                 }
                 let end = next_name
-                    .checked_add((edge.name_len as usize))
+                    .checked_add(edge.name_len as usize)
                     .ok_or(bad("extern name overflow"))?;
                 let name =
                     view.names.get(next_name..end).ok_or(bad("extern name past the table"))?;
@@ -815,7 +815,7 @@ impl<'a> CrateGraphView<'a> {
         if next_edge != view.edges.len() || next_name != view.names.len() {
             return Err(bad("unclaimed edges or extern name bytes"));
         }
-        if loaded != view.dependents.iter().map(|word| (word.count_ones() as usize)).sum::<usize>()
+        if loaded != view.dependents.iter().map(|word| word.count_ones() as usize).sum::<usize>()
         {
             return Err(bad("an extra dependent in the transpose"));
         }
@@ -828,7 +828,7 @@ impl<'a> CrateGraphView<'a> {
             if row.prefix == [0; 8] {
                 return Err(bad("a reserved crate prefix"));
             }
-            match view.crates.get((row.index as usize)) {
+            match view.crates.get(row.index as usize) {
                 Some(krate) if CrateItemKey(krate.key).prefix() == row.prefix => {}
                 Some(_) | None => return Err(bad("a prefix row naming a crate of another prefix")),
             }

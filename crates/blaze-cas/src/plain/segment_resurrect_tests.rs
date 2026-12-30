@@ -813,7 +813,7 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
         .collect();
     let mut expected_bytes = Default::default();
     let expected_desc = must_ok(format::seal_segment(Namespace::LOCAL, &refs, &mut expected_bytes), "seal_segment");
-    let expected_len = (expected_bytes.len() as u64);
+    let expected_len = expected_bytes.len() as u64;
     let expected_id = format::Segment::of(&expected_desc, expected_len).id;
     let canonical = seg_file(d, expected_id);
 
@@ -1284,7 +1284,7 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
         ];
         let mut expected_x_bytes = Default::default();
         let expected_x_desc = must_ok(format::seal_segment(Namespace::LOCAL, &refs_x, &mut expected_x_bytes), "seal seg-X");
-        let expected_x_len = (expected_x_bytes.len() as u64);
+        let expected_x_len = expected_x_bytes.len() as u64;
 
         // Durable setup: commit `seg-X` (`k1, k2`), durable anchor `k_anchor`, and age past `WINDOW`.
         let seg_x_id = {
@@ -1548,7 +1548,7 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
         let refs_same = [(RecordRef { key: k_same.0, tag: TAG }, p_same.as_slice())];
         let mut expected_same_bytes = Default::default();
         let expected_same_desc = must_ok(format::seal_segment(Namespace::LOCAL, &refs_same, &mut expected_same_bytes), "seal seg_same");
-        let expected_same_len = (expected_same_bytes.len() as u64);
+        let expected_same_len = expected_same_bytes.len() as u64;
 
         let d = "plain-unsynced-rename-cut";
         let mut sim = Sim::new(seed ^ 0x55aa_1357, Faults::default());

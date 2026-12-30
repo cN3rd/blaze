@@ -994,7 +994,7 @@ impl<'b> KeptRead<'b> {
     }
 
     fn u32(&mut self, what: &str) -> usize {
-        (u32::from_le_bytes(must_ok(self.take(4, what).try_into(), "four bytes")) as usize)
+        u32::from_le_bytes(must_ok(self.take(4, what).try_into(), "four bytes")) as usize
     }
 
     fn u64(&mut self, what: &str) -> usize {
@@ -1543,7 +1543,7 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
         n.imports += m.decls.uses.len();
         n.macro_paths += m.decls.calls.len();
     }
-    let use_loc = |fragment, index: u32| c.tables.use_locs.get(&fragment).and_then(|locs| locs.get((index as usize)).copied());
+    let use_loc = |fragment, index: u32| c.tables.use_locs.get(&fragment).and_then(|locs| locs.get(index as usize).copied());
     for r in c.done.values() {
         let mpath = c.path_of(r.scope.module).unwrap_or_default().to_string();
         for error in r.scope.errors.iter() {
@@ -1552,7 +1552,7 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
                     n.unresolved += 1;
                     let fragment = site.expansion.unwrap_or(r.scope.module);
                     let place = use_loc(fragment, site.index).map_or_else(|| mpath.clone(), |loc| at(c, loc));
-                    let segment_index = ((*segment) as usize);
+                    let segment_index = (*segment) as usize;
                     let seg = path.segments.get(segment_index).copied().unwrap_or("");
                     // The crate the missing name is looked for in: the crate of what the path
                     // before it names, followed through every alias (`extern crate

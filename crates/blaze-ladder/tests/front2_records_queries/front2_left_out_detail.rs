@@ -18,7 +18,6 @@
 //!
 //! It needs no toolchain: the program is `#![no_core]` (as tests/front2_survey.rs).
 
-use crate::test_assert::Must;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::check::CheckFail;

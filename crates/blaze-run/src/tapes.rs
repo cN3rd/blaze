@@ -425,14 +425,14 @@ pub fn open(bytes: &[u8]) -> Result<TapesView<'_>, TapesError> {
             return Err(TapesError::Padding { at });
         }
     }
-    let count = (le32(header, COUNT_AT) as usize);
+    let count = le32(header, COUNT_AT) as usize;
     let (least, most) = kind.counts();
     if !(least..=most).contains(&count) {
         return Err(TapesError::Count { kind, count });
     }
     let test = crate::head::word(header, TEST_AT);
     let address = crate::head::word(header, ADDRESS_AT);
-    let path_len = (le32(header, PATH_LEN_AT) as usize);
+    let path_len = le32(header, PATH_LEN_AT) as usize;
     if path_len > MOST_PATH {
         return Err(TapesError::Path { problem: PathProblem::TooLong { len: path_len } });
     }
@@ -444,7 +444,7 @@ pub fn open(bytes: &[u8]) -> Result<TapesView<'_>, TapesError> {
     for tape in 0..count {
         let (entry, tail) =
             rest.split_first_chunk::<ENTRY_HEAD>().ok_or_else(|| cut(Field::EntryHead { tape }))?;
-        let len = (le32(entry, 4) as usize);
+        let len = le32(entry, 4) as usize;
         if len > MOST_TAPE_BYTES {
             return Err(TapesError::TapeTooLong { tape, len });
         }
@@ -553,7 +553,7 @@ impl<'r> Iterator for Entries<'r> {
         }
         let (entry, tail) = self.bytes.split_first_chunk::<ENTRY_HEAD>()?;
         let primitives = le32(entry, 0);
-        let len = (le32(entry, 4) as usize);
+        let len = le32(entry, 4) as usize;
         let (tape, next) = tail.split_at_checked(len)?;
         self.bytes = next;
         self.left -= 1;

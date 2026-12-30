@@ -52,7 +52,7 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir.canonicalize().required("canonicalize temp test dir")
 }
 
-fn make_env<'a>(pairs: &[(&str, &str)]) -> Env {
+fn make_env(pairs: &[(&str, &str)]) -> Env {
     let mut vars = crate::initial_vec(pairs.len());
     for &(k, v) in pairs {
         vars.push((String::from(k), String::from(v)));
@@ -182,7 +182,7 @@ const ENV_NAMES: [&str; 4] = ["CARGO_PKG_NAME", "OUT_DIR", "HOME", "UNGRANTED_SE
 const OUT_NAMES: [&str; 2] = ["gen.rs", "table.txt"];
 
 /// Runs one simulated traced build-script execution over `Sys` + `Host` + `TracedDriver`.
-fn execute_sim_ops<'a>(
+fn execute_sim_ops(
     ws: &Path,
     ops: &[SimOp],
     plant: ComptimePlant,
@@ -1587,7 +1587,7 @@ unsafe extern "C-unwind" fn parity_inproc_entry() -> core::ffi::c_int {
     0
 }
 
-fn execute_parity_pipe<'a>(
+fn execute_parity_pipe(
     ws: &Path,
     ops: &[ParityOp],
     plant: ComptimePlant,
@@ -1675,7 +1675,7 @@ fn execute_parity_pipe<'a>(
     Ok(driver.finish_done(done, base, out_dir, limits))
 }
 
-fn execute_parity_inproc<'a>(
+fn execute_parity_inproc(
     ws: &Path,
     ops: &[ParityOp],
     explicit_exit_unwind: bool,

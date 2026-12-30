@@ -24,7 +24,7 @@ use crate::test_assert::Must;
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::program::run_entry::RootStart;
-use blaze_ladder::front2::program::{Front2Program, Front2Refusal};
+use blaze_ladder::front2::program::Front2Program;
 use blaze_ladder::front2::start::{Entry2, linked_lang_start};
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::graph::Sysroot;

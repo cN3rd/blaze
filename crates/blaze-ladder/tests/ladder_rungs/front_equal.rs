@@ -178,7 +178,7 @@ impl Total {
 }
 
 /// `v`'s text, its first line only (a refusal's later lines are its detail).
-fn first_line<'a>(v: &impl Display) -> String {
+fn first_line(v: &impl Display) -> String {
     let mut all = String::new();
     write!(all, "{v}").must(WRITES);
     let end = all.as_str().lines().next().map_or(0, str::len);

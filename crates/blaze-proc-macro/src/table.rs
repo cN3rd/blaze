@@ -31,8 +31,6 @@ use blaze_expand::{Ctx, Edition, Produced, ReadAnswer, ReadKind, Reads, TokenOri
 use blaze_ids::ContentId;
 use std::vec::Vec as CapVec;
 use parking_lot::Mutex as Lock;
-#[cfg(test)]
-use super::answer_into;
 
 use super::{
     Corrupt, Cursor, DirStore, FilesError, Held, RecordError, RecordName, RecordStop, SEAL_LEN, answer_len, answer_of, answer_pieces,
@@ -332,7 +330,7 @@ fn row_lengths(produced: &Produced) -> Result<(usize, usize), usize> {
 /// its answer. Two runs gave one row exactly when these are equal. `Err`: the index of a
 /// read whose answer a list does not hold, or the list length for an invalid or oversized row.
 #[cfg(test)]
-fn row_bytes<'a>(produced: &Produced) -> Result<Vec<u8>, usize> {
+fn row_bytes(produced: &Produced) -> Result<Vec<u8>, usize> {
     let (list, answer) = row_lengths(produced)?;
     let mut out = crate::initial_vec(list + answer);
     list_pieces(&produced.reads, |piece| out.extend_from_slice(piece))?;

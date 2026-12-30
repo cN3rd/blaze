@@ -115,7 +115,7 @@ pub fn var_row(size: u64, align: u64, init: u64, init_len: u64) -> [u8; ROW_BYTE
 pub fn descriptor(key: u64, root: u64, count: u64, cap: u64, vars: u64) -> [u8; DESC_BYTES] {
     assert!(count <= cap && cap <= CAP, "invalid TLS row count or capacity");
     assert!(root % 8 == 0 && vars % 8 == 0, "unaligned TLS root or rows");
-    let stride = (ROW_BYTES as u64);
+    let stride = ROW_BYTES as u64;
     assert!(vars.checked_add(cap * stride).is_some(), "TLS row array address overflow");
     let mut desc = [0u8; DESC_BYTES];
     let fields = [(DESC_KEY, key), (DESC_ROOT, root), (DESC_COUNT, count), (DESC_CAP, cap), (DESC_VARS, vars)];

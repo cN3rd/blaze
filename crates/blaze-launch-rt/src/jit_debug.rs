@@ -146,7 +146,7 @@ impl core::error::Error for JitError {}
 fn instance_of(code: &Code<'_>, frame: u32) -> Result<InstanceKey, JitError> {
     match frame {
         OUTERMOST => Ok(code.instance),
-        k => code.frames.get((k as usize)).map(|f| f.instance).ok_or(JitError::FrameIndex { at: code.at, frame: k }),
+        k => code.frames.get(k as usize).map(|f| f.instance).ok_or(JitError::FrameIndex { at: code.at, frame: k }),
     }
 }
 
@@ -162,7 +162,7 @@ pub fn chain(code: &Code<'_>, offset: u32, out: &mut Vec<Located>) -> Result<(),
     let mut frame = position.frame;
     out.push(Located { instance: instance_of(code, frame)?, span_lo: position.span_lo, span_hi: position.span_hi, inlined: frame != OUTERMOST });
     while frame != OUTERMOST {
-        let this = *code.frames.get((frame as usize)).ok_or(JitError::FrameIndex { at: code.at, frame })?;
+        let this = *code.frames.get(frame as usize).ok_or(JitError::FrameIndex { at: code.at, frame })?;
         if this.parent != OUTERMOST && this.parent >= frame {
             return Err(JitError::ParentAfterChild { at: code.at, frame, parent: this.parent });
         }

@@ -209,7 +209,7 @@ impl<'r> Telemetry<'r> {
         for i in 0..cap {
             // SAFETY: the checked exclusive region covers all cap slots, even if uninitialized.
             unsafe {
-                cells.as_ptr().add((i as usize)).write(Cell {
+                cells.as_ptr().add(i as usize).write(Cell {
                     seq: AtomicU64::new(0),
                     event: [const { AtomicU64::new(0) }; 8],
                 });
@@ -918,7 +918,7 @@ mod tests {
                         let seq = ev.a;
                         let tag = ev.b;
                         let expect_tag = seq ^ (u64::from(t) << 32);
-                        match per_thread_last.get_mut((t as usize)) {
+                        match per_thread_last.get_mut(t as usize) {
                             Some(last) if ok_kind && tag == expect_tag && seq > *last => *last = seq,
                             Some(_) | None => { bad.fetch_add(1, Ordering::Relaxed); }
                         }
@@ -943,7 +943,7 @@ mod tests {
                 }
             });
 
-            let handles: [_; (PRODUCERS as usize)] = core::array::from_fn(|index| {
+            let handles: [_; PRODUCERS as usize] = core::array::from_fn(|index| {
                 let tid = u32::try_from(index).expect("producer index fits");
                 s.spawn(move || {
                     for seq in prefill + 1..=prefill + PER_PRODUCER {

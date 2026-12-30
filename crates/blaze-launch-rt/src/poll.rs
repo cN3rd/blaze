@@ -272,7 +272,7 @@ fn plan_moves(
     }
     let poll = record.poll(lo);
     // The seal refuses a poll naming no loop (record/form.rs `PollHeader`).
-    let header = record.loop_header((poll.header as usize));
+    let header = record.loop_header(poll.header as usize);
     let frame: Frame = record.unwind_frame().ok_or(PollError::NoFrame { offset })?;
     let entry = records.variant(base, poll.header).ok_or(PollError::NoVariant { offset, header: poll.header })?;
     if available == RegisterSet::GeneralOnly && frame.d_pairs != 0 {

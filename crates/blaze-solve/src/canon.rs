@@ -310,7 +310,7 @@ impl Canon {
 
     /// Writes `root` (resolved) to `out`.
     pub fn term<T: Tys>(&mut self, tys: &T, out: &mut Vec<u32>, root: Ty) -> Result<(), SolveError> {
-        {  self.term_into(tys, out, root) }
+        self.term_into(tys, out, root)
     }
 
     pub(crate) fn term_into<T: Tys>(
@@ -401,7 +401,7 @@ impl Canon {
 
     /// Writes the predicate `p`.
     pub fn pred<T: Tys>(&mut self, tys: &T, out: &mut Vec<u32>, p: Pred) -> Result<(), SolveError> {
-        {  self.pred_into(tys, out, p) }
+        self.pred_into(tys, out, p)
     }
 
     pub(crate) fn pred_into<T: Tys>(

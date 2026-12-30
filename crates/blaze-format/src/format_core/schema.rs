@@ -119,7 +119,7 @@ impl<'a> Reader<'a> {
             match part {
                 Part::Str(text) => {
                     self.bytes = text.as_bytes();
-                    self.pending = (text.len() as u128);
+                    self.pending = text.len() as u128;
                 }
                 Part::Schema(schema) => {
                     self.bytes = &schema.0.0;

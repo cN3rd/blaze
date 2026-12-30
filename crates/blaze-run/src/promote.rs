@@ -168,7 +168,7 @@ impl Promote {
         if config.max_cluster == 0 {
             return Err(Error::Config { what: "a cluster maximum of no bytes", value: 0 });
         }
-        let count = (slots as usize);
+        let count = slots as usize;
         let heat = Heat::new(slots, heat)?;
         let mut samples = GuardedVec::new();
         let mut admitted = GuardedVec::new();

@@ -418,7 +418,7 @@ impl Capture {
 
     fn take(&mut self, bytes: &[u8]) {
         self.hasher.update(bytes);
-        self.total = self.total.saturating_add((bytes.len() as u64));
+        self.total = self.total.saturating_add(bytes.len() as u64);
         if let Some(tail) = bytes.last_chunk::<OUTPUT_CAP>() {
             self.tail.clear();
             self.tail.extend_from_slice(tail);
@@ -599,7 +599,7 @@ impl Pool {
             }
             Stream::Report => {}
         }
-        live.report_total = live.report_total.saturating_add((bytes.len() as u64));
+        live.report_total = live.report_total.saturating_add(bytes.len() as u64);
         if live.report_total > (STREAM_CAP as u64) {
             live.report.clear();
             return Ok(());

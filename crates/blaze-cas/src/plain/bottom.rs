@@ -569,7 +569,7 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
             }
             return Ok(it);
         }
-        let half = (it.limits.super_bytes as usize);
+        let half = it.limits.super_bytes as usize;
         let read = [
             slots.get(..half).and_then(|s| {  it.decode(s) }),
             slots.get(half..).and_then(|s| {  it.decode(s) }),
@@ -852,7 +852,7 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
 
     /// The table as `generation`'s slot.
     fn encode(&mut self, generation: Generation) -> Result<Vec<u8>, BottomError> {
-        let size = (self.limits.super_bytes as usize);
+        let size = self.limits.super_bytes as usize;
         let free = match self.plant == BottomPlant::FreeMapTrusted {
             true => self.snapshot_free(),
             false => Vec::new(),
@@ -868,7 +868,7 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
             .map(|it| &it.name)
             .chain(self.rows.dirs.iter())
             .fold(fixed, |n, name| n.saturating_add(2).saturating_add(name.as_str().len()));
-        self.high.table_bytes = self.high.table_bytes.max((bytes as u64));
+        self.high.table_bytes = self.high.table_bytes.max(bytes as u64);
         if bytes > size - DIGEST {
             return Err(BottomError::TableFull {
                 device: self.device.clone(),
@@ -935,15 +935,15 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
             return None;
         }
         // The decoded rows can be wider than their wire representation.
-        if core::alloc::Layout::array::<Placed>((files as usize)).is_err()
-            || core::alloc::Layout::array::<FileName>((dirs as usize)).is_err()
+        if core::alloc::Layout::array::<Placed>(files as usize).is_err()
+            || core::alloc::Layout::array::<FileName>(dirs as usize).is_err()
         {
             return None;
         }
-        let mut runs = Vec::with_capacity((files as usize));
-        let trusted_free = if trusted { Some(Vec::with_capacity((free as usize))) } else { None };
+        let mut runs = Vec::with_capacity(files as usize);
+        let trusted_free = if trusted { Some(Vec::with_capacity(free as usize)) } else { None };
         let mut rows = BlockRows::new(self.rows.alloc, trusted_free);
-        rows.files.reserve_exact((files as usize));
+        rows.files.reserve_exact(files as usize);
         for _ in 0..files {
             let name = r.name()?;
             let (at, cap, len, modified_ns) = (r.u64()?, r.u64()?, r.u64()?, r.u64()?);
@@ -1054,7 +1054,7 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                 None => self.answer(tag, Done::Read(Vec::new())),
                 Some(p) if at >= p.len => self.answer(tag, Done::Read(Vec::new())),
                 Some(p) => {
-                    let (from, len) = (p.run.within(at), len.min(usize::try_from((p.len - at)).unwrap_or(usize::MAX)));
+                    let (from, len) = (p.run.within(at), len.min(usize::try_from(p.len - at).unwrap_or(usize::MAX)));
                     self.inner_op(tag, Some(file), Then::Same, |device, own| Effect::Read { file: device, at: from.get(), len, tag: own });
                 }
             },
@@ -1145,7 +1145,7 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
     fn write_at(&mut self, file: FileName, at: u64, bytes: Vec<u8>, done: Done, tag: Tag) {
         let (Ok(offset), Some(need)) = (
             usize::try_from(at),
-            at.checked_add((bytes.len() as u64)).filter(|n| *n <= ((usize::MAX >> 1) as u64)),
+            at.checked_add(bytes.len() as u64).filter(|n| *n <= ((usize::MAX >> 1) as u64)),
         ) else {
             return self.answer(
                 tag,
@@ -1238,7 +1238,7 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
     }
 
     fn write_whole(&mut self, file: FileName, bytes: Vec<u8>, durable: bool, tag: Tag) {
-        let len = (bytes.len() as u64);
+        let len = bytes.len() as u64;
         match self.alloc(&file, len) {
             Ok(run) => {
                 let change = Change::Placed { run, len };
@@ -1555,11 +1555,11 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                                 return self.answer(op.outer, Done::Failed(IoError(format!("{file}: invalid move range {at}..{end}"))));
                             };
                             dest.copy_from_slice(&new);
-                            (bytes.len() as u64)
+                            bytes.len() as u64
                         }
                         Edit::Len(len) => {
                             bytes.resize(len, 0);
-                            (len as u64)
+                            len as u64
                         }
                     };
                     let change = Change::Placed { run: to, len };

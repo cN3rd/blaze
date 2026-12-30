@@ -1031,7 +1031,7 @@ dep::make_body_macro_fn!();
             (krate == 2).then_some(RUNNER)
         }
 
-        fn run_proc_macro<'b>(
+        fn run_proc_macro(
             &self,
             _: usize,
             def: &MacroDefinition,

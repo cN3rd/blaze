@@ -1445,7 +1445,7 @@ impl Sys {
             return Err(Errno::Inval);
         }
         let (number, duplicate) = self.lowest_free(min)?;
-        if (self.plant == SysPlant::DupCopies) {
+        if self.plant == SysPlant::DupCopies {
             // The plant: a copy of the description, so the offset is no longer shared.
             if let Some(Open { desc: Desc::File { file, at: offset, append, access }, .. }) =
                 self.buffers.opens[native(at)].as_ref()
@@ -1511,7 +1511,7 @@ impl Sys {
         place: Option<u64>,
         mut copy: impl FnMut(usize, &[u8]),
     ) -> Result<usize, Errno> {
-        let past_end = (self.plant == SysPlant::ReadPastEnd);
+        let past_end = self.plant == SysPlant::ReadPastEnd;
         let buffers = &mut self.buffers;
         let pipes = &mut buffers.pipes;
         let held = &mut self.held;

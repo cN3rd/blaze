@@ -257,7 +257,7 @@ pub fn getter() -> Result<VerifiedFunc, BuildError> {
     // make: the thread's first touch of `index`: a copy from its row.
     b.begin(make);
     let vars = b.load(Ty::PTR, Flags::NONE, desc, DESC_VARS, at8);
-    let row_bytes = b.iconst(Ty::I64, (ROW_BYTES as u128));
+    let row_bytes = b.iconst(Ty::I64, ROW_BYTES as u128);
     let row_off = b.binary(Op::Mul, Flags::NONE, index, row_bytes);
     let row = b.ptr_add(Flags::NONE, vars, row_off);
     let size = b.load(Ty::I64, Flags::NONE, row, ROW_SIZE, at8);

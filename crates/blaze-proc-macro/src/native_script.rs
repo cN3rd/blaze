@@ -33,7 +33,7 @@ use blaze_core::linked::Exit;
 use blaze_ids::ContentId;
 use std::{string::String as CapString, vec::Vec as CapVec};
 
-use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
+use blaze_roots::{Digest, Mount, Root, RootId, RootKind};
 
 #[derive(Debug)]
 pub(crate) struct Captured {
@@ -95,7 +95,7 @@ fn run_captured_with(
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(CaptureError::Io)?;
     drop(prepared);
-    let read = |mut pipe: Box<dyn std::io::Read + Send>, most: usize| {
+    let read = |pipe: Box<dyn std::io::Read + Send>, most: usize| {
         let overflow = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&overflow);
         let task = std::thread::spawn(move || {
@@ -2264,7 +2264,7 @@ fn run_script_in(script: &NativeScript<'_>) -> Result<NativeScriptRun, NativeScr
     if !headers.is_empty() {
         for (under, digest) in headers.iter_mut() {
             let path = Path::new(c.sysroot).join(under.as_str());
-            let (mut opened, meta) = crate::include_reads::open_artifact(&path)
+            let (opened, meta) = crate::include_reads::open_artifact(&path)
                 .map_err(|e| NativeScriptError::Files { folder: c.sysroot.to_owned(), why: format!("{under}: {e}") })?;
             if meta.len() > 64 << 20 {
                 return Err(NativeScriptError::Files { folder: c.sysroot.to_owned(), why: format!("{under}: header exceeds 64 MiB") });

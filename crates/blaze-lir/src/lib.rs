@@ -126,14 +126,14 @@ impl<T> GuardedVec<T> {
         &mut self,
         additional: usize,
     ) -> Result<(), alloc::collections::TryReserveError> {
-        { self.0.try_reserve(additional).map_err(alloc::collections::TryReserveError::from) }
+        self.0.try_reserve(additional).map_err(alloc::collections::TryReserveError::from)
     }
 
     fn try_reserve_exact(
         &mut self,
         additional: usize,
     ) -> Result<(), alloc::collections::TryReserveError> {
-        { self.0.try_reserve_exact(additional).map_err(alloc::collections::TryReserveError::from) }
+        self.0.try_reserve_exact(additional).map_err(alloc::collections::TryReserveError::from)
     }
 
     fn try_push(&mut self, value: T) -> Result<(), alloc::collections::TryReserveError> {
@@ -168,25 +168,25 @@ impl<T> GuardedVec<T> {
     }
 
     fn push(&mut self, value: T) {
-        { self.0.push(value) }
+        self.0.push(value)
     }
 
     fn extend_from_slice(&mut self, other: &[T])
     where
         T: Clone,
     {
-        { self.0.extend_from_slice(other) }
+        self.0.extend_from_slice(other)
     }
 
     fn extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) {
-        { self.0.extend(iter) }
+        self.0.extend(iter)
     }
 
     fn resize(&mut self, len: usize, value: T)
     where
         T: Clone,
     {
-        { self.0.resize(len, value) }
+        self.0.resize(len, value)
     }
 
     fn into_inner(mut self) -> alloc::vec::Vec<T> {

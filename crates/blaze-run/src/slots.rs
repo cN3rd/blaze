@@ -295,7 +295,7 @@ impl Slots {
         if slots == 0 {
             return Err(Error::Config { what: "a table of no slot", value: 0 });
         }
-        let count = (slots as usize);
+        let count = slots as usize;
         let mut table = Vec::new();
         table.try_reserve(count).map_err(|_| Error::Config {
             what: "cannot reserve slot table",
@@ -342,7 +342,7 @@ impl Slots {
     }
 
     pub fn found(&self, body: Body) -> Option<Found> {
-        let placed = self.bodies.get((body.0 as usize))?;
+        let placed = self.bodies.get(body.0 as usize)?;
         Some(Found {
             slot: placed.slot,
             tier: placed.tier,
@@ -375,7 +375,7 @@ impl Slots {
             u32::try_from(self.bodies.len()).map_err(|_| Error::Full { most: self.most_bodies })?;
         let retired = match old.names() {
             Names::Code { body, .. } => {
-                let placed = self.bodies.get((body.0 as usize)).ok_or(Error::Config {
+                let placed = self.bodies.get(body.0 as usize).ok_or(Error::Config {
                     what: "slot names a missing body",
                     value: u64::from(body.0),
                 })?;
@@ -416,7 +416,7 @@ impl Slots {
         if let Some(old) = retired {
             // The prior body was checked above and publication only appends.
             self.bodies
-                .get_mut((old.0 as usize))
+                .get_mut(old.0 as usize)
                 .ok_or(Error::Config { what: "slot lost its prior body", value: u64::from(old.0) })?
                 .life = Life::Retired;
             // At most one retirement per publication, bounded by most_bodies (u32).
@@ -545,7 +545,7 @@ impl Slots {
         }
         for body in frames {
             self.bodies
-                .get_mut((body.0 as usize))
+                .get_mut(body.0 as usize)
                 .ok_or(Error::NoBody { thread, body: *body })?
                 .on_stack = true;
         }
@@ -554,14 +554,14 @@ impl Slots {
             if batch.stamp > epoch {
                 break;
             }
-            if self.bodies.get((batch.body.0 as usize)).is_some_and(|placed| !placed.on_stack) {
+            if self.bodies.get(batch.body.0 as usize).is_some_and(|placed| !placed.on_stack) {
                 batch.waiting.remove(&thread);
             }
             at += 1;
         }
         for body in frames {
             self.bodies
-                .get_mut((body.0 as usize))
+                .get_mut(body.0 as usize)
                 .ok_or(Error::NoBody { thread, body: *body })?
                 .on_stack = false;
         }
@@ -583,7 +583,7 @@ impl Slots {
             // Only a known retired body can be freed. Keep every other wait list intact.
             if let Some(placed) = self
                 .bodies
-                .get_mut((body.0 as usize))
+                .get_mut(body.0 as usize)
                 .filter(|_| batch.waiting.is_empty() || free_early)
             {
                 self.freed_through = self.freed_through.max(batch.stamp);

@@ -1417,7 +1417,7 @@ impl<'b> ZirBodyView<'b> {
 mod tests {
     use super::{BadRow, Columns, FnResultError, GenericArg, TextAt, TypeId, head, idx};
     use crate::body::{
-        Edition, NoModule, TestCfg, lower_body, lower_body_with_extensions, lower_signature,
+        Edition, NoModule, TestCfg, lower_body, lower_signature,
         lower_signature_with_extensions,
     };
     use parser::Extensions;

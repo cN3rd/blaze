@@ -160,7 +160,7 @@ impl<'r> Postings<'r> {
         if !header.starts_with(&MAGIC) || le32(header, 4) != VERSION {
             return Err(PostingsError::NotThisRecord);
         }
-        let count = (le32(header, 8) as usize);
+        let count = le32(header, 8) as usize;
         let (rows, rest) = body.as_chunks::<ROW>();
         if count != rows.len() || !rest.is_empty() || le32(header, 12) != 0 {
             return Err(PostingsError::Length { rows: count, len: bytes.len() });

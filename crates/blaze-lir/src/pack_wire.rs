@@ -1332,7 +1332,7 @@ type PackedSample = alloc::vec::Vec<u8>;
 #[cfg(test)]
 fn pack_sample(view: &View<'_>) -> Result<PackedSample> {
     fn release(bytes: alloc::vec::Vec<u8>) {
-        { drop(bytes) }
+        drop(bytes)
     }
     let bytes = pack_lir(view)?;
     Ok(bytes)

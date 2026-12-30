@@ -272,7 +272,7 @@ pub fn entry(unwind: &Unwind<'_>, at: Placed, out: &mut impl ByteSink) -> Result
     let lsda = match lsda_word {
         Some(word) => {
             let lsda = out.bytes_mut().len();
-            let offset = (lsda as u64);
+            let offset = lsda as u64;
             let address = at.entry_at.checked_add(offset).ok_or(EhError::TooLarge { what: "LSDA address" })?;
             out.bytes_mut()[word..word + 8].copy_from_slice(&address.to_le_bytes());
             lsda_table(unwind, out)?;
@@ -313,13 +313,13 @@ pub fn lsda_table(unwind: &Unwind<'_>, out: &mut impl ByteSink) -> Result<(), Eh
     let actions = 2 * usize::from(catch != 0) + 2 * usize::from(terminate != 0);
     // One 4-byte type entry (index 1, the catch-all) just below the type table's base.
     let types = if typed { 4 } else { 0 };
-    let table_bytes = (table as u64);
+    let table_bytes = table as u64;
     out.push(OMIT);
     match typed {
         true => {
             out.push(UDATA4);
             let type_offset = 1 + leb128::write::unsigned_len(table_bytes) + table + actions + types;
-            uleb(out, (type_offset as u64));
+            uleb(out, type_offset as u64);
         }
         false => out.push(OMIT),
     }

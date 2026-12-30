@@ -307,8 +307,8 @@ fn zset_algebra_identities_and_bilinear_join() {
         let mut db_raw = Vec::new();
         let n = 1 + t.index(8, "len");
         for _ in 0..n {
-            let ka = (t.below(5, "ka") as u32);
-            let kb = (t.below(5, "kb") as u32);
+            let ka = t.below(5, "ka") as u32;
+            let kb = t.below(5, "kb") as u32;
             a_raw.push((ka, (t.below(7, "wa") as i32) - 3));
             da_raw.push((ka, (t.below(7, "dwa") as i32) - 3));
             b_raw.push((kb, (t.below(7, "wb") as i32) - 3));
@@ -316,10 +316,10 @@ fn zset_algebra_identities_and_bilinear_join() {
         }
 
         {
-            let a = (ZSet::from_entries(a_raw).map_err(harness)?);
-            let da = (ZSet::from_entries(da_raw).map_err(harness)?);
-            let b = (ZSet::from_entries(b_raw).map_err(harness)?);
-            let db = (ZSet::from_entries(db_raw).map_err(harness)?);
+            let a = ZSet::from_entries(a_raw).map_err(harness)?;
+            let da = ZSet::from_entries(da_raw).map_err(harness)?;
+            let b = ZSet::from_entries(b_raw).map_err(harness)?;
+            let db = ZSet::from_entries(db_raw).map_err(harness)?;
 
             // Invariant: strictly sorted with nonzero weights.
             for z in [&a, &da, &b, &db] {
@@ -334,39 +334,39 @@ fn zset_algebra_identities_and_bilinear_join() {
             }
 
             // A + (-A) == 0
-            let neg_a = (a.negate().map_err(harness)?);
-            let zero = (a.add(&neg_a).map_err(harness)?);
+            let neg_a = a.negate().map_err(harness)?;
+            let zero = a.add(&neg_a).map_err(harness)?;
             oracle(zero.is_empty(), || format!("A + (-A) was non-empty: {:?}", zero))?;
 
             // D(I(A, ΔA)) == ΔA
-            let mut a_next = (a.clone());
+            let mut a_next = a.clone();
             a_next.integrate(&da).map_err(harness)?;
-            let diff = (ZSet::differentiate(&a, &a_next).map_err(harness)?);
+            let diff = ZSet::differentiate(&a, &a_next).map_err(harness)?;
             oracle(diff == da, || {
                 format!("D(I(A, dA)) != dA: got {:?}, want {:?}", diff, da)
             })?;
 
             // Exact `distinct` semantics: weight > 0 -> 1, weight <= 0 -> dropped.
-            let dist1 = (a.distinct());
+            let dist1 = a.distinct();
             let want_dist: Vec<_> =
                 a.as_slice().iter().filter(|&&(_, w)| w > 0).map(|&(k, _)| (k, 1)).collect();
             oracle(dist1.as_slice() == want_dist.as_slice(), || {
                 format!("distinct mismatch: got {:?}, want {want_dist:?}", dist1)
             })?;
-            let dist2 = (dist1.distinct());
+            let dist2 = dist1.distinct();
             oracle(dist1 == dist2, || "distinct not idempotent".into())?;
 
             // Exact bilinear incremental join with MANY-TO-ONE projection (consolidating
             // collisions and cancelling products under a shared output key).
-            let mut b_next = (b.clone());
+            let mut b_next = b.clone();
             b_next.integrate(&db).map_err(harness)?;
             let matches = |x: &u32, y: &u32| (*x % 3) == (*y % 3);
             let project = |x: u32, y: u32| (x + y) % 3;
-            let join_before = (zset_join(&a, &b, matches, project).map_err(harness)?);
+            let join_before = zset_join(&a, &b, matches, project).map_err(harness)?;
             let join_after =
-                (zset_join(&a_next, &b_next, matches, project).map_err(harness)?);
+                zset_join(&a_next, &b_next, matches, project).map_err(harness)?;
             let cold_delta =
-                (ZSet::differentiate(&join_before, &join_after).map_err(harness)?);
+                ZSet::differentiate(&join_before, &join_after).map_err(harness)?;
             let inc_delta = bilinear_join(&a, &b, &da, &db, matches, project).map_err(harness)?;
             oracle(inc_delta == cold_delta, || {
                 format!("bilinear join mismatch: inc {:?}, cold {:?}", inc_delta, cold_delta)
@@ -379,14 +379,14 @@ fn zset_algebra_identities_and_bilinear_join() {
 fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
 
     {
-        let mut z = (ZSet::singleton(1u32, i32::MAX));
-        let one = (ZSet::singleton(1u32, 1));
+        let mut z = ZSet::singleton(1u32, i32::MAX);
+        let one = ZSet::singleton(1u32, 1);
         let value = i128::from(i32::MAX) + 1;
         let Err(cause) = i32::try_from(value) else { panic!("{value} fits in i32") };
         assert_eq!(z.integrate(&one), Err(TraitDbspError::WeightOutOfRange { value, cause }));
         assert_eq!(z.weight(&1), i32::MAX);
 
-        let min_z = (ZSet::singleton(2u32, i32::MIN));
+        let min_z = ZSet::singleton(2u32, i32::MIN);
         match min_z.negate() {
             Err(TraitDbspError::WeightOverflow) => {}
             Err(other) => panic!("expected WeightOverflow, got {other:?}"),
@@ -400,15 +400,15 @@ fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
         let a = (
             ZSet::from_entries([(0u32, 100_000), (1u32, -100_000)])?,
         );
-        let b = (ZSet::singleton(0u32, 100_000));
-        let joined = (zset_join(&a.0, &b, |_, _| true, |_, _| 0u32)?);
+        let b = ZSet::singleton(0u32, 100_000);
+        let joined = zset_join(&a.0, &b, |_, _| true, |_, _| 0u32)?;
         assert!(joined.is_empty());
 
         // `distinct` exact threshold on negative, zero, and positive weights.
         let signed = (
             ZSet::from_entries([(1u32, -5), (2u32, 0), (3u32, 4)])?,
         );
-        let dist = (signed.0.distinct());
+        let dist = signed.0.distinct();
         assert_eq!(dist.as_slice(), &[(3u32, 1)]);
     }
     Ok(())
@@ -420,7 +420,7 @@ fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
 fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbspError> {
 
     {
-        let mut solver = (IncrementalTraitSolver::new());
+        let mut solver = IncrementalTraitSolver::new();
         let display_trait = tr(0);
         let foo_head = adt_head(0);
 
@@ -533,7 +533,7 @@ fn check_conflicts<const N: usize>(
 fn auto_metadata_reclassifies_scoped_impls_on_root_and_descendants() -> Result<(), TraitDbspError> {
 
     {
-        let mut solver = (IncrementalTraitSolver::new());
+        let mut solver = IncrementalTraitSolver::new();
         let root = ImplEntry::new(
             imp(1), tr(1), adt_head(1), ImplPolarity::Positive, ImplFlags(ImplFlags::SCOPED), 1,
         );
@@ -557,7 +557,7 @@ fn auto_metadata_reclassifies_scoped_impls_on_root_and_descendants() -> Result<(
 fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspError> {
 
     {
-        let mut solver = (IncrementalTraitSolver::new());
+        let mut solver = IncrementalTraitSolver::new();
         let behavioral = tr(1);
         let coherent_tr = tr(2);
         let sub_of_coherent = tr(3);
@@ -683,7 +683,7 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
 fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
 
     {
-        let mut solver = (IncrementalTraitSolver::new());
+        let mut solver = IncrementalTraitSolver::new();
         let foo = adt_head(10);
         let g = GoalKey::new(0, tr(0), foo);
         assert_eq!(solver.register_goal(g), SolveOutcome::Unsatisfied);
@@ -857,7 +857,7 @@ fn verify_parity(
     }
 
     let got_zset = {
-        (solver.impl_zset().map_err(harness)?)
+        solver.impl_zset().map_err(harness)?
     };
     let want_entries: Vec<_> = reference.impl_weights.iter().map(|(&k, &w)| (k, w)).collect();
     oracle(
@@ -866,7 +866,7 @@ fn verify_parity(
     )?;
 
     let got_supers = {
-        (solver.supertrait_zset().map_err(harness)?)
+        solver.supertrait_zset().map_err(harness)?
     };
     let want_supers: Vec<_> = reference.super_weights.iter().map(|(&k, &w)| (k, w)).collect();
     oracle(
@@ -879,7 +879,7 @@ fn verify_parity(
 fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
 
     {
-        let mut solver = (IncrementalTraitSolver::new());
+        let mut solver = IncrementalTraitSolver::new();
         let mut reference = ReferenceWorld::default();
 
         // Seed a 3-level supertrait chain T2 -> T1 -> T0 so step 0 always exercises

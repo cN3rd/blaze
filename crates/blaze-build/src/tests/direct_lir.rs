@@ -13,7 +13,7 @@ use crate::lowering_counts::{reset, snapshot};
 mod data;
 mod drops;
 
-pub(super) fn compare_machine<'a>(
+pub(super) fn compare_machine(
     view: &BodyView<'_>, checked: &blaze_typeck::Checked<'_>, sig: &FnSig<'_>, adts: &dyn Adts
 ) -> (blaze_lir::Func, blaze_lir::coroutine_machine::MachineShape) {
 

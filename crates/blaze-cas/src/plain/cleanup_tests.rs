@@ -414,7 +414,7 @@ fn bytes(w: &mut World<'_>) ->Result<(u64, u64, u64), String> {
     let mut live = 0u64;
     for k in rooted(w, &r)? {
         let Some(got) = r.get(&k) else { return Err(format!("a rooted record {:?} does not read", k.0)) };
-        live += aligned((got.bytes.len() as u64)) + (ENTRY as u64);
+        live += aligned(got.bytes.len() as u64) + (ENTRY as u64);
     }
     drop(r);
     let mut effects = vec![Effect::List { dir: dir().into(), tag: EffectTag(OWN) }];
@@ -489,7 +489,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Global)
                 // Now and then back to an older version: a record reused by key, perhaps dead.
                 if *v > 0 && rng.below(4) == 0 { *v -= 1 } else { *v += 1 }
             }
-            let records = (0..SLOTS).map(|slot| record(c, slot, checkout[(slot as usize)])).collect();
+            let records = (0..SLOTS).map(|slot| record(c, slot, checkout[slot as usize])).collect();
             jobs.push(Job::Answer { root: format!("checkout-{c}"), records, life_ns: ROOT_LIFE_NS, fold: true });
             ran += 1;
         }
@@ -619,7 +619,7 @@ fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Global) -> (Ve
     let mut w = World::new(17, plant, root);
     let mut rng = Rng(17);
     let mut versions = [[0u32; (SLOTS as usize)]; 2];
-    fn jobs_of(rng: &mut Rng, versions: &mut [[u32; (SLOTS as usize)]; 2], fold: bool) -> Vec<Job> {
+    fn jobs_of(rng: &mut Rng, versions: &mut [[u32; SLOTS as usize]; 2], fold: bool) -> Vec<Job> {
         let mut jobs = Vec::with_capacity(2);
         for (c, checkout) in (0..2u64).zip(versions.iter_mut()) {
             for slot in 0..(SLOTS as usize) {
@@ -627,7 +627,7 @@ fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Global) -> (Ve
                     checkout[slot] += 1;
                 }
             }
-            let records = (0..SLOTS).map(|slot| record(c, slot, checkout[(slot as usize)])).collect();
+            let records = (0..SLOTS).map(|slot| record(c, slot, checkout[slot as usize])).collect();
             jobs.push(Job::Answer { root: format!("checkout-{c}"), records, life_ns: ROOT_LIFE_NS, fold });
         }
         jobs

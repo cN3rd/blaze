@@ -111,7 +111,7 @@ pub struct Resolved {
 impl Resolved {
     /// Returns zero for an unknown ID. Resolution rejects zero addresses.
     pub fn get(&self, id: SymbolId) -> u64 {
-        self.addrs.get((id.0 as usize)).copied().unwrap_or(0)
+        self.addrs.get(id.0 as usize).copied().unwrap_or(0)
     }
 }
 
@@ -168,7 +168,7 @@ impl Imports {
     }
 
     /// Every symbol's address, `lookup` asked once per symbol in id order; the absent named.
-    pub fn resolve<'b>(&self, mut lookup: impl FnMut(&str) -> Option<u64>) -> Result<Resolved, ResolveError<'_>> {
+    pub fn resolve(&self, mut lookup: impl FnMut(&str) -> Option<u64>) -> Result<Resolved, ResolveError<'_>> {
         let mut addrs = {
             crate::reserve::exact(self.rows.len()).map_err(ResolveError::Memory)?
         };

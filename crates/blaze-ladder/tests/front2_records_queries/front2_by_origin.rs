@@ -31,7 +31,6 @@
 //! It needs no toolchain: the program is `#![no_core]` (as tests/front2_fn_attrs.rs).
 //! NOT RUN by the writer (a write-only lane).
 
-use crate::test_assert::Must;
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::by_origin::{KeyClass, KindGap, Refusal, Unmade, const_params_of, ctor_def, predicates_unmade};

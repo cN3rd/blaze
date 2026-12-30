@@ -410,7 +410,7 @@ impl Listed {
         let at = self
             .seg
             .index_at
-            .checked_add((offset as u64))
+            .checked_add(offset as u64)
             .ok_or_else(|| invalid("snapshot entry offset overflow", self.seg.index_at))?;
         let bytes = run.get(offset..).ok_or_else(|| invalid("snapshot row outside index", at))?;
         let entry = Entry::decode(bytes).map_err(|what| invalid(what, at))?;
@@ -419,7 +419,7 @@ impl Listed {
         let Ok(start) = usize::try_from(entry.at) else {
             return Err(invalid("snapshot record offset exceeds address space", entry.at));
         };
-        let end = start.checked_add((entry.len as usize)).ok_or_else(outside)?;
+        let end = start.checked_add(entry.len as usize).ok_or_else(outside)?;
         if start < HEADER || (end as u64) > self.seg.index_at {
             return Err(outside());
         }

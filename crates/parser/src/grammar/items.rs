@@ -6,26 +6,22 @@ mod use_item;
 pub(crate) use self::{
     adt::{record_field_list, variant_list},
     expressions::{match_arm_list, record_expr_field_list},
-    traits::{impl_item, trait_item, trait_item_list},
+    traits::{trait_item, trait_item_list},
     use_item::use_tree_list,
 };
 use super::{
     BlockLike, Marker, Parser, Sink, TokenSet, abi, assoc_name, assoc_name_r, attributes,
-    depth_limit_error, error_block, error_let_stmt, expressions, generic_params, name, name_r,
-    name_ref, name_ref_or_self, opt_no_arrow_ret_type, opt_rename, opt_ret_type, opt_visibility,
+    depth_limit_error, error_block, error_let_stmt, expressions, generic_params, name, name_r, name_ref_or_self, opt_no_arrow_ret_type, opt_rename, opt_ret_type, opt_visibility,
     opt_visibility_inner, params, paths, types,
 };
 use crate::SyntaxKind::{
-    self, ARRAY_EXPR, ASYNC_KW, AUTO_KW, BANG, BLOCK_EXPR, BUILTIN_KW, COLON, COLON2, COMMA,
-    COMPTIME_KW, CONST_KW, CRATE_KW, DEFAULT_KW, DOT2, ENUM_KW, EOF, EQ, ERROR, EXTERN_BLOCK,
-    EXTERN_CRATE, EXTERN_ITEM_LIST, EXTERN_KW, FAT_ARROW, FINAL_KW, FN, FN_KW, FOR_EXPR, FOR_KW,
-    GEN_KW, GLOBAL_ASM_KW, IDENT, IF_KW, IMPL_KW, IMPL_RESTRICTION, IN_KW, ITEM_LIST,
-    LAZY_BODY, LET_KW, L_ANGLE, L_BRACK, L_CURLY, L_PAREN, MACHINE_DEF, MACHINE_KW, MACHINE_STATE,
-    MACHINE_TRANSITION, MACRO_CALL, MACRO_DEF, MACRO_KW, MACRO_RULES, MACRO_RULES_KW, MINUS, MODULE,
-    MOD_KW, MOVE_KW, MUT_KW, ON_KW, PIPE, PIPE2, POUND, PUB_KW, R_ANGLE, R_BRACK, R_CURLY,
-    R_PAREN, SAFE_KW, SELF_KW, SEMICOLON, STATE_KW, STATIC_KW, STRUCT_KW, SUPER_KW,
-    THIN_ARROW, TOKEN_TREE, TRAIT_KW, TUPLE_PAT, TYPE_ALIAS, TYPE_KW, UNDERSCORE, UNION_KW,
-    UNSAFE_KW, USE_KW, WHERE_KW,
+    self, ASYNC_KW, AUTO_KW, BANG, BLOCK_EXPR, BUILTIN_KW, COLON, COLON2, CONST_KW, CRATE_KW, DEFAULT_KW, ENUM_KW, EOF, EQ, ERROR, EXTERN_BLOCK,
+    EXTERN_CRATE, EXTERN_ITEM_LIST, EXTERN_KW, FINAL_KW, FN, FN_KW,
+    GEN_KW, GLOBAL_ASM_KW, IDENT, IMPL_KW, IMPL_RESTRICTION, IN_KW, ITEM_LIST,
+    LAZY_BODY, LET_KW, L_BRACK, L_CURLY, L_PAREN, MACRO_CALL, MACRO_DEF, MACRO_KW, MACRO_RULES, MACRO_RULES_KW, MODULE,
+    MOD_KW, MOVE_KW, MUT_KW, PIPE, PIPE2, POUND, PUB_KW, R_ANGLE, R_BRACK, R_CURLY,
+    R_PAREN, SAFE_KW, SELF_KW, SEMICOLON, STATIC_KW, STRUCT_KW, SUPER_KW, TOKEN_TREE, TRAIT_KW, TYPE_ALIAS, TYPE_KW, UNDERSCORE, UNION_KW,
+    UNSAFE_KW, USE_KW,
 };
 
 // test mod_contents

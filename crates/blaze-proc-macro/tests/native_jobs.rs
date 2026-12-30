@@ -17,9 +17,8 @@
 #[cfg(unix)]
 use std::{io::{ErrorKind, Read}, os::unix::fs::OpenOptionsExt};
 use std::{
-    env, fs,
-    path::{Path, PathBuf},
-    process,
+    env,
+    path::Path,
     time::Duration,
 };
 

@@ -1034,7 +1034,7 @@ pub(super) mod macro_tests {
 #[cfg(test)]
 pub(super) mod match_tests {
     use crate::body::{
-        Arm, DiagKind, Edition, Expr, ExprId, List, MatchSource, MethodCall, NoModule, RowIdx, Stmt, StmtId,
+        Arm, DiagKind, Edition, Expr, ExprId, List, MatchSource, NoModule, RowIdx, Stmt, StmtId,
         TestCfg, ZirBody, ZirBodyView, lower_body,
     };
 

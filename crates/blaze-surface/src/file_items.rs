@@ -916,7 +916,7 @@ fn fault_of(index: u32, item: &Item, items: usize, entry: impl Fn(usize) -> Item
     };
     // index < end, so the successor is representable.
     let Some(next) = index.checked_add(1) else { return Some(Fault::End) };
-    if next < item.end.0 && entry((next as usize)).parent != Some(ItemIndex(index)) {
+    if next < item.end.0 && entry(next as usize).parent != Some(ItemIndex(index)) {
         return Some(Fault::Parent);
     }
     if item.end.at() < enclosing_end {
@@ -963,7 +963,7 @@ fn check_attrs(
         cursor = span.end;
         let mut end = 0;
         for index in span.start..span.end {
-            let attr = attr_at((index as usize));
+            let attr = attr_at(index as usize);
             if attr.range.start < end
                 || !forwards(attr.range)
                 || attr.range.end > len
@@ -1290,7 +1290,7 @@ impl<'a> FileItemsView<'a> {
             |i| attr_of(&view.attrs[i]),
         )
         .map_err(|index| {
-            let at = view.attrs.get((index as usize)).map_or(0, |row| at_of_record(row, buffer));
+            let at = view.attrs.get(index as usize).map_or(0, |row| at_of_record(row, buffer));
             invalid(at, Fault::Attrs.what())
         })?;
         for row in view.attrs {

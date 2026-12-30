@@ -205,7 +205,7 @@ pub trait DataRead {
             if alloc.align > MOST_ALIGN {
                 return Err(DataError::Align { alloc: a });
             }
-            let len = (alloc.bytes.len() as u64);
+            let len = alloc.bytes.len() as u64;
             let mut next = 0u64;
             for (r, reloc) in alloc.relocs.iter().enumerate() {
                 let at = u64::from(reloc.offset);

@@ -606,7 +606,7 @@ impl<'s> TracedDriver<'s> {
             match tree.node(rel) {
                 Ok(found) => found,
                 Err(TreeFault::Outside(_)) => {
-                    if (self.plant == ComptimePlant::LeakUngranted) {
+                    if self.plant == ComptimePlant::LeakUngranted {
                         return Ok(LookupValue::File(Cow::Borrowed(b"leaked-outside")));
                     }
                     return Err(ComptimeScriptError::PathEscape { package: self.package.to_owned(), path: rel.to_owned() });

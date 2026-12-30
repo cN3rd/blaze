@@ -297,7 +297,7 @@ fn walk_sources<'w, W: Sources<'w>>(
     // at row starts, without a second array of offsets. The total fits walk.edges.
     rev_edges.resize(edge_slots.len(), 0);
     for &target in edge_slots.iter() {
-        reached[(target as usize)].first_importer += 1;
+        reached[target as usize].first_importer += 1;
     }
     let bound = 4 * n + 2;
     let mut end = 0;
@@ -324,13 +324,13 @@ fn walk_sources<'w, W: Sources<'w>>(
     let mut pending = 0;
     for i in 0..n {
         let importer = u32::try_from(i).map_err(|_| Through::Unbounded)?;
-        let start = (reached[i].first_edge as usize);
-        let stop = (reached.get(i + 1).map_or(walk.edges, |r| r.first_edge) as usize);
+        let start = reached[i].first_edge as usize;
+        let stop = reached.get(i + 1).map_or(walk.edges, |r| r.first_edge) as usize;
         let mut seeded = false;
         for &target in &edge_slots[start..stop] {
-            let row = &mut reached[(target as usize)];
+            let row = &mut reached[target as usize];
             row.first_importer -= 1;
-            rev_edges[(row.first_importer as usize)] = importer;
+            rev_edges[row.first_importer as usize] = importer;
             seeded |= matches!(row.node, Node::Value(Some(_)));
         }
         if seeded {
@@ -350,7 +350,7 @@ fn walk_sources<'w, W: Sources<'w>>(
             };
         }
         for _ in 0..pending {
-            let i = (reached[head].queue_slot as usize);
+            let i = reached[head].queue_slot as usize;
             head = (head + 1) % n;
             pending -= 1;
             // Clear before recomputing so even a self-loop can requeue.
@@ -366,7 +366,7 @@ fn walk_sources<'w, W: Sources<'w>>(
             let asker = Asker { krate, chain };
             let mut acc = None;
             for (j, e) in edges.iter().enumerate() {
-                let Some(p) = vals[(edge_slots[(row.first_edge as usize) + j] as usize)] else {
+                let Some(p) = vals[edge_slots[(row.first_edge as usize) + j] as usize] else {
                     continue;
                 };
                 // A re-export must be visible to its own importer. Keeping both
@@ -381,10 +381,10 @@ fn walk_sources<'w, W: Sources<'w>>(
             if acc != vals[i] {
                 updates = updates.checked_sub(1).ok_or(Through::Unbounded)?;
                 vals[i] = acc;
-                let stop = (reached.get(i + 1).map_or(walk.edges, |r| r.first_importer) as usize);
+                let stop = reached.get(i + 1).map_or(walk.edges, |r| r.first_importer) as usize;
                 for &importer in &rev_edges[(row.first_importer as usize)..stop] {
-                    if !reached[(importer as usize)].queued {
-                        reached[(importer as usize)].queued = true;
+                    if !reached[importer as usize].queued {
+                        reached[importer as usize].queued = true;
                         reached[(head + pending) % n].queue_slot = importer;
                         pending += 1;
                     }

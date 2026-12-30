@@ -18,7 +18,7 @@ use super::super::{Abi, BuildError, FmtPiece, list_range};
 /// A literal piece's longest length in the one-byte form.
 const SHORT_MAX: usize = 0x7F;
 /// The longest literal piece; a longer one is split at char boundaries.
-const PIECE_MAX: usize = (u16::MAX as usize);
+const PIECE_MAX: usize = u16::MAX as usize;
 /// The byte of a placeholder with default options formatting the next argument.
 const PLAIN_PLACEHOLDER: u8 = 0xC0;
 
@@ -402,7 +402,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         refs: &mut [ArgumentRef<'_>],
         use_: FmtUse,
     ) -> Result<(Operand, PTy), BuildError> {
-        let arg = refs.get_mut((use_.arg as usize)).ok_or(malformed("a format use past its arguments"))?;
+        let arg = refs.get_mut(use_.arg as usize).ok_or(malformed("a format use past its arguments"))?;
         let value = if use_.trait_ == FmtTrait::Count {
             match arg.count {
                 CountRef::Ready(value) => value,

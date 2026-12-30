@@ -107,8 +107,8 @@ blaze_format::record! {
 
 impl Text {
     pub(crate) fn range(self) -> Range<usize> {
-        let start = (self.at as usize);
-        start..start.saturating_add((self.len as usize))
+        let start = self.at as usize;
+        start..start.saturating_add(self.len as usize)
     }
 }
 

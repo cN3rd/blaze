@@ -1831,7 +1831,7 @@ stats: &mut DbspSolveStats,
     fn learn_root_projection<F: Facts>(&mut self, facts: &F, input: u32, ans: Ans, root_lo: usize, depth: u32) {
         let Some(ans) = ans else { return };
         let mut key = core::mem::replace(&mut self.share_key, CapVec::new());
-        let mut got = (core::mem::replace(&mut self.share_got, Taken::new()));
+        let mut got = core::mem::replace(&mut self.share_got, Taken::new());
         // Never learn a projection from a partial list of premises.
         if self.key_words(input, &mut key).is_ok()
             && self.copy_reads(self.reads.seg.from(root_lo), &mut got.reads).is_ok()
@@ -2013,7 +2013,7 @@ stats: &mut DbspSolveStats,
         let projection = matches!(goal.pred, Pred::Projection { .. } | Pred::NormalizesTo { .. });
         let canonical = if rewrite { self.intern_goal_input(input) } else { None };
         let mut kw = core::mem::replace(&mut self.share_key, CapVec::new());
-        let mut got = (core::mem::replace(&mut self.share_got, Taken::new()));
+        let mut got = core::mem::replace(&mut self.share_got, Taken::new());
         let r = self.share_root_with(tys, src, input, opts, canonical, rewrite, projection, &mut kw, &mut got);
         core::mem::swap(&mut self.share_key, &mut kw);
         core::mem::swap(&mut self.share_got, &mut got);

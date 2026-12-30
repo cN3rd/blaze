@@ -33,7 +33,7 @@ fn pread_exact(fd: impl AsFd, bytes: &mut [u8], offset: u64) -> Result<(), Errno
     while done < bytes.len() {
         let at = offset.checked_add(crate::wide(done)).ok_or(Errno::INVAL)?;
         // Darwin limits a single read to INT_MAX bytes.
-        let count = (bytes.len() - done).min((i32::MAX.cast_unsigned() as usize));
+        let count = (bytes.len() - done).min(i32::MAX.cast_unsigned() as usize);
         let chunk = bytes.get_mut(done..done + count).ok_or(Errno::INVAL)?;
         match rustix::io::pread(fd.as_fd(), chunk, at) {
             Ok(0) => return Err(Errno::IO),

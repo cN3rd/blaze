@@ -281,7 +281,7 @@ impl Verified<'_> {
 }
 
 fn check_size(bytes: &[u8], pinned: u64) -> Result<(), NativeError> {
-    let got = (bytes.len() as u64);
+    let got = bytes.len() as u64;
     if got != pinned {
         return Err(NativeError::Size { pinned, got });
     }

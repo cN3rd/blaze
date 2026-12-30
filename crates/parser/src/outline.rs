@@ -242,7 +242,7 @@ mod tests {
         for _ in 0..4000 {
             let mut input = Input::with_capacity(40);
             for _ in 0..(rng.next_u64() as usize % (40)) {
-                match kinds[(rng.next_u64() as usize % (kinds.len()))] {
+                match kinds[rng.next_u64() as usize % (kinds.len())] {
                     IDENT if (rng.next_u64() as usize % (4)) == 0 =>
                         input.push_ident(SyntaxKind::BUILTIN_KW, Edition::CURRENT),
                     IDENT => input.push_ident(IDENT, Edition::CURRENT),

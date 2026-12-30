@@ -97,7 +97,7 @@ impl ShardedIndex {
 
     #[inline(always)]
     pub fn shard(hash: u64) -> usize {
-        ((hash >> (64 - PREFIX_BITS)) as usize)
+        (hash >> (64 - PREFIX_BITS)) as usize
     }
 
     pub fn len(&self) -> usize {

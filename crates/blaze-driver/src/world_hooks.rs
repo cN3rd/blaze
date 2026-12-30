@@ -164,8 +164,8 @@ impl ConstCallDecision {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConstCallDecision, FnAuthority, FrontFunction};
-    use blaze_air::const_eval_seam::{ConstPurityVerdict, ConstUsingCaps};
+    use super::{FnAuthority, FrontFunction};
+    use blaze_air::const_eval_seam::ConstUsingCaps;
     use blaze_typeck::{Mutbl, Name, UsingParam};
 
     fn function<P>(authority: &FnAuthority<P>) -> FrontFunction<'_, P> {

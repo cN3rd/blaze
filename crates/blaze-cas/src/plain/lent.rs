@@ -194,11 +194,11 @@ fn two_values_parts(
     TwoValues {
         key: key.0,
         tag,
-        len: parts.iter().try_fold(0u64, |len, part| len.checked_add((part.len() as u64))),
+        len: parts.iter().try_fold(0u64, |len, part| len.checked_add(part.len() as u64)),
         held_tag,
         held_len: (held_bytes.len() as u64),
         held,
-        differs_at: first_difference_parts(held_bytes, parts).map(|at| (at as u64)),
+        differs_at: first_difference_parts(held_bytes, parts).map(|at| at as u64),
     }
 }
 
@@ -560,11 +560,11 @@ impl PutAt {
     ) -> Result<&'a [u8], LentError> {
         match self.place {
             Place::Chunk(chunk) => chunks
-                .get((chunk as usize))
+                .get(chunk as usize)
                 .and_then(|blocks| blocks.get((self.block as usize)..))
-                .and_then(|blocks| block_bytes(blocks, (self.len as usize))),
+                .and_then(|blocks| block_bytes(blocks, self.len as usize)),
             Place::Shared { slab, .. } => shared
-                .get((slab as usize))
+                .get(slab as usize)
                 .and_then(|arena| arena.bytes(u32::MAX, self.block, self.len)),
         }
         .ok_or_else(|| missing("reading a published put"))
@@ -828,8 +828,8 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
             // Marked before the lend: this chunk, or this shared arena, is kept to the `Lent`'s
             // end (`lend`'s contract).
             let flag = match at.place {
-                Place::Chunk(chunk) => inner.buffers.lent.get_mut((chunk as usize)),
-                Place::Shared { slab, .. } => inner.buffers.shared_lent.get_mut((slab as usize)),
+                Place::Chunk(chunk) => inner.buffers.lent.get_mut(chunk as usize),
+                Place::Shared { slab, .. } => inner.buffers.shared_lent.get_mut(slab as usize),
             }.ok_or_else(|| missing("pinning a lent record"))?;
             *flag = true;
             let shared = matches!(at.place, Place::Shared { .. });
@@ -1077,7 +1077,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
                 let at = PutAt { place, block, len, tag, namespace, refresh: false, order: inner.buffers.order.len() };
                 inner.puts.insert(key.0.0, at);
                 {  inner.buffers.order.push(key.0.0); }
-                inner.uncommitted_bytes += (bytes.len() as u64);
+                inner.uncommitted_bytes += bytes.len() as u64;
             }
             Ok(items.len())
         }
@@ -1153,7 +1153,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
                 let block = inner.buffers.shared.last().ok_or_else(|| missing("appending to a shared slab"))?.append(parts, total)?;
                 (slab, block)
             };
-            *inner.buffers.shared_pending.get_mut((slab as usize)).ok_or_else(|| missing("counting pending puts"))? += 1;
+            *inner.buffers.shared_pending.get_mut(slab as usize).ok_or_else(|| missing("counting pending puts"))? += 1;
             inner.counts.arena_bytes = inner.counts.arena_bytes.saturating_add((need as u64) * 16);
             inner.counts.held_bytes += (need as u64) * 16;
             inner.counts.copied += 1;
@@ -1297,7 +1297,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
         if kept.is_none() {
             {  inner.buffers.order.push(name.0.0); }
         }
-        inner.uncommitted_bytes += (POINTER_LEN as u64);
+        inner.uncommitted_bytes += POINTER_LEN as u64;
         Ok(Put::Written)
     }
 
@@ -1511,7 +1511,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
         *sealed = upto;
         puts.retain(|_, at| match at.place {
             Place::Chunk(chunk) => {
-                keep_lent_keys && chunks.get((chunk as usize)).is_some_and(|c| c.capacity() > 0)
+                keep_lent_keys && chunks.get(chunk as usize).is_some_and(|c| c.capacity() > 0)
             }
             Place::Shared { .. } => false,
         });
@@ -1594,7 +1594,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
                     if *inner
                         .buffers
                         .shared_pending
-                        .get((slab as usize))
+                        .get(slab as usize)
                         .ok_or_else(|| missing("checking pending puts"))?
                         != 0
                     {
@@ -1614,7 +1614,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
             // to puts and skipped by a retry, with the newest slab still pending.
             let mut rest = entries.as_slice();
             while let Some(first) = rest.first() {
-                let slab = (first.slab as usize);
+                let slab = first.slab as usize;
                 let count = rest.iter().take_while(|entry| entry.slab == first.slab).count();
                 let (run, tail) = rest.split_at(count);
                 let pending = inner.buffers.shared_pending.get_mut(slab).ok_or_else(|| missing("closing pending puts"))?;

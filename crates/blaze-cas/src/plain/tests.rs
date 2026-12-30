@@ -59,9 +59,9 @@ use super::{
 };
 use crate::{Key, must_err, must_ok, must_some};
 
-const HEADER_BYTES: u64 = (HEADER as u64);
-const ENTRY_BYTES: u64 = (ENTRY as u64);
-const FOOTER_BYTES: u64 = (FOOTER as u64);
+const HEADER_BYTES: u64 = HEADER as u64;
+const ENTRY_BYTES: u64 = ENTRY as u64;
+const FOOTER_BYTES: u64 = FOOTER as u64;
 
 /// A tag no store owns: the test's own asks (a clock, a listing).
 const OWN: u64 = 1 << 60;
@@ -184,11 +184,11 @@ impl Meter {
         if !self.on || !segment {
             return;
         }
-        let piece = (tag.0 as u32);
+        let piece = tag.0 as u32;
         if piece >= 2 * INDEX_PIECE {
             return;
         }
-        let len = (bytes.len() as u64);
+        let len = bytes.len() as u64;
         if piece >= INDEX_PIECE {
             self.flying.insert(tag.0, (len, true));
             self.index_alive += len;
@@ -801,7 +801,7 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
                 return None;
             }
             let at = usize::try_from(slot.manifest_at).expect("integer must fit");
-            let bytes = log.get(at..at.checked_add((slot.manifest_len as usize))?)?;
+            let bytes = log.get(at..at.checked_add(slot.manifest_len as usize)?)?;
             if blaze_ids::crc32c::crc32c(bytes) != slot.manifest_crc {
                 return None;
             }
@@ -2366,8 +2366,8 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed() {
 }
 
 fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
-    let count = (tape.int_in(0..=60u32, "records") as usize);
-    let namespace = writes()[(tape.int_in(0..=2u32, "namespace") as usize)];
+    let count = tape.int_in(0..=60u32, "records") as usize;
+    let namespace = writes()[tape.int_in(0..=2u32, "namespace") as usize];
     {
         let mut given = must_ok(
             {
@@ -2608,7 +2608,7 @@ impl TierWorld {
             keys.extend_from_slice(&self.rows[i].keys);
             self.gone.insert(self.rows[i].id);
         }
-        let overhead = ((HEADER + FOOTER) as u64);
+        let overhead = (HEADER + FOOTER) as u64;
         let out = len.saturating_sub(dead).saturating_sub(((picked.len() as u64) - 1) * overhead).max(overhead);
         // THE CAP, where the store checks it (`copy_live`, before a byte of the copy is
         // written): a copy past it is refused.
@@ -2653,7 +2653,7 @@ impl TierWorld {
             return Err(format!("after cleanup {}, {} segments of {bytes} bytes, past the bound {}", self.cleanups, self.rows.len(), tiers.segments_most(bytes)));
         }
         // Every committed record is readable, once, and nothing else is.
-        self.held.resize((self.next_key as usize), 0);
+        self.held.resize(self.next_key as usize, 0);
         self.held.fill(0);
         let mut held = 0;
         for key in self.rows.iter().flat_map(|it| it.keys.iter()) {
@@ -3691,7 +3691,7 @@ fn a_ranged_index_probe_finds_every_key_in_few_reads() {
 fn a_hundred_thousand_row_gets_use_a_small_probe_bound() {
     const ROWS: u32 = 100_000;
     let run = run_of(ROWS);
-    let count = (ROWS as usize);
+    let count = ROWS as usize;
     let prefix_at = |i: usize| blaze_format::rows::prefix(&run[i * ENTRY..i * ENTRY + 8]);
     // Exact-division control from 75ce877461: five guesses, a 16-row fence, then bisection.
     // The key's known rank gives the result of each comparison without another lookup.
@@ -3783,7 +3783,7 @@ impl Builder {
         let mut it = Statement {
             namespace,
             segment: SegmentId(described.digest),
-            len: must_ok(SegmentLen::new((bytes.len() as u64)), "valid segment length"),
+            len: must_ok(SegmentLen::new(bytes.len() as u64), "valid segment length"),
             toolchain: ContentId([7; 32]),
             records: described.count,
             tier: Tier::Top,
@@ -3857,7 +3857,7 @@ fn published(source: &LocalDir, builder: &Builder, root: &Global) -> (Vec<u8>, C
     let (seg, bytes) = must_some(ci.core().segment(committed.segments[0]), "committed segment present");
     let bytes = must_some(bytes, "segment mapped").to_vec();
     let values: Vec<Vec<u8>> = (0..8).map(value).collect();
-    let records: Vec<(RecordRef, &[u8])> = (0..8).map(|n| (RecordRef { tag: TAG, key: key(n).0 }, &values[(n as usize)][..])).collect();
+    let records: Vec<(RecordRef, &[u8])> = (0..8).map(|n| (RecordRef { tag: TAG, key: key(n).0 }, &values[n as usize][..])).collect();
     let mut sealed = Vec::new();
     must_ok(seal_segment(Namespace::PUBLIC, &records, &mut sealed), "seal segment");
     assert_eq!(sealed, bytes, "seal_segment and the commit wrote different bytes for the same records");
@@ -4477,7 +4477,7 @@ fn lanes(
             put.clear();
             for turn in 0..workers {
                 let w = (turn + round + (seed as u32)) % workers;
-                let lane = ids[(w as usize)];
+                let lane = ids[w as usize];
                 let keys = (0..3).map(|i| w * 10_000 + round * 10 + i);
                 for n in keys.chain([SHARED + round]) {
                     // Matched by variant: `matches!` left the must-handle `PutError` live on every

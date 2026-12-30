@@ -261,7 +261,7 @@ pub trait HotSchemaFacts: SchemaFacts {
 /// Lowers a `#[blaze::hot_state]` ground struct `root` into a deterministic [`HotTypeSchema`].
 ///
 /// Refuses non-struct types and structs without `#[blaze::hot_state]` loudly (Rule 3).
-pub fn build_hot_type_schema<'a, F: HotSchemaFacts>(
+pub fn build_hot_type_schema<F: HotSchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
@@ -271,7 +271,7 @@ pub fn build_hot_type_schema<'a, F: HotSchemaFacts>(
 
 /// Lowers any ground struct `root` (e.g. a GPU uniform buffer or comptime-reflected state struct)
 /// into a deterministic [`HotTypeSchema`] without requiring `#[blaze::hot_state]`.
-pub fn build_reflected_struct_schema<'a, F: HotSchemaFacts>(
+pub fn build_reflected_struct_schema<F: HotSchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
@@ -279,7 +279,7 @@ pub fn build_reflected_struct_schema<'a, F: HotSchemaFacts>(
     build_struct_schema_inner(facts, tys, root, false)
 }
 
-fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
+fn build_struct_schema_inner<F: HotSchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
@@ -474,7 +474,7 @@ impl<'s> HotSchemaDiff<'s> {
 
 // Index full names because field IDs can collide. Keep declaration indices
 // for output ordering and validate both sides, including newly added fields.
-fn field_index<'a, 's>(
+fn field_index<'s>(
     schema: &'s HotTypeSchema,
 ) -> Result<CapVec<(&'s str, usize)>, HotSchemaError> {
     let mut names = CapVec::new();
@@ -491,7 +491,7 @@ fn field_index<'a, 's>(
 
 /// Diffs `old` and `new` [`HotTypeSchema`]s field-by-field by field name (declaration order of
 /// `new`, followed by removed fields from `old`), returning a deterministic [`HotSchemaDiff`].
-pub fn diff_hot_schemas<'a, 's>(
+pub fn diff_hot_schemas<'s>(
     old: &'s HotTypeSchema,
     new: &'s HotTypeSchema,
 ) -> Result<HotSchemaDiff<'s>, HotSchemaError> {

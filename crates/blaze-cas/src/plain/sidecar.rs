@@ -89,7 +89,7 @@ pub(crate) struct SidecarRecord(CapVec<u8>);
 
 impl SidecarRecord {
     fn copy_frame(bytes: &[u8]) -> Self {
-        {  Self(<[_]>::to_vec(bytes)) }
+        Self(<[_]>::to_vec(bytes))
     }
 
     pub(crate) fn new() -> Self {
@@ -164,7 +164,7 @@ impl SidecarBuilder {
     }
 
     pub(crate) fn new(count: u32) -> Self {
-        Self::with_width((count as usize), Width::Eight)
+        Self::with_width(count as usize, Width::Eight)
     }
 
     pub(crate) fn with_width(count: usize, width: Width) -> Self {
@@ -576,7 +576,7 @@ impl SealedAccel<'_> {
             let Some(row) = slot
                 .checked_mul(4)
                 .and_then(|at| read_u32(self.rows, at))
-                .map(|row| (row as usize))
+                .map(|row| row as usize)
                 .filter(|&row| row < self.count)
             else {
                 return IndexProbe::Sorted(format::find(run, &key.0));
@@ -865,7 +865,7 @@ impl ReverseIndex {
         for key in body.chunks_exact(32).filter_map(crate::prefix::<32>) {
             self.postings.entry(*key).or_insert(Witnesses::One(filter)).add(filter);
         }
-        self.bytes += (record.len() as u64);
+        self.bytes += record.len() as u64;
         self.frames.insert(filter.0, frame);
     }
 
@@ -878,7 +878,7 @@ impl ReverseIndex {
         };
         count();
         let Some(frame) = self.frames.remove(&filter.0) else { return };
-        self.bytes -= (frame.as_slice().len() as u64);
+        self.bytes -= frame.as_slice().len() as u64;
         let Some(body) = frame.as_slice().get(RECORD_HEADER..) else { return };
         for key in body.chunks_exact(32).filter_map(crate::prefix::<32>) {
             count();
@@ -964,7 +964,7 @@ impl SidecarIndex {
     }
 
     pub(crate) fn set_mapping(&mut self, map: Mapping) {
-        self.mapped_bytes = (map.bytes().len() as u64);
+        self.mapped_bytes = map.bytes().len() as u64;
         self.mapping = Some(map);
     }
 
@@ -1050,7 +1050,7 @@ impl SidecarIndex {
             SidecarRecord::copy_frame(bytes)
         };
         let owned = Arc::new_in(SidecarOwned { record, layout }, SIDECAR_ALLOC);
-        self.live_bytes += (layout.record_len as u64);
+        self.live_bytes += layout.record_len as u64;
         self.entries.insert(digest.0, SnapshotSidecar::Owned(owned));
         self.missing_sidecar_segs.remove(&digest.0);
         if layout.flags & FLAG_SEALED_ACCEL == 0 && mapped(format::segment_id(&digest)) {
@@ -1060,8 +1060,8 @@ impl SidecarIndex {
 
     fn record_len(entry: &SnapshotSidecar) -> u64 {
         match entry {
-            SnapshotSidecar::Mapped(layout) => (layout.record_len as u64),
-            SnapshotSidecar::Owned(owned) => (owned.layout.record_len as u64),
+            SnapshotSidecar::Mapped(layout) => layout.record_len as u64,
+            SnapshotSidecar::Owned(owned) => owned.layout.record_len as u64,
         }
     }
 
@@ -1341,7 +1341,7 @@ mod tests {
             builder.insert(&root.0);
             builder.insert(&leaf);
             let combined = builder.finish(&digest).with_reach(root, &[], &leaf);
-            total += (combined.as_slice().len() as u64);
+            total += combined.as_slice().len() as u64;
             index.insert_owned(combined, |_| false);
             assert_eq!(index.live_bytes(), total);
             let owned = match index.entries.get(&digest.0) {
@@ -1360,7 +1360,7 @@ mod tests {
             let digest = root_filter_digest(&ContentId([n; 32]));
             let filter = must_some(index.raw_record_digest(&digest), "filter");
             let reverse = must_some(index.reverse_frame(&digest), "reverse");
-            total -= ((filter.len() + reverse.len()) as u64);
+            total -= (filter.len() + reverse.len()) as u64;
             let before = index.posting_work();
             index.discard(&digest);
             assert_eq!(index.posting_work() - before, work);
@@ -1532,7 +1532,7 @@ mod tests {
         index.index_manifest(&[seg, other], &[]);
         let stale = must_some(index.snapshot_ref(&seg, false), "snapshot before repair");
         let shared = index.shared_mapped();
-        let repaired_len = (sealed.as_slice().len() as u64);
+        let repaired_len = sealed.as_slice().len() as u64;
         index.insert_owned(sealed, |_| true);
         assert!(matches!(
             stale.probe_segment(shared.as_ref(), run.as_slice(), &key),

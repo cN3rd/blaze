@@ -793,7 +793,7 @@ impl<'g> Host<'g> {
             }
             Call::Cwd => self.reply(Answer::Value { value: grants.mounts.cwd() }),
             Call::Clock { which } => {
-                let ns = if (self.plant == HostPlant::HostClock) {
+                let ns = if self.plant == HostPlant::HostClock {
                     self.now.0
                 } else {
                     match which {
@@ -973,7 +973,7 @@ impl<'g> Host<'g> {
         let Some(r) = self.grants.roots.get(root) else {
             return self.crashed(Crash::Order { got: CallKind::Look });
         };
-        let ignore_globs = (self.plant == HostPlant::OutsideAnswered);
+        let ignore_globs = self.plant == HostPlant::OutsideAnswered;
         let work = &mut self.work;
         let Ok(rel) = RelPath::from_bytes(&work.scratch, u32::MAX) else {
             return self.crashed(Crash::Order { got: CallKind::Look });

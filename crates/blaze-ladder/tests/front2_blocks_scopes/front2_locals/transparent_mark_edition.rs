@@ -233,7 +233,7 @@ impl SourceTexts<'static> for TransparentEditionRunner {
         }
     }
 
-    fn run_proc_macro<'b>(
+    fn run_proc_macro(
         &self,
         _: usize,
         def: &MacroDefinition,

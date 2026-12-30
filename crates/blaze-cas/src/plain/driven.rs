@@ -397,7 +397,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::
             .files
             .get(&placed.file)
             .ok_or(StoreError::Unfinished { what: "opening a mapped segment for pread" })?;
-        let len = (placed.len as usize);
+        let len = placed.len as usize;
         out.try_reserve_exact(len.saturating_sub(out.len())).map_err(|e| StoreError::Io {
             doing: "allocating a record for pread",
             file: StoreFile::Segment { id: seg_id },
@@ -987,7 +987,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
                 most: (super::core::ROOT_KEYS_MOST as u64),
             });
         }
-        self.core.count_root_probes((keys.len() as u64));
+        self.core.count_root_probes(keys.len() as u64);
         for key in keys {
             if own(key) || self.get_hinted_for(key, None, ReadPurpose::RootDependency)?.is_some() {
                 continue;

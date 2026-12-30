@@ -53,7 +53,7 @@ const REST_WORD_COUNT: u32 = 4;
 /// Number of 64-bit words in a partial-move field-flags bitset (`rest` / `Held::Moved`).
 /// Shared between `lay_state` and `walk/moves.rs` so coroutine state reservations and stack slots
 /// always agree in size.
-pub const REST_WORDS: usize = (REST_WORD_COUNT as usize);
+pub const REST_WORDS: usize = REST_WORD_COUNT as usize;
 
 /// Byte size of one partial-move field-flags bitset (`REST_WORDS * 8` = 32 bytes, 8-byte aligned).
 pub const REST_BYTES: u32 = REST_BITS / 8;
@@ -395,7 +395,7 @@ pub fn lay_state_with_conflicts(
 /// whenever the walk (`Walk::scan_flags`) may allocate an 8-byte partial-move field-flags word
 /// (`rest` / `KeptFlags`) for that binding (field/tuple-field/deref place move, struct update base,
 /// match/let destructuring scrutinee, or non-whole closure/async capture).
-pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked: &blaze_typeck::Checked<'_>) -> Vec<bool> {
+pub fn may_partial_move_bindings(body: &blaze_typeck::BodyView<'_>, checked: &blaze_typeck::Checked<'_>) -> Vec<bool> {
     use blaze_typeck::{Expr, ExprId, Stmt, UnOp};
 
     let mut out = Vec::with_capacity(body.pats.len());
@@ -462,7 +462,7 @@ pub fn may_partial_move_bindings<'a>(body: &blaze_typeck::BodyView<'_>, checked:
 /// the walk (`own_scrutinee`, `move_temp_field`, `move_temp_box`, `take_temp_field`) may allocate
 /// an 8-byte partial-move field-flags word (`rest` / `Held::Moved`) for a temporary value of that
 /// expression.
-pub fn may_partial_move_temps<'a>(body: &blaze_typeck::BodyView<'_>) -> Vec<bool> {
+pub fn may_partial_move_temps(body: &blaze_typeck::BodyView<'_>) -> Vec<bool> {
     use blaze_typeck::{Expr, ExprId, Pat, Stmt, UnOp};
 
     let mut out = Vec::with_capacity(body.exprs.len());

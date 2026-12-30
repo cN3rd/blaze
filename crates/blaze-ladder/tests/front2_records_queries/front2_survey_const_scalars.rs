@@ -11,7 +11,6 @@
 //! 754-2008 "binary64", so `0.5` is its bits. Both constants are values the program may use.
 
 
-use crate::test_assert::Must;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::Front2Program;

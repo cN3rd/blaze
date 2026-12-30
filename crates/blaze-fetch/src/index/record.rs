@@ -204,7 +204,7 @@ impl Table {
     }
 
     pub(crate) fn str(&self, span: Span) -> &str {
-        let start = (span.at as usize);
+        let start = span.at as usize;
         self.strings
             .as_str()
             .get(start..)
@@ -227,7 +227,7 @@ impl Table {
         };
         // Name and validator are outside the file's byte limit. Check the
         // complete allocation before appending either to the string pool.
-        let mut body = (HEADER as u64);
+        let mut body = HEADER as u64;
         for (count, width) in [
             (order.len(), VERSION_ROW),
             (self.deps.len(), DEP_ROW),
@@ -235,7 +235,7 @@ impl Table {
             (self.values.len(), VALUE),
             (self.strings.len(), 1),
         ] {
-            body = body.saturating_add((count as u64).saturating_mul((width as u64)));
+            body = body.saturating_add((count as u64).saturating_mul(width as u64));
         }
         let validator_len = validator.map_or(0, str::len);
         if validator_len > MAX_VALIDATOR_BYTES {
@@ -244,7 +244,7 @@ impl Table {
                 most: (MAX_VALIDATOR_BYTES as u64),
             });
         }
-        let total = body.saturating_add((name.len() as u64)).saturating_add((validator_len as u64));
+        let total = body.saturating_add(name.len() as u64).saturating_add(validator_len as u64);
         let most = MAX_RECORD_BYTES;
         if total > most {
             return Err(Bad::TooLarge { len: total, most });
@@ -278,7 +278,7 @@ impl Table {
         out.extend_from_slice(&total.to_le_bytes());
         out.extend_from_slice(&[0; 8]);
         for at in order {
-            let row = self.versions.get(((*at) as usize)).ok_or(Bad::TooLarge {
+            let row = self.versions.get((*at) as usize).ok_or(Bad::TooLarge {
                 len: u64::from(*at) + 1,
                 most: (self.versions.len() as u64),
             })?;
@@ -415,7 +415,7 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 impl<'r> IndexView<'r> {
     /// `bytes` as a record, every offset, run and code in it checked now.
     pub fn open(bytes: &'r [u8]) -> Result<IndexView<'r>, ViewRefused> {
-        let len = (bytes.len() as u64);
+        let len = bytes.len() as u64;
         if bytes.len() < HEADER {
             return Err(ViewRefused::Short { len, wanted: (HEADER as u64) });
         }
@@ -451,7 +451,7 @@ impl<'r> IndexView<'r> {
         }
         let start = bytes
             .len()
-            .checked_sub((strings as usize))
+            .checked_sub(strings as usize)
             .ok_or(ViewRefused::Short { len, wanted })?;
         let pool = bytes.get(start..).ok_or(ViewRefused::Short { len, wanted })?;
         // The public refusal identifies the string pool as a whole and carries no offset.
@@ -593,7 +593,7 @@ impl<'r> IndexView<'r> {
 
     /// How many versions the file has.
     pub fn len(&self) -> usize {
-        (self.versions as usize)
+        self.versions as usize
     }
 
     pub fn is_empty(&self) -> bool {

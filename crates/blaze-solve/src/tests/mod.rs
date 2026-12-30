@@ -105,7 +105,7 @@ fn prefilter_case(t: &Tape) -> Result<(), Broke> {
 
     let len = t.index(300, "impls");
     let alphabet = 1 + t.below(4, "alphabet");
-    let byte = |t: &Tape| -> u8 { (t.below(alphabet + 1, "byte") as u8) };
+    let byte = |t: &Tape| -> u8 { t.below(alphabet + 1, "byte") as u8 };
     let mut fps: Vec<Fingerprint> = Vec::new();
     for _ in 0..len {
         let mut fp = [0u8; WIDTH];
@@ -226,8 +226,8 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
             let kind = if i == 0 || t.below(5, "portable kind") == 0 {
                 match t.below(4, "portable leaf") {
                     0 => TyKind::Bool,
-                    1 => TyKind::Param((t.below(8, "type parameter") as u32)),
-                    2 => TyKind::ConstParam((t.below(8, "const parameter") as u32)),
+                    1 => TyKind::Param(t.below(8, "type parameter") as u32),
+                    2 => TyKind::ConstParam(t.below(8, "const parameter") as u32),
                     _ => TyKind::Never,
                 }
             } else {
@@ -236,8 +236,8 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
                     0 => TyKind::Ref(child(), child(), Mutbl::Not),
                     1 => TyKind::Array(child(), child()),
                     _ => {
-                        let start = (lists.len() as u32);
-                        let count = (t.below(3, "portable list length") as u32);
+                        let start = lists.len() as u32;
+                        let count = t.below(3, "portable list length") as u32;
                         for _ in 0..count {
                             lists.push(child());
                         }

@@ -1623,7 +1623,7 @@ pub struct ItemIndex(pub u32);
 impl ItemIndex {
     /// As an index of a slice.
     pub fn at(self) -> usize {
-        (self.0 as usize)
+        self.0 as usize
     }
 }
 

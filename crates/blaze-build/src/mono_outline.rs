@@ -177,7 +177,7 @@ pub struct MonoOutlinePlan {
     pub stats: MonoOutlineStats,
 }
 
-impl<'a> MonoOutlinePlan {
+impl MonoOutlinePlan {
     pub fn empty_in() -> Self {
         Self { regions: CapVec::new(), stats: MonoOutlineStats::default() }
     }
@@ -341,7 +341,7 @@ pub(crate) fn outline_available(
 
 /// Analyzes the executable body and plans maximal monomorphic regions to
 /// outline from this generic function. Pure, iterative, zero hardcoded trait names.
-pub fn plan_mono_outlines<'a>(
+pub fn plan_mono_outlines(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     sig: &FnSig<'_>,
     opts: &OutlineOpts<'_>,
@@ -1473,7 +1473,7 @@ fn parameter_drops_preserved(params: &[PatId], pat_copy: &[u8], in_live: &[u8]) 
 }
 
 #[expect(clippy::too_many_arguments, reason = "pure sans-IO live-in & drop-order validator")]
-fn collect_root_suffix_live_ins<'a>(
+fn collect_root_suffix_live_ins(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     prefix_stmts: &[blaze_typeck::StmtId],

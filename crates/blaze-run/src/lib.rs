@@ -97,7 +97,7 @@ pub struct SlotId(pub u32);
 
 impl SlotId {
     pub const fn index(self) -> usize {
-        (self.0 as usize)
+        self.0 as usize
     }
 }
 

@@ -421,7 +421,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             if ex.cached(x).is_some() {
                 continue;
             }
-            let mut x_res = self.ty.shallow_resolve(x);
+            let x_res = self.ty.shallow_resolve(x);
             let v = self.ty.view(x_res);
             if !expanded {
                 stack.push((x, true));

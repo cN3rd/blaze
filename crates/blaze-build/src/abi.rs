@@ -116,7 +116,7 @@ pub fn check_c_hfa_args(inputs: &[Pass]) -> Result<(), &'static str> {
 /// Builds the lowered signature of passes `inputs` (with optional [`blaze_lir::func::ParamFactsRec`]
 /// bitmasks `ptr_facts`, indexed by `inputs`) and `ret`: a result pointer first (Rust's plain
 /// pointer, C's `sret`), then each input's registers.
-pub(crate) fn sig_scratch<'a>(
+pub(crate) fn sig_scratch(
     inputs: &[Pass],
     ptr_facts: &[u8],
     ret: Pass,

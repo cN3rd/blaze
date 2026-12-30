@@ -36,7 +36,7 @@ fn keep(store: &DirStore, base: blaze_ids::ContentId, package: &Package, produce
     Ok(())
 }
 
-fn find<'a>(store: &DirStore, base: &blaze_ids::ContentId, package: &Package, edition: Edition) -> Result<Option<Produced>, RecordError> {
+fn find(store: &DirStore, base: &blaze_ids::ContentId, package: &Package, edition: Edition) -> Result<Option<Produced>, RecordError> {
     let results = table::open(store, table::crate_name(package))?;
     let verdicts = table::Verdicts::of(&results);
     results.find(store, base, package, &verdicts, Some(CALL_FILE_SHOWN), edition)

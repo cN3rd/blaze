@@ -160,7 +160,7 @@ fn one_edit_commits_only_the_new_leaf_index_and_root() {
             let start = must_ok(u32::try_from(slot), "slot") * width;
             let count = if slot == 0 { 1 } else { width };
             {
-                let mut keys = Vec::with_capacity((count as usize));
+                let mut keys = Vec::with_capacity(count as usize);
                 for n in start..start + count {
                     must_ok(store.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put leaf");
                     keys.push(key(n));

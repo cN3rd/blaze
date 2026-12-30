@@ -1035,7 +1035,7 @@ impl GcOutcome {
             ("dry_run", Value::Bool(dry_run)),
             ("retained_hashes", json_hashes(&self.retained_hashes)),
             ("evicted_hashes", json_hashes(&self.evicted_hashes)),
-            ("evicted_generations", json_number((self.evicted_generations as u64))),
+            ("evicted_generations", json_number(self.evicted_generations as u64)),
         ])
     }
 }

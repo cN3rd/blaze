@@ -17,7 +17,7 @@ use blaze_scope::body_macros::Prepares;
 use blaze_scope::expansion_records::{self, Directory, ExpansionPayload, ExpansionRecord, Split};
 use blaze_scope::graph::Sysroot;
 use blaze_scope::package_path::PackagePath;
-use blaze_scope::resolve::{At, CrateInput, Names, SourceTexts, aligned, resolve_crates};
+use blaze_scope::resolve::{At, CrateInput, SourceTexts, aligned, resolve_crates};
 use blaze_scope::task::Serial;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::Edition;
@@ -67,7 +67,7 @@ impl<'s, 't: 's> SourceTexts<'s> for Files<'t> {
         (krate == 2).then(|| CrateItemKey(ContentId::of("fixture proc macro", identity.as_bytes())))
     }
 
-    fn run_proc_macro<'a>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         if Some(def.site().krate) != self.proc_macro_key(2) {
             return Err(refused);

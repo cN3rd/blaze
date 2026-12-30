@@ -208,7 +208,7 @@ impl<A: Allocator> EliasFano<A> {
     }
 
     fn encode_values<T: Copy + Into<u64>>(values: &[T], alloc: A) -> Result<Self, Error> {
-        let count = (values.len() as u64);
+        let count = values.len() as u64;
         for (i, (&a, &b)) in values.iter().zip(values.iter().skip(1)).enumerate() {
             if a.into() > b.into() {
                 return Err(Error::Unsorted { index: i + 1 });
@@ -253,7 +253,7 @@ impl<A: Allocator> EliasFano<A> {
                 for (i, value) in block.iter().enumerate() {
                     let delta = (*value).into() - base;
                     write_low(low, usize::from(layout.width), i, delta)?;
-                    let bit = usize::try_from((delta >> layout.width)).map_err(Error::Narrow)? + i;
+                    let bit = usize::try_from(delta >> layout.width).map_err(Error::Narrow)? + i;
                     *high.get_mut(bit / 8).ok_or(Error::InvalidLayout)? |= 1 << (bit % 8);
                 }
             }
@@ -288,7 +288,7 @@ impl BlockView<'_> {
             return None;
         }
         if self.high.is_empty() {
-            return self.base.checked_add(self.layout.stride.checked_mul((index as u64))?);
+            return self.base.checked_add(self.layout.stride.checked_mul(index as u64)?);
         }
         let upper = select_high(self.high, index)?.checked_sub(index)?;
         let width = usize::from(self.layout.width);
@@ -344,7 +344,7 @@ impl<'a> EliasFanoView<'a> {
         if bytes.len() < HEADER || crate::prefix::<8>(bytes) != Some(MAGIC) {
             return Err(Error::InvalidHeader);
         }
-        let len = usize::try_from((read_u64(bytes, 8).ok_or(Error::InvalidHeader)?))
+        let len = usize::try_from(read_u64(bytes, 8).ok_or(Error::InvalidHeader)?)
             .map_err(Error::Narrow)?;
         let payload = directory_end(len)?;
         if payload > bytes.len() {
@@ -358,7 +358,7 @@ impl<'a> EliasFanoView<'a> {
             let last = read_u64(bytes, entry + 8).ok_or(Error::InvalidLayout)?;
             let offset = read_u64(bytes, entry + 16).ok_or(Error::InvalidLayout)?;
             let uniform = offset & UNIFORM != 0;
-            let offset = usize::try_from((offset & !UNIFORM)).map_err(Error::Narrow)?;
+            let offset = usize::try_from(offset & !UNIFORM).map_err(Error::Narrow)?;
             let span = last.checked_sub(base).ok_or(Error::InvalidValues)?;
             if b != 0 && base < previous {
                 return Err(Error::InvalidValues);
@@ -409,7 +409,7 @@ impl<'a> EliasFanoView<'a> {
         let payload = HEADER + crate::ceil_ratio(self.len, BLOCK) * DIRECTORY;
         let offset = read_u64(self.bytes, entry + 16)?;
         let layout = Layout::new(span, count, offset & UNIFORM != 0)?;
-        let start = match usize::try_from((offset & !UNIFORM)) {
+        let start = match usize::try_from(offset & !UNIFORM) {
             Ok(relative) => payload.checked_add(relative)?,
             Err(_) => return None,
         };
@@ -493,7 +493,7 @@ mod tests {
             for (i, value) in values[..n].iter_mut().enumerate() {
                 *value = if n < 2 { u64::MAX } else {
                     let scaled = (i as u128) * u128::from(u64::MAX);
-                    let divisor = ((n - 1) as u128);
+                    let divisor = (n - 1) as u128;
                     must_ok(u64::try_from(scaled / divisor), "scaled offset")
                 };
             }
@@ -707,7 +707,7 @@ mod tests {
             {
                 let alloc = erased.clone();
                 let mut bytes = <[_]>::to_vec(encoded.as_bytes());
-                let len = (bytes.len() as u64);
+                let len = bytes.len() as u64;
                 let at = must_ok(usize::try_from(tape.below(len, "elias_fano corrupt byte")), "byte index");
                 bytes[at] ^= 1 << tape.below(8, "elias_fano corrupt bit");
                 // Some mutations encode another valid monotone sequence. Every

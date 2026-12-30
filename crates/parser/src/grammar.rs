@@ -40,7 +40,7 @@ mod types;
 
 use crate::{
     SyntaxKind::{
-        self, ABI, ASSOC_ITEM_LIST, AS_KW, BLOCK_EXPR, COLON, COMMA, CRATE_KW, DEFER_EXPR, EOF,
+        self, ABI, ASSOC_ITEM_LIST, AS_KW, BLOCK_EXPR, COLON, CRATE_KW, DEFER_EXPR, EOF,
         ERRDEFER_EXPR, ERROR, EXTERN_ITEM_LIST, EXTERN_KW, FOR_EXPR, IDENT, IF_EXPR, INT_NUMBER,
         IN_KW, ITEM_LIST, LAZY_BODY, LET_KW, LIFETIME, LIFETIME_IDENT, LOOP_EXPR, L_BRACK, L_CURLY,
         L_PAREN, MATCH_ARM_LIST, MATCH_EXPR, NAME, NAME_REF, PUB_KW, RECORD_EXPR_FIELD_LIST,
@@ -384,7 +384,7 @@ fn opt_visibility_inner<S: Sink>(p: &mut Parser<'_, S>, in_tuple_field: bool) ->
 
 #[cfg(test)]
 pub(crate) const TUPLE_FIELD_IS_CASES: &[(&str, &[SyntaxKind])] = {
-    use SyntaxKind::{MACRO_TYPE, PAREN_TYPE, PATH_TYPE, PATTERN_TYPE};
+    use SyntaxKind::{MACRO_TYPE, PATH_TYPE};
     &[
         ("struct S(pub(crate) is);", &[VISIBILITY_INNER, PATH_TYPE]),
         ("struct S(pub(crate) is<T>);", &[VISIBILITY_INNER, PATH_TYPE, PATH_TYPE]),

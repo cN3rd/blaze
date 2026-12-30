@@ -49,7 +49,7 @@ fn remap_width(n: usize) -> usize {
 
 fn reduce(hash: u64, size: usize) -> usize {
     // The high product is strictly less than size for nonempty tables.
-    usize::try_from(((u128::from(hash) * (size as u128)) >> 64)).unwrap_or(usize::MAX)
+    usize::try_from((u128::from(hash) * (size as u128)) >> 64).unwrap_or(usize::MAX)
 }
 
 fn key_hash(key: &[u8; 32]) -> (u64, u64) {
@@ -59,8 +59,8 @@ fn key_hash(key: &[u8; 32]) -> (u64, u64) {
 
 fn bucket(hash: u64, seed: u32, buckets: usize) -> usize {
     let x = mix(hash ^ u64::from(seed));
-    let square = u64::try_from(((u128::from(x) * u128::from(x)) >> 64)).unwrap_or(u64::MAX);
-    let cube = u64::try_from(((u128::from(square) * u128::from(x)) >> 64)).unwrap_or(u64::MAX);
+    let square = u64::try_from((u128::from(x) * u128::from(x)) >> 64).unwrap_or(u64::MAX);
+    let cube = u64::try_from((u128::from(square) * u128::from(x)) >> 64).unwrap_or(u64::MAX);
     reduce(x / 2 + cube / 2, buckets)
 }
 
@@ -149,7 +149,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
             Ok(pending) => pending,
             Err(_) => return None,
         };
-        let salts: [u64; 256] = core::array::from_fn(|i| mix((i as u64)));
+        let salts: [u64; 256] = core::array::from_fn(|i| mix(i as u64));
         'seeds: for seed in 0..SEEDS {
             let pilots = bytes.get_mut(HEADER..HEADER + buckets)?;
             pilots.fill(0);

@@ -138,7 +138,7 @@ pub fn toggle(slots: &[SlotId], hooks: Hooks, on: bool, out: &mut GuardedVec<u8>
     head(UINT, TOGGLE, out);
     head(UINT, u64::from(hooks.0), out);
     out.push(if on { TRUE } else { FALSE });
-    head(ARRAY, (slots.len() as u64), out);
+    head(ARRAY, slots.len() as u64, out);
     for slot in slots {
         head(UINT, u64::from(slot.0), out);
     }
@@ -360,7 +360,7 @@ mod presence_tests {
     #[test]
     fn a_truncated_slot_array_cannot_reserve_its_declared_length() {
         let mut bytes = GuardedVec::from_slice(&[0x85, 1, 0, 1, TRUE]);
-        head(ARRAY, (usize::MAX as u64), &mut bytes);
+        head(ARRAY, usize::MAX as u64, &mut bytes);
         let mut slots = GuardedVec::new();
         assert_eq!(read(&bytes, usize::MAX, &mut slots), Err(Bad::Truncated { at: bytes.len() }));
         assert!(slots.is_empty());

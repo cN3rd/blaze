@@ -1191,16 +1191,16 @@ impl<'id> ProjectedPortableWeights<'id> {
 
     pub fn free(self) {
         {
-            { drop(self.bodies) }
+            drop(self.bodies)
         };
         {
-            { drop(self.calls) }
+            drop(self.calls)
         };
         {
-            { drop(self.indirects) }
+            drop(self.indirects)
         };
         {
-            { drop(self.branches) }
+            drop(self.branches)
         };
     }
 }

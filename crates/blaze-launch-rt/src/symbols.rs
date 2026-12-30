@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(at + size, field(strtab, 24));
         assert_eq!(bytes.len(), at + size + strings.len());
         for (symbol, (offset, len, text)) in bytes[at..at + size].chunks(SYMBOL).skip(1).zip(&bodies) {
-            let name = (u32::from_le_bytes(symbol[0..4].try_into().unwrap()) as usize);
+            let name = u32::from_le_bytes(symbol[0..4].try_into().unwrap()) as usize;
             let end = name + strings[name..].iter().position(|it| *it == 0).unwrap();
             assert_eq!((word(symbol, 8), word(symbol, 16), &strings[name..end]), (*offset, *len, text.as_bytes()));
         }

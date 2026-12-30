@@ -435,7 +435,7 @@ pub fn header_may_match<T: Tys>(
     // A shared tuple DAG can have exponentially many paths. The result of
     // comparing a resolved pair is independent of the path to that pair.
     // Keep the usual tiny header allocation-free.
-    let mut seen = (Set::<(Ty, Ty), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default()));
+    let mut seen = Set::<(Ty, Ty), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default());
     let mut visited = 0usize;
     while let Some((g, h)) = work.pop() {
         visited += 1;

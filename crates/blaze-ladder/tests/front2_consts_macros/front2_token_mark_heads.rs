@@ -23,7 +23,6 @@
 //! test token_mark_heads ... ok
 //! ```
 
-use crate::test_assert::Must;
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::crates::{Toolchain, syntax_of};
 use blaze_ladder::front2::Front2;
@@ -263,7 +262,7 @@ dep::define_plain_crate!(PlainId);
         fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
             (krate == 2).then_some(CrateItemKey(ContentId([31; 32])))
         }
-        fn run_proc_macro<'b>(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+        fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
             let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
             let text = match (call.kind, def.proc_name()) {
                 (ProcKind::Derive, Some("Show" | "Tag")) => "",

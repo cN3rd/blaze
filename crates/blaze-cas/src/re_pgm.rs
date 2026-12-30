@@ -709,7 +709,7 @@ mod tests {
         for (i, &left) in keys.iter().enumerate() {
             for (j, &right) in keys.iter().enumerate().skip(i + 1) {
                 let run = i128::from(right - left);
-                let rise = ((j - i) as i128);
+                let rise = (j - i) as i128;
                 let lower = Slope { rise: rise - width, run };
                 let upper = Slope { rise: rise + width, run };
                 if lower.cmp(min).is_gt() {
@@ -735,10 +735,10 @@ mod tests {
             let epsilon = seed % 5;
             let index = must_ok(RePgm::build(&keys, epsilon, Global), "fit keys");
             let view = must_ok(RePgmView::from_bytes(index.as_bytes()), "validate model");
-            let count = (u32_at(view.directory, 0) as usize);
+            let count = u32_at(view.directory, 0) as usize;
             let layer = Layer { records: &view.records[..count * SEGMENT] };
             for i in 0..count {
-                let start = (layer.line(i).rank as usize);
+                let start = layer.line(i).rank as usize;
                 let end = layer.end(i, keys.len());
                 assert!(feasible(&keys[start..end], epsilon));
                 if end < keys.len() {
@@ -755,7 +755,7 @@ mod tests {
         const EPSILON: u16 = 16;
         let mut metrics = [(0, 0); 3];
         {
-            let count = (N as u64);
+            let count = N as u64;
             let mut uniform = Vec::with_capacity(N);
             uniform.extend((0..count).map(|i| 11 + i * 4096));
             let mut skewed = Vec::with_capacity(N);
@@ -778,9 +778,9 @@ mod tests {
                     let index = must_ok(RePgm::build(keys, EPSILON, Global), "fit keys");
                     let view = index.as_view();
                     for entries in view.directory.windows(2 * DIRECTORY).step_by(DIRECTORY) {
-                        let child = (u32_at(entries, 0) as usize);
-                        let parent = (u32_at(entries, DIRECTORY) as usize);
-                        let step = (u32_at(entries, DIRECTORY + 4) as usize);
+                        let child = u32_at(entries, 0) as usize;
+                        let parent = u32_at(entries, DIRECTORY) as usize;
+                        let step = u32_at(entries, DIRECTORY + 4) as usize;
                         assert_eq!(step, stride(child));
                         assert!(step > 1 && parent <= crate::ceil_ratio(child, step));
                     }

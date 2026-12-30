@@ -10,7 +10,6 @@
 //! that class is closed; its own test covers a refusal raised while a row is made).
 
 
-use crate::test_assert::Must;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::Front2Program;

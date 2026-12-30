@@ -275,7 +275,7 @@ impl Buffers {
 /// `ImplWhereBound` goals. A cycle through them is coinductive (auto traits are), which the
 /// search graph answers.
 fn step_auto<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
-    let mut buffers = core::mem::replace(&mut cx.scratch.structural, (Buffers::new()));
+    let mut buffers = core::mem::replace(&mut cx.scratch.structural, Buffers::new());
     let res = {  step_auto_in(cx, cand, &mut buffers) };
     cx.scratch.structural = buffers;
     res
@@ -453,7 +453,7 @@ fn step_wf<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step,
     if matches!(k, TyKind::Infer(Var { kind: VarKind::Ty | VarKind::Int | VarKind::Float | VarKind::Const, .. })) {
         return Ok(Step::Done(Certainty::Ambiguous));
     }
-    let mut buffers = core::mem::replace(&mut cx.scratch.structural, (Buffers::new()));
+    let mut buffers = core::mem::replace(&mut cx.scratch.structural, Buffers::new());
     let res = {  step_wf_in(cx, t, k, &mut buffers) };
     cx.scratch.structural = buffers;
     res

@@ -178,7 +178,7 @@ pub fn read_back(
         words.resize(word_count, 0u128);
     }
     let buf = bytemuck::cast_slice_mut::<_, u8>(&mut words).get_mut(..end).ok_or_else(too_large)?;
-    let base = (buf.as_ptr().expose_provenance() as u64);
+    let base = buf.as_ptr().expose_provenance() as u64;
     for (a, &start) in record.allocs.iter().zip(at.iter()) {
         let placed = buf.get_mut(host_size(start)?..).and_then(|rest| rest.get_mut(..a.bytes.len())).ok_or_else(too_large)?;
         placed.copy_from_slice(&a.bytes);

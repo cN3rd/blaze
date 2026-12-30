@@ -541,7 +541,7 @@ fn crash_stepped(bottom: Stepped, plant: BottomPlant) -> Result<Stepped, Broken<
 ///    run to file 1.
 fn stepped(tape: &Tape, plant: BottomPlant) -> Result<(), Broken<Bottomed>> {
     let seed = tape.next_u64("sim seed");
-    let len = (tape.int_in(1..=4096u32, "file length") as usize);
+    let len = tape.int_in(1..=4096u32, "file length") as usize;
 
     // 1. Both slots in one step.
     let mut bottom = open_stepped(Sim::new(seed, Faults::default()), plant)?;

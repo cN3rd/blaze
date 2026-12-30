@@ -983,7 +983,7 @@ fn wide_signatures_bound_rehash_work_and_rollback_the_whole_path() -> Result<(),
         Ok(terms) => terms,
         Err(error) => panic!("failed to build canonical terms: {error:?}"),
     };
-    let mut table = (CongruenceTable::new());
+    let mut table = CongruenceTable::new();
     {
         let (x, _) = table.intern_canon_term(&left)?;
         let (y, _) = table.intern_canon_term(&right)?;

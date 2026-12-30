@@ -1623,7 +1623,7 @@ pub(crate) fn parse_adt(stream: &TokenStream) -> Option<ParsedAdt> {
                         | TokenKind::Ident { .. } | TokenKind::Literal { .. }) => FieldsShape::Unit,
                 };
                 let fields = if shape == FieldsShape::Unit {
-                    {  GuardedVec::empty() }
+                    GuardedVec::empty()
                 } else {
                     let c = stream.close_of(p)?;
                     let fields = parse_fields(stream, p, c, shape)?;

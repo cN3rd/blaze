@@ -33,7 +33,7 @@ use std::{
     path::Path,
 };
 
-use crate::util::{fail, checkout::git, read_text};
+use crate::util::{fail, checkout::git};
 use regex::Regex;
 
 use self::archive::untar;

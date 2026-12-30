@@ -48,7 +48,7 @@ impl RunMode {
 
 /// One entry per slot at the tier the run mode places.
 pub(super) fn run_registry() -> Result<Arc<RunRegistry>, RunModeError> {
-    RunRegistry::install((MOST_SLOTS as usize)).map_err(RunModeError::Unwinder)
+    RunRegistry::install(MOST_SLOTS as usize).map_err(RunModeError::Unwinder)
 }
 
 /// The registry's row for a record on its way in: its code's range, its entry's `.eh_frame`

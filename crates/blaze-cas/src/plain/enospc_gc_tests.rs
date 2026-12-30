@@ -1112,7 +1112,7 @@ fn run_concurrent_renew_vs_newer_writer_case(
     // relying on V0's `r0` via `rely_root`).
     let mut writer_a = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
     let mut renewer_b = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, renewer_plant, root)?;
-    let mut writer_c = if also_test_rely_overwrite {
+    let writer_c = if also_test_rely_overwrite {
         Some(open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?)
     } else {
         None

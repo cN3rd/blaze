@@ -23,7 +23,6 @@
 //! a pattern type over `char`.
 //!
 
-use std::sync::OnceLock;
 
 use blaze_ladder::run::OverflowChecks;
 

@@ -682,7 +682,7 @@ impl<'l> Machine<'l> {
 
     /// Configures a per-unit registry download origin and optional credentials for `unit`.
     pub fn set_crate_origin(&mut self, unit: u32, origin: CrateOrigin) {
-        let idx = (unit as usize);
+        let idx = unit as usize;
         if let Some(slot) = self.buffers.crate_origins.get_mut(idx) {
             *slot = Some(Box::new(origin));
         }
@@ -696,7 +696,7 @@ impl<'l> Machine<'l> {
 
     /// Structured, secret-free 401 diagnostic for `unit` when its request received HTTP 401.
     pub fn unauthorized(&self, unit: u32) -> Option<&UnauthorizedInfo> {
-        let idx = (unit as usize);
+        let idx = unit as usize;
         self.buffers.unauthorized.get(idx)?.as_ref()
     }
 
@@ -754,23 +754,23 @@ impl<'l> Machine<'l> {
             return Some(Effect::Cancel { ask });
         }
         if let Some(unit) = self.buffers.lookups.pop_front() {
-            let idx = (unit as usize);
+            let idx = unit as usize;
             let key = self.units.get(idx)?.key();
             self.buffers.states.get_mut(idx)?.phase = Phase::Looking;
             return Some(Effect::Lookup { unit, key });
         }
         if let Some(unit) = self.buffers.locals.pop_front() {
-            self.buffers.states.get_mut((unit as usize))?.phase = Phase::Local;
+            self.buffers.states.get_mut(unit as usize)?.phase = Phase::Local;
             return Some(Effect::Local { unit });
         }
         if let Some((unit, made, record)) = self.buffers.puts.pop_front() {
-            let idx = (unit as usize);
+            let idx = unit as usize;
             self.buffers.states.get_mut(idx)?.phase = Phase::Storing(made);
             let key = self.units.get(idx)?.key();
             return Some(Effect::Put { unit, key, record });
         }
         if let Some((unit, key, room)) = self.buffers.reserves.pop_front() {
-            self.buffers.states.get_mut((unit as usize))?.phase = Phase::Reserving;
+            self.buffers.states.get_mut(unit as usize)?.phase = Phase::Reserving;
             return Some(Effect::Reserve { unit, key, room });
         }
         // Emit a fire-and-forget LAN UDP `HAVE` probe batch (at most 32 hashes) at `t = 0`
@@ -793,7 +793,7 @@ impl<'l> Machine<'l> {
         while let Some(&unit) = self.buffers.ready.front() {
             // A peer can finish before this WAN request gets a slot. Discard that
             // entry once here instead of scanning the entire queue on each win.
-            let state = self.buffers.states.get((unit as usize))?;
+            let state = self.buffers.states.get(unit as usize)?;
             let Phase::Ready(step) = state.phase else {
                 self.buffers.ready.pop_front();
                 continue;
@@ -824,7 +824,7 @@ impl<'l> Machine<'l> {
         let mut hashes = ArrayVec::<[u8; 32], HAVE_MAX_HASHES>::new();
         while !hashes.is_full() {
             let Some(unit) = self.buffers.unprobed.pop_front() else { break };
-            let idx = (unit as usize);
+            let idx = unit as usize;
             // Never broadcast private / authenticated registry crate checksums over LAN UDP.
             if self.is_private_or_authenticated(idx) {
                 continue;
@@ -845,14 +845,14 @@ impl<'l> Machine<'l> {
         {
             self.buffers.probes.push(first..self.buffers.probe_units.len());
         }
-        let nonce = (self.buffers.probes.len() as u64);
+        let nonce = self.buffers.probes.len() as u64;
         Some(Effect::PeerProbe { nonce, hashes })
     }
 
     /// With a shared slot available, launch the next eligible peer request if its bytes fit.
     fn next_peer_http(&mut self, now: u64) -> Option<Effect> {
         while let Some(&unit) = self.buffers.peer_ready.front() {
-            let idx = (unit as usize);
+            let idx = unit as usize;
             let state = *self.buffers.states.get(idx)?;
             let Some(pending) = state.pending_peer else {
                 // The WAN request won before this candidate got a slot.
@@ -1002,7 +1002,7 @@ impl<'l> Machine<'l> {
         // Settle its deferred failure even if no further HTTP slot opens.
         for _ in 0..self.buffers.peer_ready.len() {
             let Some(unit) = self.buffers.peer_ready.pop_front() else { break };
-            let idx = (unit as usize);
+            let idx = unit as usize;
             let Some(state) = self.buffers.states.get_mut(idx) else { return };
             if let Some(pending) = state.pending_peer {
                 if pending.peer.ip() == ip {
@@ -1103,7 +1103,7 @@ impl<'l> Machine<'l> {
             self.fail(unit, Why::TooBig { most: u64::MAX - self.in_flight, got: bytes });
             return None;
         }
-        let state = self.buffers.states.get_mut((unit as usize))?;
+        let state = self.buffers.states.get_mut(unit as usize)?;
         state.held = bytes;
         state.phase = phase;
         self.hold(bytes);
@@ -1111,7 +1111,7 @@ impl<'l> Machine<'l> {
     }
 
     fn queue_record(&mut self, unit: u32, record: Vec<u8>, made: Made) {
-        if self.hold_for(unit, (record.len() as u64), Phase::PutQueued).is_some() {
+        if self.hold_for(unit, record.len() as u64, Phase::PutQueued).is_some() {
             {
                 self.buffers.puts.push_back((unit, made, record));
             }
@@ -1124,7 +1124,7 @@ impl<'l> Machine<'l> {
         held: u64,
         room: Result<&'m mut [u8], StoreFailure>,
     ) -> Option<&'m mut [u8]> {
-        self.buffers.states.get_mut((unit as usize))?.held = 0;
+        self.buffers.states.get_mut(unit as usize)?.held = 0;
         self.in_flight -= held;
         match room {
             Ok(room) => Some(room),
@@ -1139,7 +1139,7 @@ impl<'l> Machine<'l> {
     /// outcome before [`Machine::is_done`] is true again. False, and nothing done, for a unit
     /// that is not one of the machine's or is wanted already.
     pub fn want(&mut self, unit: u32) -> bool {
-        match self.buffers.states.get_mut((unit as usize)) {
+        match self.buffers.states.get_mut(unit as usize) {
             Some(state) if state.phase == Phase::Idle => {
                 state.phase = Phase::Wanted;
                 {
@@ -1154,7 +1154,7 @@ impl<'l> Machine<'l> {
 
     /// The store holds `unit`'s record, or not.
     pub fn looked(&mut self, unit: u32, held: bool) {
-        let Some(state) = self.buffers.states.get_mut((unit as usize)) else { return };
+        let Some(state) = self.buffers.states.get_mut(unit as usize) else { return };
         if state.phase != Phase::Looking {
             self.stale = self.stale.saturating_add(1);
             return;
@@ -1163,7 +1163,7 @@ impl<'l> Machine<'l> {
             self.finish(unit, Outcome::Present);
             return;
         }
-        let Some(source) = self.units.get((unit as usize)) else { return };
+        let Some(source) = self.units.get(unit as usize) else { return };
         match source {
             // The order's second place before the network: this machine's archives.
             Unit::Crate { .. } => {
@@ -1191,7 +1191,7 @@ impl<'l> Machine<'l> {
         // An invalid id must never alias a real dependency, even for an empty plan.
         const INVALID: &Unit<'static> =
             &Unit::Git { repo: "", commit: crate::Oid([0; 20]), packages: 0 };
-        self.units.get((unit as usize)).unwrap_or(INVALID)
+        self.units.get(unit as usize).unwrap_or(INVALID)
     }
 
     /// The allocator the machine's buffers come from: a driver's buffer for a local archive is
@@ -1206,7 +1206,7 @@ impl<'l> Machine<'l> {
     /// driver to reserve it now ([`Adopt::Reserve`]). Absent, unreadable or refused, the try is
     /// kept ([`Machine::tried`]) and the unit goes on to HTTPS.
     pub fn local_found(&mut self, unit: u32, found: LocalArchive, archive: &[u8]) -> Adopt {
-        let Some(state) = self.buffers.states.get((unit as usize)).copied() else {
+        let Some(state) = self.buffers.states.get(unit as usize).copied() else {
             return Adopt::Done;
         };
         if state.phase != Phase::Local {
@@ -1228,16 +1228,16 @@ impl<'l> Machine<'l> {
                 if room.stated >= self.limits.reserve_from {
                     // Made in place: the archive's bytes, still the driver's, are held against
                     // the budget until `adopt_into`.
-                    let Some(source) = self.units.get((unit as usize)) else { return Adopt::Done };
+                    let Some(source) = self.units.get(unit as usize) else { return Adopt::Done };
                     let key = source.key();
-                    if self.hold_for(unit, (archive.len() as u64), Phase::Adopting).is_none() {
+                    if self.hold_for(unit, archive.len() as u64, Phase::Adopting).is_none() {
                         return Adopt::Done;
                     }
                     return Adopt::Reserve { key, room: room.most };
                 }
                 match self.adopt(unit, archive, Vec::new()) {
                     Ok((record, made)) => {
-                        let Some(state) = self.buffers.states.get_mut((unit as usize)) else {
+                        let Some(state) = self.buffers.states.get_mut(unit as usize) else {
                             return Adopt::Done;
                         };
                         state.adopted = true;
@@ -1262,7 +1262,7 @@ impl<'l> Machine<'l> {
         archive: &[u8],
         room: Result<&mut [u8], StoreFailure>,
     ) -> Option<u64> {
-        let state = self.buffers.states.get((unit as usize)).copied()?;
+        let state = self.buffers.states.get(unit as usize).copied()?;
         if state.phase != Phase::Adopting {
             self.stale = self.stale.saturating_add(1);
             return None;
@@ -1275,7 +1275,7 @@ impl<'l> Machine<'l> {
         match self.adopt(unit, archive, Fixed::new(room)) {
             Ok((out, made)) => {
                 let len = out.written();
-                self.buffers.states.get_mut((unit as usize))?.adopted = true;
+                self.buffers.states.get_mut(unit as usize)?.adopted = true;
                 self.hold_for(unit, len, Phase::Storing(made))?;
                 Some(len)
             }
@@ -1290,14 +1290,14 @@ impl<'l> Machine<'l> {
     /// [`local::adopt_in`] alone, which compares its SHA-256 with the lock's before a byte is
     /// inflated.
     fn adopt<S: Sink>(&self, unit: u32, archive: &[u8], out: S) -> Result<(S, Made), AdoptRefused> {
-        let unit = self.units.get((unit as usize)).ok_or(AdoptRefused::NotACrate)?;
+        let unit = self.units.get(unit as usize).ok_or(AdoptRefused::NotACrate)?;
         local::adopt_in(unit, archive, &self.limits.unpack, out)
     }
 
     /// The local step gave nothing adopted: the try is kept and `unit` goes on to the order's
     /// next place, the registry over HTTPS (never this place again).
     fn to_network(&mut self, unit: u32, miss: Miss, why: Option<&'static str>) {
-        let Some(tried) = self.buffers.tried.get_mut((unit as usize)) else { return };
+        let Some(tried) = self.buffers.tried.get_mut(unit as usize) else { return };
         *tried = Some(LocalTry { miss, why });
         if self.limits.in_flight_most == 0 {
             self.fail(unit, Why::Net { failure: NetFailure::Refused });
@@ -1308,7 +1308,7 @@ impl<'l> Machine<'l> {
                 self.buffers.unprobed.push_back(unit);
             }
         }
-        let Some(state) = self.buffers.states.get_mut((unit as usize)) else { return };
+        let Some(state) = self.buffers.states.get_mut(unit as usize) else { return };
         state.phase = Phase::Ready(Step::Crate);
         {
             self.buffers.ready.push_back(unit);
@@ -1318,20 +1318,20 @@ impl<'l> Machine<'l> {
     /// What the local step gave `unit` when it adopted nothing, as one try of the finding that
     /// names every place ([`local::Tried`]); `None` when it was not asked or adopted.
     pub fn tried(&self, unit: u32) -> Option<Try<'static>> {
-        let tried = self.buffers.tried.get((unit as usize))?.as_ref()?;
+        let tried = self.buffers.tried.get(unit as usize)?.as_ref()?;
         Some(Try { place: local::CARGO_CACHE, miss: tried.miss.clone() })
     }
 
     /// Why `unit`'s local archive could not be read ([`LocalArchive::Unreadable`]), as the IO
     /// said.
     pub fn unreadable(&self, unit: u32) -> Option<&'static str> {
-        self.buffers.tried.get((unit as usize))?.as_ref()?.why
+        self.buffers.tried.get(unit as usize)?.as_ref()?.why
     }
 
     /// Whether `unit`'s record was made from an archive found on this machine (its outcome is
     /// [`Outcome::Fetched`] with `down` 0) rather than downloaded.
     pub fn adopted(&self, unit: u32) -> bool {
-        self.buffers.states.get((unit as usize)).is_some_and(|state| state.adopted)
+        self.buffers.states.get(unit as usize).is_some_and(|state| state.adopted)
     }
 
     /// The answer to `ask`. No time is taken: nothing waits on an answer (no backoff, D172), and
@@ -1534,13 +1534,13 @@ impl<'l> Machine<'l> {
 
     /// The store kept `unit`'s record, or did not.
     pub fn stored(&mut self, unit: u32, kept: Result<(), StoreFailure>) {
-        let Some(state) = self.buffers.states.get((unit as usize)).copied() else { return };
+        let Some(state) = self.buffers.states.get(unit as usize).copied() else { return };
         let Phase::Storing(made) = state.phase else {
             self.stale = self.stale.saturating_add(1);
             return;
         };
         self.in_flight -= state.held;
-        let Some(slot) = self.buffers.states.get_mut((unit as usize)) else { return };
+        let Some(slot) = self.buffers.states.get_mut(unit as usize) else { return };
         slot.held = 0;
         match kept {
             Ok(()) => self.finish(
@@ -1556,10 +1556,10 @@ impl<'l> Machine<'l> {
     pub fn next_deadline(&self) -> Option<u64> {
         let wan =
             self.buffers.asked.iter().filter_map(|unit| {
-                self.buffers.states.get(((*unit) as usize))?.phase.wan_deadline()
+                self.buffers.states.get((*unit) as usize)?.phase.wan_deadline()
             });
         let peer = self.buffers.peer_asked.iter().filter_map(|unit| {
-            let idx = ((*unit) as usize);
+            let idx = (*unit) as usize;
             self.buffers.states.get(idx)?.peer.map(|pf| pf.deadline)
         });
         wan.chain(peer).min()
@@ -1580,7 +1580,7 @@ impl<'l> Machine<'l> {
     pub fn outcome(&self, unit: u32) -> &Outcome {
         self.buffers
             .outcomes
-            .get((unit as usize))
+            .get(unit as usize)
             .unwrap_or(&Outcome::Failed(Why::Net { failure: NetFailure::Refused }))
     }
 
@@ -1604,7 +1604,7 @@ impl<'l> Machine<'l> {
     fn expire(&mut self, now: u64) {
         let mut at = 0;
         while let Some(&unit) = self.buffers.asked.get(at) {
-            let Some(&state) = self.buffers.states.get((unit as usize)) else { return };
+            let Some(&state) = self.buffers.states.get(unit as usize) else { return };
             if let Phase::Asked { seq, deadline, .. } = state.phase {
                 if deadline > now {
                     at += 1;
@@ -1645,9 +1645,9 @@ impl<'l> Machine<'l> {
     }
 
     fn ask(&mut self, unit: u32, step: Step, most: u64, now: u64) -> Result<Effect, Why> {
-        let idx = (unit as usize);
+        let idx = unit as usize;
         let mut url = String::new();
-        let mut body = ArrayVec::new();
+        let body = ArrayVec::new();
         let mut authorization: Option<Box<AuthToken>> = None;
         let (method, headers): (Method, &'static [(&'static str, &'static str)]) =
             match (self.units.get(idx), step) {
@@ -1740,7 +1740,7 @@ impl<'l> Machine<'l> {
 
     /// A whole answer of `step`, its length checked: verified, then unpacked or followed.
     fn take(&mut self, unit: u32, step: Step, bytes: &[u8]) {
-        let Some(source) = self.units.get((unit as usize)) else { return };
+        let Some(source) = self.units.get(unit as usize) else { return };
         match (source, step) {
             (Unit::Crate { sha256, .. }, Step::Crate | Step::GitFetch) => {
                 let verified = match unpack::VerifiedCrate::verify(bytes, *sha256) {
@@ -1754,7 +1754,7 @@ impl<'l> Machine<'l> {
                 self.unpack_verified_crate(unit, verified);
             }
             (Unit::Git { .. }, Step::Crate | Step::GitFetch) => {
-                self.reserve(unit, (bytes.len() as u64), unpack::git_room(&self.limits.unpack))
+                self.reserve(unit, bytes.len() as u64, unpack::git_room(&self.limits.unpack))
             }
         }
     }
@@ -1764,14 +1764,14 @@ impl<'l> Machine<'l> {
     pub fn reserving(&self, unit: u32) -> bool {
         self.buffers
             .states
-            .get((unit as usize))
+            .get(unit as usize)
             .is_some_and(|state| matches!(state.phase, Phase::ReserveQueued | Phase::Reserving))
     }
 
     /// Asks for `unit`'s record to be made in place, in `room` bytes; the answer's `body`
     /// bytes, which the driver keeps until [`Machine::reserved`], are held against the budget.
     fn reserve(&mut self, unit: u32, body: u64, room: u64) {
-        let Some(source) = self.units.get((unit as usize)) else { return };
+        let Some(source) = self.units.get(unit as usize) else { return };
         let key = source.key();
         if self.hold_for(unit, body, Phase::ReserveQueued).is_some() {
             {
@@ -1790,7 +1790,7 @@ impl<'l> Machine<'l> {
         body: &[u8],
         room: Result<&mut [u8], StoreFailure>,
     ) -> Option<u64> {
-        let state = self.buffers.states.get((unit as usize)).copied()?;
+        let state = self.buffers.states.get(unit as usize).copied()?;
         let Phase::Reserving = state.phase else {
             self.stale = self.stale.saturating_add(1);
             return None;
@@ -1802,7 +1802,7 @@ impl<'l> Machine<'l> {
         }
         let limits = self.limits.unpack;
         let out = Fixed::new(room);
-        let made = match self.units.get((unit as usize))? {
+        let made = match self.units.get(unit as usize)? {
             Unit::Crate { name, version, sha256, .. } => unpack::crate_record_in(
                 name,
                 version,
@@ -1833,8 +1833,8 @@ impl<'l> Machine<'l> {
     }
 
     fn finish(&mut self, unit: u32, outcome: Outcome) {
-        let Some(state) = self.buffers.states.get_mut((unit as usize)) else { return };
-        let Some(slot) = self.buffers.outcomes.get_mut((unit as usize)) else { return };
+        let Some(state) = self.buffers.states.get_mut(unit as usize) else { return };
+        let Some(slot) = self.buffers.outcomes.get_mut(unit as usize) else { return };
         state.phase = Phase::Done;
         *slot = outcome;
         self.left -= 1;

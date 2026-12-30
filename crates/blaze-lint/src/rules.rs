@@ -1413,7 +1413,7 @@ impl<'u> Stream<'u> {
         self.findings.refused.clone().map_or(Ok(()), Err)
     }
 
-    pub(crate) fn finish(mut self, cands: &mut Vec<Cand>) -> Result<(), LintError> {
+    pub(crate) fn finish(self, cands: &mut Vec<Cand>) -> Result<(), LintError> {
         if let Some(local) = self.local_macros {
             local.free();
         }

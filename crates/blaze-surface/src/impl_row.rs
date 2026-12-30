@@ -291,7 +291,7 @@ impl<'a> CompactImplTable<'a> {
         }
 
         // Assign collision-free IDs in place. Never sort or copy the large cold rows.
-        let item = |r: &CompactImplRow| headers[(r.header_off() as usize)].impl_;
+        let item = |r: &CompactImplRow| headers[r.header_off() as usize].impl_;
         rows.sort_unstable_by_key(item);
         let mut impl_id = 0u32;
         for i in 0..rows.len() {
@@ -301,7 +301,7 @@ impl<'a> CompactImplTable<'a> {
             rows[i].impl_id = impl_id;
         }
         let order =
-            |r: &CompactImplRow| bucket_order(BucketKey::of(&headers[(r.header_off() as usize)]));
+            |r: &CompactImplRow| bucket_order(BucketKey::of(&headers[r.header_off() as usize]));
         rows.sort_unstable_by_key(|r| order(r).2);
         let mut head = 0;
         for i in 0..rows.len() {
@@ -337,7 +337,7 @@ impl<'a> CompactImplTable<'a> {
 
     /// Original row at the given header offset, including all filing flags.
     pub fn header(&self, offset: u32) -> Option<&'a ImplRow> {
-        self.headers.get((offset as usize))
+        self.headers.get(offset as usize)
     }
 
     /// Exact range only. Query head zero separately for blanket candidates.
@@ -352,7 +352,7 @@ impl<'a> CompactImplTable<'a> {
     /// Translate a portable bucket once. Repeated probes can use the returned IDs.
     pub fn by_bucket(&self, key: BucketKey) -> &[CompactImplRow] {
         let hit = self.rows.binary_search_by_key(&bucket_order(key), |r| {
-            bucket_order(BucketKey::of(&self.headers[(r.header_off() as usize)]))
+            bucket_order(BucketKey::of(&self.headers[r.header_off() as usize]))
         });
         let Ok(at) = hit else { return &[] };
         let row = self.rows[at];

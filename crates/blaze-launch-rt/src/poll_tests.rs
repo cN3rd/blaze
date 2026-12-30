@@ -118,7 +118,7 @@ fn a_poll_fault_resumes_in_the_variant_with_the_loop_map() {
                 Place::Cell { sp_offset } => stack.write(sp + u64::from(sp_offset), word).expect("in the stack"),
                 Place::Slot { .. } => {}
             }
-            expected[(i as usize)] = match place_of(i) {
+            expected[i as usize] = match place_of(i) {
                 Place::Slot { sp_offset } => sp + u64::from(sp_offset),
                 Place::Reg(_) | Place::Cell { .. } => word,
             };
@@ -128,7 +128,7 @@ fn a_poll_fault_resumes_in_the_variant_with_the_loop_map() {
         assert_eq!((regs.pc, regs.x[30], regs.x[29]), (VARIANT, STUB, fp), "rows {rows}");
         assert_eq!(regs.sp % 16, 0, "rows {rows}");
         assert!(regs.sp <= sp, "the variant's frame is above the fast frame");
-        for (i, &word) in expected.iter().take((rows as usize)).enumerate() {
+        for (i, &word) in expected.iter().take(rows as usize).enumerate() {
             let got = match i < ARG_REGS {
                 true => regs.x[i],
                 false => stack.read(regs.sp + 8 * crate::wide(i - ARG_REGS)).expect("in the stack"),

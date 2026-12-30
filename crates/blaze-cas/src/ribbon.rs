@@ -46,7 +46,7 @@ fn band(key: &[u8; 32], starts: usize) -> (usize, u128) {
     let [position, low, high] = crate::index_words(key, BAND_SEED);
     let row = (u128::from(high) << 64) | u128::from(low) | 1;
     // The high product is bounded by starts, which fits usize.
-    (usize::try_from(((u128::from(position) * (starts as u128)) >> 64)).unwrap_or(usize::MAX), row)
+    (usize::try_from((u128::from(position) * (starts as u128)) >> 64).unwrap_or(usize::MAX), row)
 }
 
 // The wider band reduces the chance that a nonmember's equation is in the
@@ -212,7 +212,7 @@ fn parity(planes: &[u8], width: usize, slot: usize, row: u128, bit: usize) -> Op
         if rest == 0 {
             break;
         }
-        mask = (rest as u64);
+        mask = rest as u64;
         rest >>= 64;
         at += width * 8;
     }

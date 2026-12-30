@@ -1841,7 +1841,7 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
         );
 
         let mut dom_preorder = if inner.dom_settled && blocks > 0 {
-            { Vec::from_iter(core::iter::repeat_n(NONE, inner.rpo.len())) }
+            Vec::from_iter(core::iter::repeat_n(NONE, inner.rpo.len()))
         } else {
             Vec::new()
         };
@@ -4463,12 +4463,12 @@ impl<'id> ValueInfo<'id> {
         let mut has_ref = if analyzer.cur_entries.is_empty() {
             Vec::new()
         } else {
-            { Vec::from_iter(core::iter::repeat_n(0u64, crate::arith::ceil_div_usize(len, 64))) }
+            Vec::from_iter(core::iter::repeat_n(0u64, crate::arith::ceil_div_usize(len, 64)))
         };
         let mut val_ref_off = if analyzer.cur_entries.is_empty() {
             Vec::new()
         } else {
-            { Vec::from_iter(core::iter::repeat_n(0u32, len + 1)) }
+            Vec::from_iter(core::iter::repeat_n(0u32, len + 1))
         };
         let mut val_ref_entries = Vec::new();
         if !analyzer.cur_entries.is_empty() {

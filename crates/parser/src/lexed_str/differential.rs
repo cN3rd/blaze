@@ -165,7 +165,7 @@ const PIECES: &[&str] = &[
 pub(super) fn random_text(rng: &mut SplitMix64) -> String {
     let mut text = String::new();
     for _ in 0..(rng.next_u64() as usize % (200)) {
-        text.push_str(PIECES[(rng.next_u64() as usize % (PIECES.len()))]);
+        text.push_str(PIECES[rng.next_u64() as usize % (PIECES.len())]);
     }
     text
 }
@@ -416,14 +416,14 @@ fn mutated_texts_lex_alike() {
     let mut rng = SplitMix64::seed_from_u64(17);
     let editions: Vec<Edition> = Edition::iter().collect();
     let boundary = |text: &str, rng: &mut SplitMix64| {
-        let mut at = (rng.next_u64() as usize % (text.len() + 1));
+        let mut at = rng.next_u64() as usize % (text.len() + 1);
         while !text.is_char_boundary(at) {
             at -= 1;
         }
         at
     };
     for round in 0..20_000 {
-        let seed = &seeds[(rng.next_u64() as usize % (seeds.len()))];
+        let seed = &seeds[rng.next_u64() as usize % (seeds.len())];
         let from = boundary(seed, &mut rng);
         let mut to = (from + 1 + (rng.next_u64() as usize % (2048))).min(seed.len());
         while !seed.is_char_boundary(to) {
@@ -436,8 +436,8 @@ fn mutated_texts_lex_alike() {
             while !text.is_char_boundary(end) {
                 end -= 1;
             }
-            match (rng.next_u64() as usize % (4)) {
-                0 => text.insert_str(at, PIECES[(rng.next_u64() as usize % (PIECES.len()))]),
+            match rng.next_u64() as usize % (4) {
+                0 => text.insert_str(at, PIECES[rng.next_u64() as usize % (PIECES.len())]),
                 1 => text.replace_range(at..end, ""),
                 2 => {
                     let copy = text[at..end].to_owned();
@@ -446,11 +446,11 @@ fn mutated_texts_lex_alike() {
                 }
                 _ => {
                     let len = text[at..].chars().next().map_or(0, char::len_utf8);
-                    text.replace_range(at..at + len, PIECES[(rng.next_u64() as usize % (PIECES.len()))]);
+                    text.replace_range(at..at + len, PIECES[rng.next_u64() as usize % (PIECES.len())]);
                 }
             }
         }
-        let edition = editions[(rng.next_u64() as usize % (editions.len()))];
+        let edition = editions[rng.next_u64() as usize % (editions.len())];
         assert_alike(edition, &text, &format!("mutant {round}"));
     }
 }

@@ -122,7 +122,7 @@ impl Unverified {
     /// Its length on the disk (from the mapping, not a byte of it): what its row names, or the
     /// file is not the one named.
     pub(crate) fn len(&self) -> u64 {
-        (self.map.bytes().len() as u64)
+        self.map.bytes().len() as u64
     }
 
     pub(crate) fn length_error(&self, kind: ProofKind) -> StoreError {
@@ -363,7 +363,7 @@ impl Verified {
         mut report: impl FnMut(Corrupt),
     ) -> (usize, u64) {
         let run = self.run();
-        let count = (self.seg.count as usize);
+        let count = self.seg.count as usize;
         let mut walked = 0u64;
         let mut i = from;
         for row in run.chunks_exact(ENTRY).take(count).skip(from) {
@@ -371,7 +371,7 @@ impl Verified {
                 break;
             }
             let len = self.scrub_entry(row, &mut report);
-            walked = walked.saturating_add(u64::from(len)).saturating_add((ENTRY as u64));
+            walked = walked.saturating_add(u64::from(len)).saturating_add(ENTRY as u64);
             i += 1;
         }
         (i, walked)

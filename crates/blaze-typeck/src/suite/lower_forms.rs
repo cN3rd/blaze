@@ -10,10 +10,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::{Want, callee, check_body, expect};
-use crate::columns::{AdjustKind, UnionPat};
 use crate::diag::DiagCode;
 use crate::fixture::{Bb, rung_7c, rung_7c_without_option_lang_items};
-use crate::ids::{ExprId, LangItem, PatId, UintTy};
+use crate::ids::{ExprId, PatId, UintTy};
 use crate::infer::InferPlant;
 use crate::machine::Plant;
 use crate::portable::PNode;

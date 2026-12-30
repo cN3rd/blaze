@@ -2036,7 +2036,7 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
                 // SAFETY: the CRC fixture wraps the narrow intrinsic in an i64 binary function.
                 let run: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
                 let got = run(crc, data);
-                let want = u64::from(ref_crc32c((crc as u32), data, bits));
+                let want = u64::from(ref_crc32c(crc as u32, data, bits));
                 assert_eq!(got, want, "{name}({crc:#x}, {data:#x})");
             }
         }

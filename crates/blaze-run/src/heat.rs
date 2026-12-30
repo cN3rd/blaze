@@ -61,7 +61,7 @@ impl Heat {
         if config.bound == 0 {
             return Err(Error::Config { what: "a bound of 0 makes every function hot", value: 0 });
         }
-        let count = (slots as usize);
+        let count = slots as usize;
         let mut hot = GuardedVec::new();
         hot.try_reserve(count).map_err(|_| Error::Config {
             what: "cannot reserve heat table",

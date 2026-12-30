@@ -354,7 +354,7 @@ impl FirstCall {
                 return Ok(());
             }
             State::Stub | State::Known(_) | State::Asked { .. } | State::Publishing(_)
-                if !self.waiters.admit(slot, thread, (self.config.most_waiters as usize)) =>
+                if !self.waiters.admit(slot, thread, self.config.most_waiters as usize) =>
             {
                 return Err(Error::Waiters { most: self.config.most_waiters });
             }

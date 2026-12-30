@@ -22,7 +22,6 @@
 //!   (`PlainFn`) whenever an instantiated effect set omits `SUSPEND`, lowering to
 //!   `MachineCoroutine` only when `SUSPEND` is present.
 
-use core::cmp::Ordering;
 use core::fmt;
 
 use crate::tys::FnHeader;
@@ -1134,9 +1133,9 @@ pub const fn rcap_filter_check(
 mod tests {
 
     use super::{
-        CallableCapture, CapClassId, CapClassifier, CapClassifierError, CapFilter,
-        DeviceMode, EffectError, EffectPolyError, EffectSet,
-        FnHeader, LoweringMode, RcapSet, ReachCap, check_device_eligible, check_exact_effects,
+        CapClassId, CapClassifier, CapClassifierError, CapFilter,
+        DeviceMode, EffectError, EffectSet,
+        FnHeader, RcapSet, ReachCap, check_device_eligible, check_exact_effects,
         fn_ptr_coerces, rcap_filter_check,
     };
     use crate::cx::TyCx;

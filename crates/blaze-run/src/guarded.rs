@@ -24,7 +24,7 @@ impl<T> GuardedVec<T> {
     }
 
     pub fn push(&mut self, value: T) {
-        { self.0.push(value) }
+        self.0.push(value)
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -79,17 +79,17 @@ impl<T: Clone> GuardedVec<T> {
     }
 
     pub fn extend_from_slice(&mut self, values: &[T]) {
-        { self.0.extend_from_slice(values) }
+        self.0.extend_from_slice(values)
     }
 
     pub fn resize(&mut self, len: usize, value: T) {
-        { self.0.resize(len, value) }
+        self.0.resize(len, value)
     }
 }
 
 impl<T> Extend<T> for GuardedVec<T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        { self.0.extend(iter) }
+        self.0.extend(iter)
     }
 }
 
@@ -185,7 +185,7 @@ impl GuardedString {
     }
 
     pub fn push_str(&mut self, text: &str) {
-        { self.0.push_str(text) }
+        self.0.push_str(text)
     }
 
     pub fn clear(&mut self) {
@@ -195,7 +195,7 @@ impl GuardedString {
 
 impl<T> GuardedVec<T> {
     pub fn reserve(&mut self, additional: usize) {
-        { self.0.reserve(additional) }
+        self.0.reserve(additional)
     }
 
     pub fn try_reserve(

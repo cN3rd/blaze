@@ -293,7 +293,7 @@ impl<H: Handles> ServeLoop<H> {
         if workers == 0 {
             return Err(ServeError::NoWorkers);
         }
-        let count = (workers as usize);
+        let count = workers as usize;
         let mut held = GuardedVec::new();
         held.try_reserve(count).map_err(|_| ServeError::Full { what: "workers' holds" })?;
         let mut idle = GuardedVec::new();
@@ -323,7 +323,7 @@ impl<H: Handles> ServeLoop<H> {
 
     /// Child `child`'s state, if it started.
     pub fn child(&self, child: ChildId) -> Option<ChildState> {
-        self.children.get((child.0 as usize)).map(|row| row.state)
+        self.children.get(child.0 as usize).map(|row| row.state)
     }
 
     /// The loop's own work so far, in units of one queue entry moved or one event taken.
@@ -358,8 +358,8 @@ impl<H: Handles> ServeLoop<H> {
         }
         self.last = now;
         self.steps = self.steps.saturating_add(1);
-        if (self.plant == ServePlant::SweepEveryChild) {
-            self.steps = self.steps.saturating_add((self.children.len() as u64));
+        if self.plant == ServePlant::SweepEveryChild {
+            self.steps = self.steps.saturating_add(self.children.len() as u64);
         }
         // An observed exit wins a tie with its own deadline. Other children
         // still expire before we emit the reap, in the usual deadline order.
@@ -388,7 +388,7 @@ impl<H: Handles> ServeLoop<H> {
     }
 
     fn row(&mut self, child: ChildId) -> Result<&mut ChildRow<H>, ServeError> {
-        self.children.get_mut((child.0 as usize)).ok_or(ServeError::NoChild { child })
+        self.children.get_mut(child.0 as usize).ok_or(ServeError::NoChild { child })
     }
 
     fn started(
@@ -432,7 +432,7 @@ impl<H: Handles> ServeLoop<H> {
     }
 
     fn asked(&mut self, child: ChildId, ask: H::Ask) -> Result<(), ServeError> {
-        let row = self.children.get_mut((child.0 as usize)).ok_or(ServeError::NoChild { child })?;
+        let row = self.children.get_mut(child.0 as usize).ok_or(ServeError::NoChild { child })?;
         if row.state == ChildState::Ended {
             return Err(ServeError::AskedAfterExit { child });
         }
@@ -465,12 +465,12 @@ impl<H: Handles> ServeLoop<H> {
             .map_err(|_| ServeError::Full { what: "workers' holds" })?;
         let hold = self
             .held
-            .get_mut((worker.0 as usize))
+            .get_mut(worker.0 as usize)
             .ok_or(ServeError::NoWorker { worker, workers })?;
         let (child, seq) = (*hold).ok_or(ServeError::WorkerIdle { worker })?;
         // Before releasing the worker, reserve the whole answer prefix this
         // completion unlocks. Only the first outstanding ask scans ahead.
-        let row = self.children.get((child.0 as usize)).ok_or(ServeError::NoChild { child })?;
+        let row = self.children.get(child.0 as usize).ok_or(ServeError::NoChild { child })?;
         let count = if row.state != ChildState::Serving
             || seq.0 < row.first
             || (self.plant == ServePlant::AnswerAsMade)
@@ -490,7 +490,7 @@ impl<H: Handles> ServeLoop<H> {
         row.given = row.given.saturating_sub(1);
         // A child that left serving, or whose asks died with its exit, gets nothing.
         if row.state != ChildState::Serving || seq.0 < row.first {
-            if (plant == ServePlant::AnswerTheDead) {
+            if plant == ServePlant::AnswerTheDead {
                 return push(effects, Effect::Answer { child, seq, answer });
             }
             return push(effects, Effect::Dropped { child, seq, answer });
@@ -498,7 +498,7 @@ impl<H: Handles> ServeLoop<H> {
         let offset = seq.0.checked_sub(row.first).ok_or(ServeError::LostSlot { child, seq })?;
         let at = usize::try_from(offset).map_err(|_| ServeError::LostSlot { child, seq })?;
         let slot = row.slots.get_mut(at).ok_or(ServeError::LostSlot { child, seq })?;
-        if (plant == ServePlant::AnswerAsMade) {
+        if plant == ServePlant::AnswerAsMade {
             *slot = Slot::Written;
             push(effects, Effect::Answer { child, seq, answer })?;
         } else {
@@ -546,7 +546,7 @@ impl<H: Handles> ServeLoop<H> {
         // Asks a worker holds come back as `Dropped`; the rest die with the child.
         let unanswered = row.unanswered;
         let full = ServeError::Full { what: "ask sequence" };
-        let count = (row.slots.len() as u64);
+        let count = row.slots.len() as u64;
         let end = row.first.checked_add(count).ok_or(full)?;
         push(effects, Effect::Reap { child, unanswered })?;
         row.first = end;
@@ -604,7 +604,7 @@ impl<H: Handles> ServeLoop<H> {
             }
             let serving = self
                 .children
-                .get((child.0 as usize))
+                .get(child.0 as usize)
                 .is_some_and(|row| row.state == ChildState::Serving && row.deadline == deadline);
             if serving {
                 if exited == Some(child) {
@@ -634,7 +634,7 @@ impl<H: Handles> ServeLoop<H> {
         while let Some(&(_, child)) = self.deadlines.first() {
             if self
                 .children
-                .get((child.0 as usize))
+                .get(child.0 as usize)
                 .is_some_and(|row| row.state == ChildState::Serving)
             {
                 break;
@@ -646,13 +646,13 @@ impl<H: Handles> ServeLoop<H> {
 
     /// Hands waiting asks to idle workers, oldest first.
     fn dispatch(&mut self, effects: &mut GuardedVec<Effect<H>>) -> Result<(), ServeError> {
-        let give_busy = (self.plant == ServePlant::GiveBusy);
-        let skip_second = (self.plant == ServePlant::SkipSecondAsk);
+        let give_busy = self.plant == ServePlant::GiveBusy;
+        let skip_second = self.plant == ServePlant::SkipSecondAsk;
         while !self.idle.is_empty() || (give_busy && !self.waiting.is_empty()) {
             let Some(&(child, seq)) = self.waiting.front() else { break };
             self.steps = self.steps.saturating_add(1);
             let row =
-                self.children.get_mut((child.0 as usize)).ok_or(ServeError::NoChild { child })?;
+                self.children.get_mut(child.0 as usize).ok_or(ServeError::NoChild { child })?;
             if row.state != ChildState::Serving || seq.0 < row.first {
                 self.waiting.pop_front();
                 continue;
@@ -674,7 +674,7 @@ impl<H: Handles> ServeLoop<H> {
                 Some(worker) if !give_busy => worker,
                 Some(_) | None => WorkerId(0),
             };
-            if let Some(hold) = self.held.get_mut((worker.0 as usize)) {
+            if let Some(hold) = self.held.get_mut(worker.0 as usize) {
                 *hold = Some((child, seq));
             }
             effects.push(Effect::Give { worker, child, seq, ask });

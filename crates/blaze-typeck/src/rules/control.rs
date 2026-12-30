@@ -19,10 +19,10 @@
 
 use blaze_air::const_eval_seam::ConstTryDischarge;
 
-use crate::body::{CoroutineKind, Pat};
+use crate::body::CoroutineKind;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
-use crate::ids::{ExprId, LangItem, List, Mutbl, PatId};
+use crate::ids::{ExprId, LangItem, List, PatId};
 use crate::machine::{BreakCtx, Expectation, Flow, Frame, Lower, Machine, PendingTry, Source, Then};
 use crate::selected::TypeStack;
 use crate::ty::{Cause, Goal, Ty, TyFlags, TyView, TypeCtx};

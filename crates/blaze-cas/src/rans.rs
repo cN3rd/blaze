@@ -28,7 +28,7 @@ fn frequencies(input: &[u8]) -> [u32; 256] {
             *count += 1;
         }
     }
-    let present = (counts.iter().filter(|&&count| count != 0).count() as u128);
+    let present = counts.iter().filter(|&&count| count != 0).count() as u128;
     let budget = u128::from(TOTAL) - present;
     let mut prefix = 0u128;
     let mut previous = 0;
@@ -38,7 +38,7 @@ fn frequencies(input: &[u8]) -> [u32; 256] {
         }
         prefix += u128::from(count);
         // prefix <= input.len(), so the quotient cannot exceed TOTAL.
-        let apportioned = u32::try_from((prefix * budget / (input.len() as u128))).unwrap_or(u32::MAX);
+        let apportioned = u32::try_from(prefix * budget / (input.len() as u128)).unwrap_or(u32::MAX);
         let frequency = 1 + apportioned - previous;
         previous = apportioned;
         frequency
@@ -103,7 +103,7 @@ pub fn encode(input: &[u8]) -> Result<Vec<u8>, Error> {
                 len += 2;
                 *state >>= 16;
             }
-            let quotient = u32::try_from(((u64::from(*state) * reciprocal) >> 32)).map_err(Error::Narrow)?;
+            let quotient = u32::try_from((u64::from(*state) * reciprocal) >> 32).map_err(Error::Narrow)?;
             let remainder = *state - quotient * frequency;
             let correction = u32::from(remainder >= frequency);
             *state = ((quotient + correction) << SCALE) + remainder - correction * frequency + start;

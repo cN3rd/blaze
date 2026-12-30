@@ -168,7 +168,7 @@ impl fmt::Display for VtableError {
 fn table_bytes(body: usize, header: u32) -> Result<usize, VtableError> {
     let header = usize::try_from(header).map_err(|_| VtableError::TooLarge)?;
     let bytes = body.checked_add(header)
-        .and_then(|words| words.checked_mul((WORD_BYTES as usize)))
+        .and_then(|words| words.checked_mul(WORD_BYTES as usize))
         .ok_or(VtableError::TooLarge)?;
     if u32::try_from(bytes).is_err() || isize::try_from(bytes).is_err() {
         return Err(VtableError::TooLarge);
@@ -350,7 +350,7 @@ fn allocation(cause: TryReserveError) -> BuildError {
     BuildError::Vtable { at: None, error: VtableError::Allocation(cause) }
 }
 
-fn principal_types<'a>(concrete: PTy, args: &[PTy])
+fn principal_types(concrete: PTy, args: &[PTy])
     -> Result<CapVec<PTy>, BuildError>
 {
     let mut types = CapVec::new();

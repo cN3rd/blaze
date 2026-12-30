@@ -2,7 +2,7 @@ use super::{ Bodies, Edition, Extensions, HeaderError, ItemIdx, ItemKind, ItemMe
     OutlineScratch, ParseError, RangeU32, RenderedItems, ReprMetadata,
     VerificationEnabled, ZirFile, ZirFlatView, ZirInst, ZirRecord, ZirRecordError, ZirSlab,
     ZirTag, ZirView, blaze_flags, body, body_paths, detect_verification_enabled, file_items,
-    fingerprint, impl_header, inst_flags, item_flags, lower, lower_file, nested, outline, record,
+    fingerprint, impl_header, inst_flags, item_flags, lower, lower_file, nested, record,
     repr_flags,
 };
 

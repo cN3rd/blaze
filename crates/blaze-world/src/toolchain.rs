@@ -473,7 +473,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ContentId, Needs, Toolchain, ToolchainCrate, ToolchainId, Vec, hash_cfg, std_script_cfg};
+    use super::{ContentId, Needs, Toolchain, ToolchainCrate, ToolchainId, hash_cfg, std_script_cfg};
 
     #[test]
     fn shard_scope_binds_manifest_target_and_compiler_in_order() {

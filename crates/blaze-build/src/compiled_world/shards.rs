@@ -81,7 +81,7 @@ fn allocation(error: TryReserveError) -> ShardError {
     ShardError::Frame(WorldFormatError::Allocation(error))
 }
 
-fn shard_scratch<'a, T>(
+fn shard_scratch<T>(
     capacity: usize,
 ) -> Result<CapVec<T>, ShardError> {
     let values = { crate::reserve::exact(capacity) }.map_err(allocation)?;

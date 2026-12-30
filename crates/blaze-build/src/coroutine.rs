@@ -36,7 +36,7 @@ use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::coroutine::{CoroutineError, StateLayout};
 use blaze_lir::func::{Conv, RefKind, SlotKind};
 use blaze_lir::{BlockKind, Builder, Flags, Op, Ty};
-use alloc::collections::{TryReserveError, TryReserveErrorKind};
+use alloc::collections::TryReserveErrorKind;
 use alloc::vec::Vec as CapVec;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
 use blaze_typeck::{

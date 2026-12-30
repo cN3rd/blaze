@@ -846,7 +846,7 @@ mod tests {
     use blaze_ids::id::{ContentId, CrateItemKey};
 
     use crate::{
-        Call, CallSite, Ctx, DefAt, DefSite, DeriveFacts, Diagnostic, Edition, Export, LocalInner,
+        Call, CallSite, Ctx, DefAt, DefSite, DeriveFacts, Edition, Export, LocalInner,
         MacroDefinition,
         def::BuiltinDerive,
         expand::Out,

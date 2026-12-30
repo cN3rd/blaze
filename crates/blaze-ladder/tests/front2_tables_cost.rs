@@ -51,13 +51,13 @@ struct Counting;
 // SAFETY: every call is forwarded to `System` unchanged; only a counter is added.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        BYTES.fetch_add(((layout.size()) as u64), Ordering::Relaxed);
+        BYTES.fetch_add((layout.size()) as u64, Ordering::Relaxed);
         // SAFETY: the caller supplies a valid nonzero layout, forwarded unchanged.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        BYTES.fetch_add(((layout.size()) as u64), Ordering::Relaxed);
+        BYTES.fetch_add((layout.size()) as u64, Ordering::Relaxed);
         // SAFETY: the same nonzero layout reaches the zeroing allocator.
         unsafe { System.alloc_zeroed(layout) }
     }
@@ -68,7 +68,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        BYTES.fetch_add(((new_size.saturating_sub(layout.size())) as u64), Ordering::Relaxed);
+        BYTES.fetch_add((new_size.saturating_sub(layout.size())) as u64, Ordering::Relaxed);
         // SAFETY: System owns this block and receives the original layout and requested size.
         unsafe { System.realloc(ptr, layout, new_size) }
     }

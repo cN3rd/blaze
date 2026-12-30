@@ -25,7 +25,6 @@
 //! fails with "selecting a `Drop` impl:" when run.rs `drop_impl` selects instead.
 
 
-use crate::test_assert::Must;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::Front2Program;

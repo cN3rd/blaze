@@ -17,7 +17,7 @@ use blaze_ladder::front2::locals::{BodyScopes, NoBodyScope};
 use blaze_scope::body_scope::body_scope;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::prepares::Prepares;
-use blaze_scope::resolve::{BodyDeps, CrateInput, HeldBody, Names, aligned, resolve_crates};
+use blaze_scope::resolve::{BodyDeps, aligned, resolve_crates};
 use blaze_scope::surface::BlockScopes;
 use blaze_scope::task::{Par, Serial};
 

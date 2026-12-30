@@ -5,7 +5,7 @@ use super::{
     Marker, Parser, Sink, TokenSet, attributes, lifetime, patterns, types,
 };
 use crate::SyntaxKind::{
-    AMP, AMP2, COLON, COLON2, COMMA, COMPTIME_KW, DOT, DOT2, DOT3, EOF, IDENT, INT_NUMBER,
+    AMP, AMP2, COLON, COLON2, COMMA, DOT, DOT2, DOT3, EOF, IDENT, INT_NUMBER,
     LIFETIME_IDENT, L_CURLY, L_PAREN, MINUS, MUT_KW, NAME, NAME_REF, PARAM, PARAM_LIST,
     PIPE, R_CURLY, R_PAREN, SELF_KW, SELF_PARAM, UNDERSCORE,
 };

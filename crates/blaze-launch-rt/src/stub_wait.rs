@@ -432,7 +432,7 @@ impl Waiters {
     ///
     /// The mapping exceeds pointer-offset limits or the OS refused the allocation.
     pub fn reserve(most: NonZeroU32) -> Result<Waiters, SysError> {
-        let count = (most.get() as usize);
+        let count = most.get() as usize;
         const {
             assert!(align_of::<Row>() <= 4096);
             assert!(align_of::<Cell>() <= align_of::<Row>());
@@ -595,7 +595,7 @@ impl Waiters {
 
     /// Row `row`: one the table has, or the process stops naming it.
     fn row(&self, row: u32) -> &Row {
-        match self.rows.as_slice().get((row as usize)) {
+        match self.rows.as_slice().get(row as usize) {
             Some(at) => at,
             None => fault(row, "is past the table's end", u64::from(self.most())),
         }

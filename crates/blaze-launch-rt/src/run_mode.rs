@@ -1013,7 +1013,7 @@ impl Numbering {
     }
 
     fn local(&self, slot: Slot) -> Result<SlotId, RunModeError> {
-        match self.to_local.get((slot.0 as usize)) {
+        match self.to_local.get(slot.0 as usize) {
             Some(&local) if local != NONE => Ok(SlotId(local)),
             Some(_) | None => Err(RunModeError::Undeclared { slot }),
         }
@@ -1718,7 +1718,7 @@ impl RunMode {
             return Err(RunModeError::SlotPast { slot: wire, most: MOST_SLOTS });
         }
         let (local, new) = self.slots.number(CodeSymbol(symbol.0))?;
-        let at = (wire.0 as usize);
+        let at = wire.0 as usize;
         if self.slots.to_local.len() <= at {
             {  self.slots.to_local.resize(at + 1, NONE); }
         }
@@ -3527,7 +3527,7 @@ impl<B: Bind> NativeMemory<DarwinArgs<B>> {
 
 impl Layout {
     fn of(page: usize) -> Result<Layout, RunModeError> {
-        let slots = (MOST_SLOTS as usize);
+        let slots = MOST_SLOTS as usize;
         let words = 0;
         let address_words = words + slots * 8;
         let outside = address_words + slots * 8;
@@ -3717,7 +3717,7 @@ impl ObserveStubs {
     fn for_slot(&self, slot: SlotId) -> impl Iterator<Item = (ObserveKind, u64)> + '_ {
         let mut next = self.heads.get(slot.index()).copied().unwrap_or(NONE);
         core::iter::from_fn(move || {
-            let &(kind, at, previous) = self.rows.get((next as usize))?;
+            let &(kind, at, previous) = self.rows.get(next as usize)?;
             next = previous;
             Some((kind, at))
         })
@@ -4014,7 +4014,7 @@ impl<B: Bind> NativeMemory<B> {
 
     fn count_stub_at(&self, slot: SlotId) -> Option<u64> {
         let &index = self.count_index.get(slot.index())?;
-        self.count_stubs.get((index as usize)).map(|row| row.stub_at)
+        self.count_stubs.get(index as usize).map(|row| row.stub_at)
     }
 
     fn register_count_stub(&mut self, slot: SlotId, stub_at: u64, counter_at: u64) -> Result<(), RunModeError> {
@@ -4481,7 +4481,7 @@ impl<B: Bind> Memory for NativeMemory<B> {
             for &(slot, _) in slots {
                 let row = self.count_index.get(slot.index()).copied().unwrap_or(NONE);
                 if row != NONE {
-                    let stub = self.count_stubs.get((row as usize))
+                    let stub = self.count_stubs.get(row as usize)
                         .ok_or(RunModeError::NotBuilt { what: "invalid registered count stub index" })?;
                     out_addrs.push(stub.stub_at);
                     if (row as usize) >= previous {
@@ -4556,7 +4556,7 @@ impl<B: Bind> Memory for NativeMemory<B> {
     fn ack_hot_counter(&mut self, slot: SlotId) {
         // A slot without a count stub has no pending heat to acknowledge.
         if let Some(&index) = self.count_index.get(slot.index()) {
-            if let Some(stub) = self.count_stubs.get_mut((index as usize)) {
+            if let Some(stub) = self.count_stubs.get_mut(index as usize) {
                 stub.acked = true;
             }
         }
@@ -6985,14 +6985,14 @@ mod boot_image_rt {
         if h.entry_symbol != expected_entry.0 {
             return Err(err("entry symbol does not match BLAZE_LAUNCH_ENTRY"));
         }
-        let img_page = (h.geometry.page_size as usize);
-        let area_start = (h.geometry.area_start as usize);
-        let words = (h.geometry.words as usize);
-        let address_words = (h.geometry.address_words as usize);
-        let outside = (h.geometry.outside as usize);
-        let statics = (h.geometry.statics as usize);
-        let stubs = (h.geometry.stubs as usize);
-        let thunks = (h.geometry.thunks as usize);
+        let img_page = h.geometry.page_size as usize;
+        let area_start = h.geometry.area_start as usize;
+        let words = h.geometry.words as usize;
+        let address_words = h.geometry.address_words as usize;
+        let outside = h.geometry.outside as usize;
+        let statics = h.geometry.statics as usize;
+        let stubs = h.geometry.stubs as usize;
+        let thunks = h.geometry.thunks as usize;
 
         let expected_area_start = layout.area.checked_add(OBSERVE_VENEERS_BYTES)
             .and_then(|end| end.div_ceil(4096).checked_mul(4096))
@@ -7009,8 +7009,8 @@ mod boot_image_rt {
             return Err(err("image geometry does not match launcher reservation layout"));
         }
 
-        let area_reserved_len = (h.area_reserved_len as usize);
-        let data_reserved_len = (h.data_reserved_len as usize);
+        let area_reserved_len = h.area_reserved_len as usize;
+        let data_reserved_len = h.data_reserved_len as usize;
         if area_start.checked_add(area_reserved_len).is_none_or(|end| end > layout.hot) {
             return Err(err("image area exceeds code reservation"));
         }
@@ -7147,8 +7147,8 @@ mod boot_image_rt {
         let mut outside_addrs = {  Vec::with_capacity(outside_count) };
         for (i, row) in img.outside.chunks_exact(OUTSIDE_ROW_LEN).enumerate() {
             let sym = *row.first_chunk::<32>().ok_or_else(|| err("short BZEX01 symbol"))?;
-            let name_off = (read_u32(row, 32)? as usize);
-            let name_len = (read_u32(row, 36)? as usize);
+            let name_off = read_u32(row, 32)? as usize;
+            let name_len = read_u32(row, 36)? as usize;
             let weak = match *row.get(40).ok_or_else(|| err("missing outside weak byte"))? {
                 0 => false,
                 1 => true,
@@ -7263,8 +7263,8 @@ mod boot_image_rt {
             }
 
             if code_off != NONE_U32 {
-                let code_off_usize = (code_off as usize);
-                let code_len_usize = (code_len as usize);
+                let code_off_usize = code_off as usize;
+                let code_len_usize = code_len as usize;
                 if code_len_usize == 0 {
                     return Err(err("empty placed slot"));
                 }
@@ -7300,8 +7300,8 @@ mod boot_image_rt {
                     RecordId(rec_id),
                 ));
                 if relro_len > 0 {
-                    let relro_off_usize = (relro_off as usize);
-                    let relro_len_usize = (relro_len as usize);
+                    let relro_off_usize = relro_off as usize;
+                    let relro_len_usize = relro_len as usize;
                     if relro_off_usize.checked_add(relro_len_usize).is_none_or(|end| end > img.area_bytes.len()) {
                         return Err(err("slot relro range past area_bytes"));
                     }
@@ -7355,13 +7355,13 @@ mod boot_image_rt {
         };
         for (i, row) in img.statics.chunks_exact(STATIC_ROW_LEN).take(non_tls_statics).enumerate() {
             let sym = *row.first_chunk::<32>().ok_or_else(|| err("short BZEX01 symbol"))?;
-            let off = (read_u32(row, 32)? as usize);
+            let off = read_u32(row, 32)? as usize;
             let len = read_u32(row, 36)?;
             let align = read_u32(row, 40)?;
             let room = *row.get(44).ok_or_else(|| err("missing static room byte"))?;
             let (at, kind) = match room {
                 0 => {
-                    let end = off.checked_add((len as usize))
+                    let end = off.checked_add(len as usize)
                         .ok_or_else(|| err("ro static overflow"))?;
                     if end > img.area_reserved_len {
                         return Err(err("ro static past area_reserved_len"));
@@ -7369,7 +7369,7 @@ mod boot_image_rt {
                     (memory.at(img.area_start + off), fault_report::Kind::ReadOnlyDatum)
                 }
                 1 => {
-                    let end = off.checked_add((len as usize))
+                    let end = off.checked_add(len as usize)
                         .ok_or_else(|| err("rw static overflow"))?;
                     if end > img.data_reserved_len {
                         return Err(err("rw static past data_reserved_len"));
@@ -7423,12 +7423,12 @@ mod boot_image_rt {
         // Bulk-register pre-sorted unwind spans (O(1) monotonic append in `unwind_reg::Writer::add`).
         let mut prev_hi = 0usize;
         for (i, row) in img.unwind_spans.chunks_exact(UNWIND_ROW_LEN).enumerate() {
-            let code_lo_off = (read_u32(row, 0)? as usize);
-            let code_hi_off = (read_u32(row, 4)? as usize);
-            let eh_at_off = (read_u32(row, 8)? as usize);
+            let code_lo_off = read_u32(row, 0)? as usize;
+            let code_hi_off = read_u32(row, 4)? as usize;
+            let eh_at_off = read_u32(row, 8)? as usize;
             let eh_len = read_u32(row, 12)?;
             let slot = read_u32(row, 16)?;
-            let eh_size = (eh_len as usize);
+            let eh_size = eh_len as usize;
             if code_lo_off >= code_hi_off
                 || code_hi_off > img.code_exec_len
                 || (i > 0 && code_lo_off < prev_hi)
@@ -7486,7 +7486,7 @@ mod boot_image_rt {
                 .get(non_tls_statics * STATIC_ROW_LEN..(non_tls_statics + 1) * STATIC_ROW_LEN)
                 .ok_or_else(|| err("missing TLS descriptor static row"))?;
             let desc_sym = *desc_row.first_chunk::<32>().ok_or_else(|| err("short BZEX01 symbol"))?;
-            let ender_idx = (img.tls_ender_slot as usize);
+            let ender_idx = img.tls_ender_slot as usize;
             let ender_row = img
                 .slots
                 .get(ender_idx * SLOT_ROW_LEN..(ender_idx + 1) * SLOT_ROW_LEN)
@@ -7508,8 +7508,8 @@ mod boot_image_rt {
 
             for (i, row) in img.tls_vars.chunks_exact(TLS_VAR_ROW_LEN).enumerate() {
                 let tv_sym = *row.first_chunk::<32>().ok_or_else(|| err("short BZEX01 symbol"))?;
-                let tpl_idx = (read_u32(row, 32)? as usize);
-                let word_off = (read_u32(row, 36)? as usize);
+                let tpl_idx = read_u32(row, 32)? as usize;
+                let word_off = read_u32(row, 36)? as usize;
                 let var_index = read_u32(row, 40)?;
                 if (var_index as usize) != i || tpl_idx >= non_tls_statics {
                     return Err(err("invalid TLS variable row"));

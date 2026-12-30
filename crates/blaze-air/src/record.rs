@@ -87,7 +87,7 @@ impl<'a> Layout<'a> {
         if field.is_empty() {
             return (field.offset == 0).then_some(());
         }
-        let at = Verified::at(field).checked_sub((field.offset.unsigned_abs() as usize))?;
+        let at = Verified::at(field).checked_sub(field.offset.unsigned_abs() as usize)?;
         (field.offset < 0 && self.place::<T>(field.count())? == at).then_some(())
     }
 
@@ -691,7 +691,7 @@ impl OpenAirRecord<'_> {
         }
         let mut offset = 0usize;
         for (block, &start) in self.block_starts.iter().enumerate() {
-            let start = (start as usize);
+            let start = start as usize;
             let end = self.block_starts.get(block + 1).copied().map_or(count, |id| id as usize);
             for inst in start..end {
                 let &byte = self.ops.get(inst).ok_or(AirRecordError::Invalid("column lengths"))?;
@@ -716,7 +716,7 @@ impl OpenAirRecord<'_> {
                     return Err(AirRecordError::Invalid("instruction type"));
                 }
                 for (&kind, &arg) in schema.iter().zip(args) {
-                    let index = (arg as usize);
+                    let index = arg as usize;
                     let valid = match kind {
                         Arg::Immediate => true,
                         Arg::Place => index < self.places.len(),

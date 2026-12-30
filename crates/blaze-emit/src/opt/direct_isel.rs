@@ -5838,12 +5838,12 @@ mod tests {
             let mut retained = None;
             for peak in 0..3 {
                 let fp_values: [Value; 40] = core::array::from_fn(|i| {
-                    let k = b.iconst(Ty::I64, ((peak * 40 + i + 1) as u128));
+                    let k = b.iconst(Ty::I64, (peak * 40 + i + 1) as u128);
                     let bits = b.binary(Op::Add, Flags::NONE, input, k);
                     b.convert(Op::Bitcast, Flags::NONE, Ty::F64, bits)
                 });
                 let values: [Value; 40] = core::array::from_fn(|i| {
-                    let k = b.iconst(Ty::I64, ((peak * 40 + i + 1) as u128));
+                    let k = b.iconst(Ty::I64, (peak * 40 + i + 1) as u128);
                     b.binary(Op::Add, Flags::NONE, input, k)
                 });
                 if peak == 0 && keep_first_peak_live {

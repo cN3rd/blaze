@@ -190,7 +190,7 @@ impl Received {
             false => {
                 self.files.set(true);
                 let bytes = scratch;
-                {  source.read_into(record, bytes) }
+                source.read_into(record, bytes)
             }
         }
     }

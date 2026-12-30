@@ -78,7 +78,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         let region = self
             .outline_plan
             .regions()
-            .get((region_index as usize))
+            .get(region_index as usize)
             .ok_or_else(|| malformed("an outlined call outside its plan"))?;
         let target = MonoOutlineTarget {
             owner: self.body.owner,

@@ -627,7 +627,7 @@ impl<'a> Paths<'a> {
 
     /// The path at `index`, which [`Paths::check`] accepted.
     pub(crate) fn get(&self, index: u32) -> PathView<'a> {
-        let row = &self.rows[(index as usize)];
+        let row = &self.rows[index as usize];
         PathView {
             kind: PathKind::from_record(row.kind, row.depth, row.krate),
             segments: &self.segments[row.segments.to_usize()],

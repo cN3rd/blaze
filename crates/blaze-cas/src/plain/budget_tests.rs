@@ -1619,8 +1619,8 @@ fn lifetime_streams_drop_dead_edits_without_copying_cold_records() {
     );
     assert_eq!(mixed.merge_passes, 1, "{mixed:?}");
     // Segment write amplification is (initial bytes + copy bytes) / initial bytes.
-    let framing = ((super::HEADER + super::FOOTER) as u64);
-    let input = ((9 * 1024 + 32 + 10 * super::ENTRY) as u64);
+    let framing = (super::HEADER + super::FOOTER) as u64;
+    let input = (9 * 1024 + 32 + 10 * super::ENTRY) as u64;
     let segregated_written = (segregated_initial + segregated.bytes_out, segregated_initial);
     let mixed_written = (mixed_initial + mixed.bytes_out, mixed_initial);
     assert_eq!(segregated_written, (input + 2 * framing, input + 2 * framing));

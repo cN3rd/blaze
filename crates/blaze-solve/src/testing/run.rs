@@ -93,11 +93,11 @@ pub fn run_text_with<T: Tys>(
                 }
             }
             Ok(Err(e)) => {
-                report.goals += (case.goals.len() as u32);
+                report.goals += case.goals.len() as u32;
                 report.failures.push(format!("{file}:{}: case {} ({}): {e}", e.line, case.name, case.rule));
             }
             Err(p) => {
-                report.goals += (case.goals.len() as u32);
+                report.goals += case.goals.len() as u32;
                 let why = p
                     .downcast_ref::<String>()
                     .cloned()

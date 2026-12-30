@@ -455,7 +455,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &mut Cand, rule: Rule
             *items.as_mut_slice().first_mut().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = cand.a;
             let args = cx.mk_list(items.as_slice())?;
             let root = Pred::Trait { trait_: cand.d, args, polarity };
-            let mut seen = (Set::<Pred, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default()));
+            let mut seen = Set::<Pred, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default());
             let mut queue = cap::Vec::new();
             seen.insert(root);
             queue.push(root);

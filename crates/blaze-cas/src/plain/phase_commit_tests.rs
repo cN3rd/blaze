@@ -604,7 +604,7 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
                 must_ok(store.put(k, Namespace::LOCAL, TAG, &value(n)), "put");
                 must_ok(store.commit_with(&[]), "foreground commit");
                 keys.push((n, k));
-                let expected = ((i + 1) as usize);
+                let expected = (i + 1) as usize;
                 if store.core().segments().len() < expected {
                     sync_folded = true;
                 }
@@ -3060,9 +3060,9 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
 
     let root = test_root();
     {
-        let mut leaf_keys = Vec::with_capacity((LEAF_SEGS as usize));
-        let mut other_keys = Vec::with_capacity((OTHER_KEYS as usize));
-        let mut ws_indexes = Vec::with_capacity((LEAF_SEGS as usize));
+        let mut leaf_keys = Vec::with_capacity(LEAF_SEGS as usize);
+        let mut other_keys = Vec::with_capacity(OTHER_KEYS as usize);
+        let mut ws_indexes = Vec::with_capacity(LEAF_SEGS as usize);
 
 // 1. Seed 150 unmerged segments under `Liveness::Reached` (148 leaf segments + 1 sibling
         //    `other.reach` indexed root segment + 1 `ws.reach` indexed root segment).
@@ -3075,7 +3075,7 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
                 must_ok(w.commit_with(&[]), "seed leaf commit");
                 leaf_keys.push((n, k));
             }
-            let mut other_indexes = Vec::with_capacity((OTHER_KEYS as usize));
+            let mut other_indexes = Vec::with_capacity(OTHER_KEYS as usize);
             for j in 0..OTHER_KEYS {
                 let n = 510_000 + j;
                 let k = record(n);
@@ -3532,7 +3532,7 @@ use crate::instructions::{Executor, Effect};
             let mut next_nonce = 1u64;
             // Keep expected payloads together so each row is a slice, never a nested linear owner.
             let total_seed = must_ok(u32::try_from(WINDOW), "window fits u32") + extra_segs;
-            let seed_rows = (total_seed as usize);
+            let seed_rows = total_seed as usize;
             let mut payloads: Vec<Vec<u8>> = Vec::with_capacity(seed_rows + 6);
             let mut durable_keys = Vec::with_capacity(seed_rows + 6);
             let mut committed_roots = Vec::with_capacity(7);

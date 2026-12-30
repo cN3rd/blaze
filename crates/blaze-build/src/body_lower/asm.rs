@@ -1,6 +1,6 @@
 
 use blaze_typeck::typed_body::{
-    AsmArch, BlockKind, BodyError, Callee, ConstKind, Operand, PlaceId, Proj, Range, StmtKind, Unwind, Value, ref_kind,
+    AsmArch, BlockKind, Callee, ConstKind, Operand, PlaceId, Proj, Range, StmtKind, Unwind, Value, ref_kind,
 };
 use blaze_lir::func::{AsmOperandKind, AsmOperandRec, AsmPieceRec, AsmRec, RefKind, RefRec};
 use alloc::vec::Vec;
@@ -40,7 +40,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             .ok_or(malformed("AIR assembly clobber list"))?;
         let text = self.body.asm_text.as_bytes();
         let text_range = |first: u32, len: u32| {
-            let first = (first as usize);
+            let first = first as usize;
             text.get(first..).and_then(|tail| tail.get(..(len as usize))).ok_or(malformed("AIR assembly text range"))
         };
         let options = u32::from(options);
@@ -119,7 +119,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                     AsmPieceRec { kind: AsmPieceRec::TEXT, a: start, b: 1 }
                 }
                 AsmPiece::Operand { index, modifier } => {
-                    match *template_operands.get((index as usize))
+                    match *template_operands.get(index as usize)
                         .ok_or(malformed("an AIR assembly template operand index"))?
                     {
                         Ok(index) => AsmPieceRec {

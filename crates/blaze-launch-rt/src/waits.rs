@@ -258,7 +258,7 @@ impl<'r> Waits<'r> {
     // SAFETY: the caller supplies exclusive storage and preserves the resulting table.
     pub unsafe fn init(base: NonNull<u8>, bytes: usize) -> Result<Self, RegionError> {
         let count = Self::rows_in(base, bytes)?;
-        let rows = (count as usize);
+        let rows = count as usize;
         let header = base.cast::<Header>();
         // SAFETY: rows_in found room for the header and at least one row in this allocation.
         let first = unsafe { base.add(size_of::<Header>()).cast::<RawRow>() };
@@ -313,7 +313,7 @@ impl<'r> Waits<'r> {
         // SAFETY: `rows` rows fit after the header (just checked), aligned, readable for `'r`,
         // atomics valid at any bits.
         let rows = unsafe {
-            core::slice::from_raw_parts(base.add(size_of::<Header>()).cast::<RawRow>().as_ptr(), (count as usize))
+            core::slice::from_raw_parts(base.add(size_of::<Header>()).cast::<RawRow>().as_ptr(), count as usize)
         };
         Ok(Self { rows, count })
     }

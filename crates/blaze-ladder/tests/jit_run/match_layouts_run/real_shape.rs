@@ -25,7 +25,7 @@
 //! Every row is walked over names records and run whole, and every row's line is printed
 //! before any is asserted: "real shape <row>: walk <counts or refusal>; status <n or refusal>".
 
-use super::{MemoryStore, PASSED, alloc, fixture, run_whole, walk_into};
+use super::{MemoryStore, PASSED, fixture, run_whole, walk_into};
 
 /// The lang items (`panic_location` too, for (r4) and (r7)'s calls of a tracked fn from an
 /// untracked `main`, which make a `Location` row), `Copy` for the loop's types, `transmute` as

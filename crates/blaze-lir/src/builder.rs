@@ -192,11 +192,11 @@ impl BlockScratch {
     }
 
     fn push_tag(&mut self, tag: u8) {
-        { self.tags.push(tag) }
+        self.tags.push(tag)
     }
 
     fn push_index(&mut self, index: u32) {
-        { self.indices.push(index) }
+        self.indices.push(index)
     }
 }
 

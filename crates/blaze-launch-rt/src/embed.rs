@@ -104,11 +104,11 @@ impl<'a> BootImage<'a> {
         data: usize,
     ) -> Result<Vec<core::ops::Range<usize>>, SysError> {
         let view = self.view();
-        let start = (view.header.geometry.area_start as usize);
+        let start = view.header.geometry.area_start as usize;
         let invalid = |at, len| SysError {
             call: "install BZEX01 extent", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at, len,
         };
-        let exec_len = (view.header.code_exec_len as usize);
+        let exec_len = view.header.code_exec_len as usize;
         let exec_end = start.checked_add(exec_len).ok_or_else(|| invalid(start, exec_len))?;
         let area = view.area_bytes();
         let mut dirty = Vec::new();
@@ -184,7 +184,7 @@ impl<'a> BootImage<'a> {
         mut add_data: impl FnMut(usize, u64) -> Result<(), SysError>,
     ) -> Result<(), SysError> {
         let view = self.view();
-        let start = (view.header.geometry.area_start as usize);
+        let start = view.header.geometry.area_start as usize;
         for index in 0..view.fix_count() {
             let invalid = SysError {
                 call: "rebase BZEX01 fix row", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at: index, len: 8,
@@ -199,9 +199,9 @@ impl<'a> BootImage<'a> {
             let delta = match fix.kind {
                 FixKind::CodeBase => wide(code.base()),
                 FixKind::DataBase => wide(data),
-                FixKind::Outside => *outside.get((fix.index as usize)).ok_or(invalid)?,
+                FixKind::Outside => *outside.get(fix.index as usize).ok_or(invalid)?,
             };
-            let off = (fix.offset as usize);
+            let off = fix.offset as usize;
             match fix.slab {
                 Slab::Area => code.add_u64_raw(start.checked_add(off).ok_or(invalid)?, delta)?,
                 Slab::Data => add_data(off, delta)?,
@@ -916,14 +916,14 @@ impl EmbeddedRuntime {
         }
 
         let page = sys::page().map_err(EmbedError::Sys)?;
-        let img_page = (view.header.geometry.page_size as usize);
+        let img_page = view.header.geometry.page_size as usize;
         if img_page != page {
             return Err(EmbedError::PageSizeMismatch { image: img_page, host: page });
         }
 
         let geom: Geometry = view.header.geometry;
-        let area_start = (geom.area_start as usize);
-        let area_reserved = (view.header.area_reserved_len as usize);
+        let area_start = geom.area_start as usize;
+        let area_reserved = view.header.area_reserved_len as usize;
         let dynamic_area = area_start
             .checked_add(area_reserved)
             .and_then(|end| end.checked_next_multiple_of(page))
@@ -960,7 +960,7 @@ impl EmbeddedRuntime {
         };
 
         // Map and populate writable BZEX01 data slab if needed.
-        let data_reserved = (view.header.data_reserved_len as usize);
+        let data_reserved = view.header.data_reserved_len as usize;
         let data_base = if data_reserved > 0 {
             let map_len = data_reserved.checked_next_multiple_of(page)
                 .ok_or(EmbedError::Bzex(BzexError::Overflow { what: "data reservation page rounding" }))?;
@@ -1038,13 +1038,13 @@ impl EmbeddedRuntime {
         placed_slots.reserve(slot_count);
         for i in 0..slot_count_u32 {
             let slot = Slot(i);
-            let entry = view.slot((i as usize));
+            let entry = view.slot(i as usize);
             let thunk_addr = wide(driver.thunk(slot).ok_or(EmbedError::SlotUnplaced { slot })?);
             let addr_word_off = usize::from_ne_bytes(geom.address_word_off(i).to_ne_bytes());
             driver.code_mut().store(addr_word_off, thunk_addr).map_err(EmbedError::Sys)?;
 
             if entry.code_off != NONE_U32 {
-                let code_off = (entry.code_off as usize);
+                let code_off = entry.code_off as usize;
                 let body_addr = driver.code_base().checked_add(area_start)
                     .and_then(|base| base.checked_add(code_off))
                     .ok_or(EmbedError::Bzex(BzexError::Overflow { what: "body address" }))?;
@@ -1563,7 +1563,7 @@ impl EmbeddedRuntime {
             self.by_symbol.insert(sym, slot);
         }
         for (p, &slot) in prepared.iter().zip(target_slots) {
-            let idx = (slot.0 as usize);
+            let idx = slot.0 as usize;
             let slots = &mut self.placed_slots;
             if let Some(placed) = slots.get_mut(idx) {
                 *placed = true;
@@ -1593,7 +1593,7 @@ impl EmbeddedRuntime {
         if self.lookup_symbol_id(handle.symbol) != Some(handle) {
             return Err(EmbedError::SlotUnplaced { slot });
         }
-        if !self.placed_slots.as_slice().get((slot.0 as usize)).copied().unwrap_or(false) {
+        if !self.placed_slots.as_slice().get(slot.0 as usize).copied().unwrap_or(false) {
             return Err(EmbedError::SlotUnplaced { slot });
         }
         let target = self.shared.target(slot).unwrap_or(0);

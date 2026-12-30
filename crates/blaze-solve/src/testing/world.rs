@@ -106,7 +106,7 @@ impl Sink for Table {
         if let Some(&t) = self.map.get(&k) {
             return Ok(t);
         }
-        let t = Ty((self.nodes.len() as u32));
+        let t = Ty(self.nodes.len() as u32);
         self.nodes.push(k);
         self.map.insert(k, t);
         Ok(t)
@@ -927,7 +927,7 @@ impl World {
                         wheres.push(c.pred);
                     }
                 }
-                let generics = (pn.len() as u32);
+                let generics = pn.len() as u32;
                 let mut assoc = Vec::new();
                 let mut item_bounds = Vec::new();
                 for it in items {
@@ -943,7 +943,7 @@ impl World {
                     let al = t.list(&a).map_err(e)?;
                     let ak = if kind == AssocKind::Const { AliasKind::Const } else { AliasKind::Projection };
                     let alias = t.node(TyKind::Alias(Rigid::No, ak, idef, al)).map_err(e)?;
-                    let start = (item_bounds.len() as u32);
+                    let start = item_bounds.len() as u32;
                     if kind == AssocKind::Type {
                         names.sized(t, line, alias, &it.bounds, &mut item_bounds)?;
                         for b in &it.bounds {
@@ -1023,7 +1023,7 @@ impl World {
                 let mut fields = Vec::new();
                 let mut vs = Vec::new();
                 for v in variants {
-                    let start = (fields.len() as u32);
+                    let start = fields.len() as u32;
                     for f in v {
                         fields.push(names.ty(t, sc, line, f)?);
                     }

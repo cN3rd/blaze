@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use blaze_build_script::key::CMode;
 use blaze_build_script::probe_check::fake::{FakeChecker, FakeRow, FakeVerdict};
 use blaze_build_script::probe_check::{CheckerId, ProbeAnswer, ProbeChecker, ProbeKey, Question};
-use blaze_comptime_sys::comptime::{Call, Effect, Event, Fuel, Host, HostOpts, Nanos, WireLimits, Words};
+use blaze_comptime_sys::comptime::{Call, Event, Fuel, Host, HostOpts, Nanos, WireLimits, Words};
 use blaze_ids::ContentId;
 
 use crate::TestValue;

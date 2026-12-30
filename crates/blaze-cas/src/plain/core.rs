@@ -1646,8 +1646,8 @@ impl Batch {
     }
 
     fn put_crc(&mut self, key: Key, tag: Tag, value: &[u8], crc: u32) -> Result<(), PutError> {
-        let at = (self.bytes.len() as u64);
-        let len = (value.len() as u64);
+        let at = self.bytes.len() as u64;
+        let len = value.len() as u64;
         let end = at.saturating_add(len);
         if len > u64::from(u32::MAX)
             || end > OFFSET_MOST
@@ -1674,7 +1674,7 @@ impl Batch {
 
     /// The bytes its payloads take, padding included.
     pub fn bytes(&self) -> u64 {
-        (self.bytes.len() as u64)
+        self.bytes.len() as u64
     }
 
     fn payload(&self, entry: &Entry) -> &[u8] {
@@ -2397,7 +2397,7 @@ impl Location {
     /// Read the entry and its run bound from the same verified mapping.
     fn entry_and_count(self, maps: &[Verified]) -> Result<(Entry, u32), StoreError> {
         let mapped = maps
-            .get((self.map as usize))
+            .get(self.map as usize)
             .ok_or(StoreError::Other { what: "missing merge mapping" })?;
         let run = mapped.run();
         let entry = (self.row as usize)
@@ -2525,10 +2525,10 @@ impl Merge {
     fn key_at<'m>(&self, maps: &'m [Verified], cursor: u32) -> Result<&'m [u8], StoreError> {
         let cursor = self
             .cursors
-            .get((cursor as usize))
+            .get(cursor as usize)
             .ok_or(StoreError::Other { what: "missing merge cursor" })?;
         let run = maps
-            .get((cursor.map as usize))
+            .get(cursor.map as usize)
             .ok_or(StoreError::Other { what: "missing merge mapping" })?
             .run();
         (cursor.next as usize)
@@ -2565,7 +2565,7 @@ impl Merge {
     fn start(&mut self, maps: &[Verified]) -> Result<(), StoreError> {
         for (i, cursor) in self.cursors.iter().enumerate() {
             let mapped = maps
-                .get((cursor.map as usize))
+                .get(cursor.map as usize)
                 .ok_or(StoreError::Other { what: "missing merge mapping" })?;
             if mapped.seg().count > 0 {
                 self.heap.push(
@@ -2590,7 +2590,7 @@ impl Merge {
         while let Some(&top) = self.heap.first() {
             let slot = self
                 .cursors
-                .get_mut((top as usize))
+                .get_mut(top as usize)
                 .ok_or(StoreError::Other { what: "invalid merge heap cursor" })?;
             let cursor = *slot;
             let location = Location { map: cursor.map, row: cursor.next };
@@ -2905,13 +2905,13 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Stream<A> {
                 let real_len = usize::try_from(real).unwrap_or(usize::MAX);
                 let payload = store
                     .maps
-                    .get((pick.map as usize))
+                    .get(pick.map as usize)
                     .and_then(|map| map.bytes().get(from..))
                     .and_then(|tail| tail.get(..real_len))
                     .ok_or(StoreError::Other { what: "missing merge payload" })?;
                 bytes.extend_from_slice(payload);
             }
-            bytes.resize(bytes.len() + usize::try_from((step - real)).unwrap_or(usize::MAX), 0);
+            bytes.resize(bytes.len() + usize::try_from(step - real).unwrap_or(usize::MAX), 0);
             if within + step < span {
                 self.current = Some((pick, within + step));
             }
@@ -2947,10 +2947,10 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Stream<A> {
             let location = *self
                 .copied
                 .locations
-                .get((row as usize))
+                .get(row as usize)
                 .ok_or(StoreError::Other { what: "missing merge index location" })?;
             let (entry, _) = location.entry_and_count(&store.maps)?;
-            let len = copied_len(&self.copied.extents, (row as usize), entry)?;
+            let len = copied_len(&self.copied.extents, row as usize, entry)?;
             let crc = if len > entry.len {
                 const ZEROS: [u8; EXTENT_ENVELOPE_HEAD_LEN + HEADER] =
                     [0; EXTENT_ENVELOPE_HEAD_LEN + HEADER];
@@ -2963,7 +2963,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Stream<A> {
             } else if len < entry.len {
                 let record = store
                     .maps
-                    .get((location.map as usize))
+                    .get(location.map as usize)
                     .ok_or(StoreError::Other { what: "missing merge mapping" })?
                     .payload(&entry);
                 record_crc(
@@ -2984,7 +2984,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Stream<A> {
         }
         self.hasher.update_par(&bytes, par, &store.alloc);
         let at = self.at;
-        self.at += (bytes.len() as u64);
+        self.at += bytes.len() as u64;
         self.indexed += fit;
         self.index_asked += 1;
         Ok(Some((at, bytes)))
@@ -3258,7 +3258,7 @@ impl<A: Allocator> Outstanding<A> {
     }
 
     fn consume(&mut self, index: u32) -> bool {
-        let Some(bit) = self.live.get_mut((index as usize)) else { return false };
+        let Some(bit) = self.live.get_mut(index as usize) else { return false };
         if !core::mem::take(bit) {
             return false;
         }
@@ -3375,7 +3375,7 @@ impl<A: Allocator + Clone> Flip<A> {
             FlipStage::Early(pending) | FlipStage::Retiring(pending) => {
                 let expected = if matches!(self.stage, FlipStage::Early(..)) { REMOVE } else { RETIRE_FILE };
                 return op == expected && (failure || matches!(done, Done::Removed))
-                    && pending.live.get((index as usize)) == Some(&true);
+                    && pending.live.get(index as usize) == Some(&true);
             }
             FlipStage::Installing => {
                 let left = self.files.installing.len();
@@ -4185,7 +4185,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     }
 
     fn coalesce_segment(&self, len: u64) -> bool {
-        len <= SMALL_SEGMENT_COALESCE_BYTES.min((self.commit_piece_bytes() as u64))
+        len <= SMALL_SEGMENT_COALESCE_BYTES.min(self.commit_piece_bytes() as u64)
             && self.plant() != Plant::CommitWholeWindow
             && self.plant() != Plant::SealBeforeBarrier
     }
@@ -5231,7 +5231,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         let backfill =
             matches!(change, Change::Commit { .. } | Change::Compact { .. } | Change::Seal { .. });
         let mut pending_bytes: u64 =
-            self.pending_sidecar.iter().map(|(_, rec)| (rec.as_slice().len() as u64)).sum();
+            self.pending_sidecar.iter().map(|(_, rec)| rec.as_slice().len() as u64).sum();
         let rewrite = self.sidecar.has_torn_tail()
             || self.sidecar.needs_compact(pending_bytes, !compact_sidecar);
         if !rewrite && (!backfill || !self.sidecar.has_missing()) {
@@ -5267,7 +5267,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         SidecarBuilder::build_ribbon_from_run(mapped.run(), &digest)
                     };
                     if !rec.as_slice().is_empty() {
-                        pending_bytes = pending_bytes.saturating_add((rec.as_slice().len() as u64));
+                        pending_bytes = pending_bytes.saturating_add(rec.as_slice().len() as u64);
                         let idx = self.pending_sidecar.len();
                         {
                             self.pending_sidecar.push((digest, rec));
@@ -5372,7 +5372,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             Coverage::projected(&proj_root_digests)
                 .append(self.manifest.generation.checked_add(1)?, &mut bytes);
             let temp = self.sidecar_temp_file();
-            let len = (bytes.len() as u64);
+            let len = bytes.len() as u64;
             let info =
                 StagedSidecar { file: temp.clone(), base_gen: self.manifest.generation, len };
             let effect =
@@ -5432,7 +5432,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         if bytes.is_empty() {
             return None;
         }
-        let len = (bytes.len() as u64);
+        let len = bytes.len() as u64;
         Some((
             Effect::Append {
                 file: self.sidecar_file.clone(),
@@ -5968,7 +5968,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                     }
                     let ns = plan.sealed.described.namespace;
                     {
-                        self.committed_in_commit.reserve((plan.sealed.described.count as usize));
+                        self.committed_in_commit.reserve(plan.sealed.described.count as usize);
                     }
                     match &plan.payload {
                         PlannedPayload::Stream(rows) => {
@@ -6108,7 +6108,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         }
         let sealed = self.sealed.get(at).map_or(0, |h| h.batch.bytes());
         let held = self.held.get_mut(at).ok_or(PutError::NotWritable { namespace })?;
-        let end = sealed.saturating_add(held.batch.bytes()).saturating_add((value.len() as u64));
+        let end = sealed.saturating_add(held.batch.bytes()).saturating_add(value.len() as u64);
         if end > OFFSET_MOST || aligned(end) > ((usize::MAX >> 1) as u64) {
             return Err(PutError::TooLong { key, len: (value.len() as u64) });
         }
@@ -6139,7 +6139,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             let bytes = sorted_keys(keys);
             let key = self.set_root(name, &bytes, life_ns, ReservedTag::Root.tag(), ROOT_DOMAIN)?;
             self.named.roots = self.named.roots.saturating_add(1);
-            self.named.keys = self.named.keys.saturating_add(((bytes.len() / 32) as u64));
+            self.named.keys = self.named.keys.saturating_add((bytes.len() / 32) as u64);
             Ok(key)
         }
     }
@@ -6158,7 +6158,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     pub fn index(&mut self, keys: &[Key]) -> Result<Key, StoreError> {
         {
             let bytes = sorted_keys(keys);
-            let count = ((bytes.len() / 32) as u64);
+            let count = (bytes.len() / 32) as u64;
             if count > (INDEX_KEYS_MOST as u64) {
                 return Err(StoreError::IndexOver { keys: count, most: (INDEX_KEYS_MOST as u64) });
             }
@@ -6180,7 +6180,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     pub fn index_beside(&mut self, owner: Key, keys: &[Key]) -> Result<Key, StoreError> {
         {
             let bytes = sorted_keys(keys);
-            let count = ((bytes.len() / 32) as u64);
+            let count = (bytes.len() / 32) as u64;
             if count > (INDEX_KEYS_MOST as u64) {
                 return Err(StoreError::IndexOver { keys: count, most: (INDEX_KEYS_MOST as u64) });
             }
@@ -6209,7 +6209,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         if bytes.len() % 32 != 0 {
             return Err(StoreError::Other { what: "a pre-sorted beside index must hold whole 32-byte keys" });
         }
-        let count = ((bytes.len() / 32) as u64);
+        let count = (bytes.len() / 32) as u64;
         if count > (INDEX_KEYS_MOST as u64) {
             return Err(StoreError::IndexOver { keys: count, most: (INDEX_KEYS_MOST as u64) });
         }
@@ -6281,7 +6281,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                     0 => {}
                     1 => return Err(StoreError::Other { what: "a pre-sorted beside index must hold whole 32-byte keys" }),
                     2 => {
-                        let count = items.get(idx).map_or(0, |(_, b, _)| ((b.len() / 32) as u64));
+                        let count = items.get(idx).map_or(0, |(_, b, _)| (b.len() / 32) as u64);
                         return Err(StoreError::IndexOver { keys: count, most: (INDEX_KEYS_MOST as u64) });
                     }
                     4 => return Err(StoreError::Other { what: "a pre-sorted beside index has the wrong record CRC" }),
@@ -6333,7 +6333,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                                 return Err(StoreError::TwoValues(two_values(&key, Holder::ThisProcess, index, kept, index, bytes)));
                             }
                         } else {
-                            let len = (bytes.len() as u64);
+                            let len = bytes.len() as u64;
                             end = end.saturating_add(len);
                             if end > OFFSET_MOST || aligned(end) > ((usize::MAX >> 1) as u64) || len > u64::from(u32::MAX) {
                                 return Err(StoreError::TooLong { key: key.0, tag: index, len });
@@ -6364,7 +6364,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 held.at.insert(key, held.batch.entries.len() - 1);
             }
             for &(key, bytes, _) in items {
-                let count = ((bytes.len() / 32) as u64);
+                let count = (bytes.len() / 32) as u64;
                 if let HashEntry::Vacant(vacant) = self.indexes_made.entry(key.0.0) {
                     vacant.insert(count);
                 }
@@ -6387,7 +6387,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     ) -> Result<Key, StoreError> {
         {
             let bytes = sorted_keys(indexes);
-            let count = ((bytes.len() / 32) as u64);
+            let count = (bytes.len() / 32) as u64;
             if count > (ROOT_INDEXES_MOST as u64) {
                 return Err(StoreError::IndexOver {
                     keys: count,
@@ -6452,8 +6452,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             merged_added.dedup();
             let bytes = sorted_keys(&merged_indexes);
             drop(merged_indexes);
-            let count = ((bytes.len() / 32) as u64);
-            let most = (ROOT_INDEXES_MOST as u64);
+            let count = (bytes.len() / 32) as u64;
+            let most = ROOT_INDEXES_MOST as u64;
             if count > most {
                 return Err(StoreError::IndexOver { keys: count, most });
             }
@@ -7840,12 +7840,12 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             if !nexts.is_empty() {
                 self.put_path.laid_commits = self.put_path.laid_commits.saturating_add(1);
             }
-            let header_u64 = (HEADER as u64);
-            let footer_u64 = (FOOTER as u64);
+            let header_u64 = HEADER as u64;
+            let footer_u64 = FOOTER as u64;
             self.put_path.laid_bytes = nexts
                 .iter()
                 .map(|it| match it {
-                    NextCommit::Laid(l) => l.pieces.iter().map(|(_, bytes)| (bytes.len() as u64)).sum::<u64>(),
+                    NextCommit::Laid(l) => l.pieces.iter().map(|(_, bytes)| bytes.len() as u64).sum::<u64>(),
                     NextCommit::Planned(p) => p.sealed.described.index_at.saturating_sub(header_u64),
                     NextCommit::Materialize { seg, .. } => seg.file_len(),
                 })
@@ -7868,7 +7868,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             let request = nexts
                 .iter()
                 .map(|it| match it {
-                    NextCommit::Laid(l) => l.index_at.saturating_add((l.run.len() as u64)).saturating_add(footer_u64),
+                    NextCommit::Laid(l) => l.index_at.saturating_add(l.run.len() as u64).saturating_add(footer_u64),
                     NextCommit::Planned(p) => p.sealed.len,
                     NextCommit::Materialize { seg, .. } => seg.file_len(),
                 })
@@ -8172,9 +8172,9 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         skipped: &mut CapVec<(usize, ContentId, Tag)>,
     ) -> Result<(), StoreError> {
         let track_skipped = !self.released && self.cfg.liveness == Liveness::Reached;
-        let header_u64 = (HEADER as u64);
-        let entry_u64 = (ENTRY as u64);
-        let footer_u64 = (FOOTER as u64);
+        let header_u64 = HEADER as u64;
+        let entry_u64 = ENTRY as u64;
+        let footer_u64 = FOOTER as u64;
         for &namespace in self.cfg.writes.iter() {
             let default = self.commit_temperature(namespace);
             let est: usize = self
@@ -8299,7 +8299,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
              -> Result<(), StoreError> {
                 let entries = &rows.entries;
                 let index_at = header_u64.saturating_add(payload_bytes);
-                let count_u64 = (entries.len() as u64);
+                let count_u64 = entries.len() as u64;
                 let len = index_at
                     .saturating_add(count_u64.saturating_mul(entry_u64).saturating_add(footer_u64));
                 if len > most {
@@ -8350,7 +8350,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                     let at = header_u64.saturating_add(payload_bytes);
                     let end = at.saturating_add(u64::from(entry.len));
                     let padded = if unpadded { end } else { aligned(end) };
-                    let next_count = (rows.entries.len().saturating_add(1) as u64);
+                    let next_count = rows.entries.len().saturating_add(1) as u64;
                     let next_len = padded.saturating_add(next_count.saturating_mul(entry_u64)).saturating_add(footer_u64);
                     if temperature != next_temperature || (!no_split && (end > OFFSET_MOST || next_len > most || rows.entries.len() == (u32::MAX as usize))) {
                         // Each streamed plan retains its buffers until the last write.
@@ -8416,7 +8416,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         commit.leg = CommitLeg::Index;
                     } else {
                         let rem = commit.index_at.saturating_sub(commit.at);
-                        let cap_u64 = (commit.piece_bytes as u64);
+                        let cap_u64 = commit.piece_bytes as u64;
                         // fits: at most `piece_bytes`, a usize.
                         let take = usize::try_from(rem.min(cap_u64)).unwrap_or(usize::MAX);
                         let mut bytes = effect_bytes(take);
@@ -8447,7 +8447,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                             }
                         }
                         let at = commit.at;
-                        commit.at = commit.at.saturating_add((bytes.len() as u64));
+                        commit.at = commit.at.saturating_add(bytes.len() as u64);
                         commit.asked = commit.asked.saturating_add(1);
                         effects.push(Effect::WriteAt { file: file.clone(), at, bytes, tag: self.segment_requests.issue(tags, SEG_PIECE, commit.asked)? });
                         commit.flying = commit.flying.saturating_add(1);
@@ -8460,7 +8460,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         let mut bytes = effect_bytes(FOOTER);
                         bytes.extend_from_slice(&commit.footer);
                         let at = commit.at;
-                        commit.at = commit.at.saturating_add((FOOTER as u64));
+                        commit.at = commit.at.saturating_add(FOOTER as u64);
                         commit.leg = CommitLeg::Done;
                         effects.push(Effect::WriteAt { file: file.clone(), at, bytes, tag: self.segment_requests.issue(tags, SEG_PIECE, FOOTER_PIECE)? });
                         asked = asked.saturating_add(1);
@@ -8485,7 +8485,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                             }
                         }
                         let at = commit.at;
-                        commit.at = commit.at.saturating_add((bytes.len() as u64));
+                        commit.at = commit.at.saturating_add(bytes.len() as u64);
                         commit.indexed = commit.indexed.saturating_add(fit);
                         commit.index_asked = commit.index_asked.saturating_add(1);
                         effects.push(Effect::WriteAt { file: file.clone(), at, bytes, tag: self.segment_requests.issue(tags, SEG_PIECE, INDEX_PIECE.saturating_add(commit.index_asked))? });
@@ -8539,10 +8539,10 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 }
                 bytes
             };
-            let mut piece_at = (HEADER as u64);
+            let mut piece_at = HEADER as u64;
             let mut add_piece = |bytes: Vec<u8>| {
                 let at = piece_at;
-                piece_at += (bytes.len() as u64);
+                piece_at += bytes.len() as u64;
                 pieces.push((at, bytes));
             };
             if spans.len() >= 2 && par.workers() > 1 {
@@ -8637,9 +8637,9 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         match next {
             NextCommit::Laid(laid) => {
                 let Laid { pieces, index_at, run, namespace, temperature } = laid;
-                if !pieces.iter().scan((HEADER as u64), |at, (piece_at, bytes)| {
+                if !pieces.iter().scan(HEADER as u64, |at, (piece_at, bytes)| {
                     let ok = *piece_at == *at;
-                    *at += (bytes.len() as u64);
+                    *at += bytes.len() as u64;
                     Some(ok)
                 }).all(|it| it) {
                     self.stop(StoreError::Other { what: "noncontiguous commit pieces" });
@@ -8652,7 +8652,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         namespace,
                         temperature,
                         index_at,
-                        u32::try_from((run.len() / ENTRY)).unwrap_or(u32::MAX),
+                        u32::try_from(run.len() / ENTRY).unwrap_or(u32::MAX),
                         &mut bytes,
                         |out| {
                             for (_, piece) in pieces {
@@ -8796,7 +8796,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             let src = mapped.bytes();
             while copy.at < copy.len && copy.flying < COMMIT_PIECES_IN_FLIGHT {
                 let rem = copy.len.saturating_sub(copy.at);
-                let cap_u64 = (copy.piece_bytes as u64);
+                let cap_u64 = copy.piece_bytes as u64;
                 let take = usize::try_from(rem.min(cap_u64)).unwrap_or(usize::MAX);
                 let Ok(from) = usize::try_from(copy.at) else {
                     return Err(StoreError::Layout {
@@ -8810,7 +8810,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 let mut bytes = effect_bytes(take);
                 bytes.extend_from_slice(slice);
                 let at = copy.at;
-                copy.at = copy.at.saturating_add((bytes.len() as u64));
+                copy.at = copy.at.saturating_add(bytes.len() as u64);
                 copy.asked = copy.asked.saturating_add(1);
                 effects.push(Effect::WriteAt {
                     file: file.clone(),
@@ -8843,7 +8843,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         let len = seg.file_len();
         let mapped_len =
             match self.maps.get(map) {
-                Some(mapped) => (mapped.bytes().len() as u64),
+                Some(mapped) => mapped.bytes().len() as u64,
                 None => return self.stop(StoreError::Unfinished {
                     what: "materializing an already_named segment whose open mapping is missing",
                 }),
@@ -8957,7 +8957,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                     Ok(Some((at, bytes))) => {
                         #[cfg(test)]
                         {
-                            built = built.max((bytes.len() as u64));
+                            built = built.max(bytes.len() as u64);
                         }
                         let tag = match self.segment_requests.issue(tags, SEG_PIECE, INDEX_PIECE + stream.index_asked) {
                             Ok(tag) => tag,
@@ -9486,8 +9486,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             self.enter_ready();
             return Ok(false);
         }
-        let entry_bytes = (ENTRY as u64);
-        let footer_bytes = (FOOTER as u64);
+        let entry_bytes = ENTRY as u64;
+        let footer_bytes = FOOTER as u64;
         stats.bytes_out = out.index_at + u64::from(out.count) * entry_bytes + footer_bytes;
         self.orphans_for_compact.clear();
         self.stream_segment(out, Why::Compact { candidates: ids, mode: SliceMode::Lossless, stats }, effects);
@@ -9530,7 +9530,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 break;
             }
             let next_bytes = bytes.saturating_add(seg.file_len());
-            let next_count = (out.len().saturating_add(1) as u64);
+            let next_count = out.len().saturating_add(1) as u64;
             if !out.is_empty() && (next_bytes > SLICE_BYTES || Tiers::estimate(next_bytes, next_count) > self.tiers().segment_most()) {
                 break;
             }
@@ -9713,7 +9713,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 let mut fifo_moves = CapVec::with_capacity(order.len());
                 let mut fifo_ghosts = CapVec::new();
                 self.fate_order(&mut order, &mut fates, &mut fifo_moves, &mut fifo_ghosts);
-                let entry_overhead = (ENTRY as u64);
+                let entry_overhead = ENTRY as u64;
                 let mut owner: Map<[u8; 32], u32, BuildKeyHasher> =
                     Map::with_hasher_in(BuildKeyHasher::default(), SIDECAR_ALLOC);
                 let mut followed: Map<[u8; 32], (), BuildKeyHasher, &A> =
@@ -9794,7 +9794,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                     let reads: &[Namespace] = &self.cfg.reads;
                     let every = self.plant() == Plant::IgnoresNamespace;
                     let probe_cost = (uncounted as u64)
-                        .saturating_mul((self.view.len() as u64));
+                        .saturating_mul(self.view.len() as u64);
                     if probe_cost <= total_entries {
                         for (key_raw, val) in owner.iter_mut() {
                             if (*val & SIZED_BIT) != 0 {
@@ -9804,7 +9804,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                             *val = slot_idx | SIZED_BIT;
                             if let Some((_, rec_entry)) = self.find_in(reads, &Key(ContentId(*key_raw))) {
                                 let bytes = aligned(u64::from(rec_entry.len)).saturating_add(entry_overhead);
-                                if let Some(slot) = order.get_mut((slot_idx as usize)) {
+                                if let Some(slot) = order.get_mut(slot_idx as usize) {
                                     slot.2 = slot.2.saturating_add(bytes);
                                 }
                                 total_live = total_live.saturating_add(bytes);
@@ -9839,7 +9839,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                                             .and_then(|b| crate::prefix::<4>(b).copied())
                                             .map_or(0, u32::from_le_bytes);
                                         let bytes = aligned(u64::from(len)).saturating_add(entry_overhead);
-                                        if let Some(slot) = order.get_mut((slot_idx as usize)) {
+                                        if let Some(slot) = order.get_mut(slot_idx as usize) {
                                             slot.2 = slot.2.saturating_add(bytes);
                                         }
                                         total_live = total_live.saturating_add(bytes);
@@ -10056,7 +10056,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     /// high watermark continues in S3-FIFO order down toward the 75% low watermark.
     fn evict_from_reach(&self, cache: &ReachCache) -> (u64, u64, Option<EvictPlan>) {
         let total_live = cache.total_live;
-        let framing = ((HEADER + FOOTER) as u64);
+        let framing = (HEADER + FOOTER) as u64;
         let over_high =
             self.over_budget() && total_live.saturating_add(framing) > self.high_watermark_bytes();
         let target = self.low_watermark_bytes().saturating_sub(framing);
@@ -10251,7 +10251,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         const SWEEP_SEGMENTS_MIN: usize = 16;
         const SWEEP_INDEX_BYTES: u64 = 16 << 20;
         let rows = &self.manifest.segments;
-        let start = usize::try_from((self.manifest.generation % (rows.len().max(1) as u64)))
+        let start = usize::try_from(self.manifest.generation % (rows.len().max(1) as u64))
             .unwrap_or(usize::MAX);
         let cap_by_payload = self.plant() == Plant::SweepCappedByPayload;
         let leased_since = self.leased_since(now_ns);
@@ -10271,7 +10271,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         return None;
                     }
                     *scanned = scanned.saturating_add(1);
-                    *bytes = bytes.saturating_add(u64::from(seg.count).saturating_mul((ENTRY as u64)));
+                    *bytes = bytes.saturating_add(u64::from(seg.count).saturating_mul(ENTRY as u64));
                 }
                 Some((row, seg))
             })
@@ -10379,7 +10379,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             let leased_since = self.leased_since(now_ns);
             for seg in tail.iter().filter(|it| it.local && same_stream(it, first)) {
                 let next_bytes = bytes.saturating_add(seg.file_len());
-                let next_count = (out.len().saturating_add(1) as u64);
+                let next_count = out.len().saturating_add(1) as u64;
                 if !self.sweepable(seg, leased_since)
                     || (!out.is_empty() && (next_bytes > SLICE_BYTES || Tiers::estimate(next_bytes, next_count) > cap))
                 {
@@ -11406,7 +11406,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         let Some(mapped) = self.maps.get(at) else { return (seg.file_len(), seg.file_len()) };
         let run = mapped.run();
         let (mut live, mut all) = (0u64, 0u64);
-        let entry_overhead = (ENTRY as u64);
+        let entry_overhead = ENTRY as u64;
         let mut off = 0usize;
         while let Some(chunk) = run.get(off..off.saturating_add(ENTRY)) {
             off = off.saturating_add(ENTRY);
@@ -12119,7 +12119,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             while let Some((location, entry)) = merge.next(self)? {
                 let mapped = self
                     .maps
-                    .get((location.map as usize))
+                    .get(location.map as usize)
                     .ok_or(StoreError::Unfinished { what: "missing merge mapping" })?;
                 if !extent_stream && extent_entry(mapped, entry) {
                     return Err(StoreError::Lost {
@@ -13689,7 +13689,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 Ok(bytes) => bytes,
                 Err(why) => return self.refuse_built(flip, folded, why, effects),
             };
-            let estimate = aligned((initial_bytes.len() as u64));
+            let estimate = aligned(initial_bytes.len() as u64);
             // A log no generation's manifest was read from may be gone: never appended to.
             let appendable = base.chain.is_some() || self.plant() == Plant::AppendToLostLog;
             let mut rotated_old_log = false;
@@ -13890,7 +13890,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     ) -> Result<(), StoreError> {
         if let Some((from, to)) = flip.files.installing.last() {
             flip.stage = FlipStage::Installing;
-            let index = ((flip.files.installing.len() - 1) as u64);
+            let index = (flip.files.installing.len() - 1) as u64;
             let tag = EffectTag(tag.0.wrapping_add(index));
             effects.push(Effect::RenameUnsynced { from: from.clone(), to: to.clone(), tag });
         } else {
@@ -14497,7 +14497,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             {
                 roots.push(RootEdit::Lease { since: self.opened_generation.saturating_add(1), opened_ns: self.opened_ns });
             }
-            self.carried += (carrying.len() as u64);
+            self.carried += carrying.len() as u64;
             streams.reverse();
             extents.reverse();
             let batches = core::iter::from_fn(|| streams.pop()).chain(core::iter::from_fn(|| extents.pop()));
@@ -14566,8 +14566,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 }
                 let bytes = sorted_keys(&merged);
                 drop(merged);
-                let count = ((bytes.len() / 32) as u64);
-                let most = (ROOT_INDEXES_MOST as u64);
+                let count = (bytes.len() / 32) as u64;
+                let most = ROOT_INDEXES_MOST as u64;
                 if count > most {
                     return self.commit_refused(CommitScope::All, StoreError::IndexOver { keys: count, most }, roots, segs, effects);
                 }
@@ -15078,7 +15078,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 corrupt = Some(row);
             }
         });
-        let count = (mapped.seg().count as usize);
+        let count = mapped.seg().count as usize;
         let seg = *mapped.seg();
         if let Some(rot) = corrupt {
             self.scrubbing = None;
@@ -15616,7 +15616,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 let Done::Listed(listed) = done else {
                     return Err(self.cfg.io("listing", &self.cfg.dir, done).unwrap_or(StoreError::Unasked { op: LIST, index, phase: "listing" }));
                 };
-                let footer_len = (FOOTER as u64);
+                let footer_len = FOOTER as u64;
                 self.listed.clear();
                 {
                     let known = self.known_files();
@@ -15649,7 +15649,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 Ok(())
             }
             FOOTER_READ => {
-                let Some((file, id)) = self.listed.get((index as usize)) else {
+                let Some((file, id)) = self.listed.get(index as usize) else {
                     return Err(StoreError::Unasked { op: FOOTER_READ, index, phase: "reading orphan footer" });
                 };
                 let id = *id;
@@ -15751,12 +15751,12 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         effects: &mut EffectList,
     ) -> Result<(), StoreError> {
         let unasked = || StoreError::Unasked { op, index, phase: "sealing" };
-        let seg = self.manifest.segments.get((index as usize)).ok_or_else(unasked)?;
+        let seg = self.manifest.segments.get(index as usize).ok_or_else(unasked)?;
         if op == SEAL_MAP {
             // An already sealed segment is being mapped only to fill in optional acceleration.
             if !seg.sealed || matches!(done, Done::Mapped(_)) {
-                self.on_map_par((index as usize), index, done, par)?;
-            } else if let Some(file) = self.pending_map_files.get_mut((index as usize)) {
+                self.on_map_par(index as usize, index, done, par)?;
+            } else if let Some(file) = self.pending_map_files.get_mut(index as usize) {
                 *file = None;
             }
         } else {
@@ -16285,7 +16285,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 let Phase::Flipping(flip) = &mut self.phase else {
                     return Err(StoreError::Unasked { op, index, phase: phase_name });
                 };
-                let Some(file) = flip.files.removals.get((index as usize)) else {
+                let Some(file) = flip.files.removals.get(index as usize) else {
                     return Err(StoreError::Unasked { op, index, phase: "unlinking a retired file" });
                 };
                 let FlipStage::Retiring(pending) = &mut flip.stage else {
@@ -16644,7 +16644,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         done: &Done,
         effects: &mut EffectList,
     ) -> Result<(), StoreError> {
-        let Some(staged) = self.staged_segments.get((index as usize)) else {
+        let Some(staged) = self.staged_segments.get(index as usize) else {
             return Err(StoreError::Unasked {
                 op: STAGE_BARRIER,
                 index,
@@ -16685,10 +16685,10 @@ fn laid_of_split<A: Allocator + Clone>(
     if entries.is_empty() {
         return Ok(laid);
     }
-    let header_u64 = (HEADER as u64);
-    let entry_u64 = (ENTRY as u64);
-    let footer_u64 = (FOOTER as u64);
-    let single_seg_index_at = header_u64.saturating_add((out.bytes.len() as u64));
+    let header_u64 = HEADER as u64;
+    let entry_u64 = ENTRY as u64;
+    let footer_u64 = FOOTER as u64;
+    let single_seg_index_at = header_u64.saturating_add(out.bytes.len() as u64);
     let single_seg_len = single_seg_index_at.saturating_add(
         (entries.len() as u64).saturating_mul(entry_u64).saturating_add(footer_u64),
     );
@@ -16741,7 +16741,7 @@ fn laid_of_split<A: Allocator + Clone>(
             }
             if !chunk_entries.is_empty() {
                 let next_payload = payload_bytes.saturating_add(padded_rec);
-                let next_count = (chunk_entries.len().saturating_add(1) as u64);
+                let next_count = chunk_entries.len().saturating_add(1) as u64;
                 let next_len = header_u64.saturating_add(next_payload).saturating_add(next_count.saturating_mul(entry_u64)).saturating_add(footer_u64);
                 if header_u64.saturating_add(payload_bytes).saturating_add(rec_len) > OFFSET_MOST || next_len > most || chunk_entries.len() == (u32::MAX as usize) {
                     let done_bytes = core::mem::replace(&mut chunk_bytes, Vec::new());

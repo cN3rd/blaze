@@ -31,7 +31,7 @@
 use crate::body::{Expr, Segment};
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Malformed, Stop, table_alloc};
-use crate::ids::{ExprId, ItemKey, LangItem, List, Mutbl, Name, PathIdx, RecordSchema};
+use crate::ids::{ExprId, ItemKey, LangItem, List, Mutbl, Name, PathIdx};
 use crate::machine::{Expectation, FieldNameSet, Flow, Frame, Lower, Machine, Then};
 use crate::portable::PTy;
 use crate::ty::{Cause, Ty, TyList, TyView, TypeCtx, Var, VarKind};

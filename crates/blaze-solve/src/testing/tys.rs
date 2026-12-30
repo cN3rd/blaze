@@ -83,7 +83,7 @@ impl TestTys {
         if outer == 0 {
             f.0 &= !Flags::HAS_BOUND;
         }
-        let t = Ty((self.nodes.len() as u32));
+        let t = Ty(self.nodes.len() as u32);
         self.nodes.push(k);
         self.flags.push(f);
         self.outer.push(outer);
@@ -328,7 +328,7 @@ impl Tys for TestTys {
     }
 
     fn fresh(&mut self, kind: VarKind) -> Result<Ty, SolveError> {
-        let index = (self.vars.len() as u32);
+        let index = self.vars.len() as u32;
         self.vars.push((kind, Ty::NONE));
         self.mk(TyKind::Infer(Var { kind, index }))
     }
@@ -475,7 +475,7 @@ impl Tys for TestTys {
     }
 
     fn snapshot(&mut self) -> Snap {
-        Snap((self.log.len() as u32))
+        Snap(self.log.len() as u32)
     }
 
     fn rollback_to(&mut self, s: Snap) {
@@ -489,7 +489,7 @@ impl Tys for TestTys {
     fn commit(&mut self, _s: Snap) {}
 
     fn bindings_len(&self) -> u32 {
-        (self.log.len() as u32)
+        self.log.len() as u32
     }
 
     fn binding(&self, i: u32) -> u32 {
@@ -497,7 +497,7 @@ impl Tys for TestTys {
     }
 
     fn var_count(&self) -> u32 {
-        (self.vars.len() as u32)
+        self.vars.len() as u32
     }
 }
 

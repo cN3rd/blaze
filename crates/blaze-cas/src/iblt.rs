@@ -213,7 +213,7 @@ impl RandomMapping {
         let last = u128::from(self.last_idx);
         let numerator = (2 * last + 3) * ((1u128 << 63) - s);
         let diff = crate::ceil_ratio_u128(numerator, 2 * s).max(1);
-        let next = match u64::try_from((last + diff)) {
+        let next = match u64::try_from(last + diff) {
             Ok(next) => Some(next),
             Err(_) => None,
         };
@@ -369,7 +369,7 @@ impl Decoder {
 
     fn accept(&mut self, difference: CodedSymbol) -> Result<(), Error> {
         let index = self.cells.len();
-        let wire_index = (index as u64);
+        let wire_index = index as u64;
         let cell = self.local.apply(wire_index, difference, true)?;
         let cell = self.remote.apply(wire_index, cell, true)?;
         if self.is_complete() && !cell.is_zero() {
@@ -411,7 +411,7 @@ impl Decoder {
         }
         let mut mapping = RandomMapping::new(&pure.key_sum);
         let mut found = false;
-        let end = (self.cells.len() as u64);
+        let end = self.cells.len() as u64;
         while mapping.index() < end {
             let visit = usize::try_from(mapping.index()).map_err(Error::Narrow)?;
             found |= visit == index;

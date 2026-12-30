@@ -218,7 +218,7 @@ impl<K: Copy + Eq + Hash> ZSet<K> {
         // in every order, including a batch containing i32::MIN.
         // Narrow and validate in first-seen order, including after a key cancels
         // and reappears. Hash bucket order must never select the reported error.
-        let mut wide = (OrderMap::<K, i128, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let mut wide = OrderMap::<K, i128, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for (key, weight) in entries {
             Self::add_wide(&mut wide, key, weight)?;
         }
@@ -236,7 +236,7 @@ impl<K: Copy + Eq + Hash> ZSet<K> {
     }
 
     fn narrow(wide: &OrderMap<K, i128, foldhash::fast::FixedState>, ) -> Result<Self, ZSetError> {
-        let mut result = (Self::new());
+        let mut result = Self::new();
         for (&key, &weight) in wide.iter() {
             let narrow = ZWeight::try_from(weight).map_err(|cause| ZSetError::WeightOutOfRange { value: weight, cause })?;
             result.set_weight(key, narrow);
@@ -260,12 +260,12 @@ pub fn bilinear_join(
     // Index each impl under its exact head and optional numeric family. A goal
     // probes its own head and the blanket bucket once each. Work is proportional
     // to the input supports and matching pairs, including for disjoint traits.
-    let mut wide = (OrderMap::<(ImplKey, GoalDepKey), i128, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+    let mut wide = OrderMap::<(ImplKey, GoalDepKey), i128, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for (left, right) in [(impl_delta, goals), (impls, goal_delta), (impl_delta, goal_delta)] {
         if left.is_empty() || right.is_empty() {
             continue;
         }
-        let mut first = (Map::<(TraitId, SelfHeadKey), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let mut first = Map::<(TraitId, SelfHeadKey), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut links = Vec::<(ZEntry<ImplKey>, Option<usize>)>::new();
         for a in left.entries() {
             for head in a.key.head.query_heads() {
@@ -443,7 +443,7 @@ pub(crate) fn update_bucket<K: Eq + Hash, V, R>(
     if let Some(bucket) = map.get_mut(&key) {
         return update(bucket);
     }
-    let mut bucket = (make());
+    let mut bucket = make();
     let result = update(&mut bucket);
     drop(map.insert(key, bucket));
     result
@@ -588,9 +588,9 @@ impl DbspImplIndex {
             .copied()
             .filter(|change| plant != DbspPlant::ForgetNegativeRetraction || change.weight >= 0);
         let batch = ZSet::consolidate(edits.map(ImplChange::entry))?;
-        let batch = (batch);
+        let batch = batch;
         let applied = stats.delta_impls_applied.checked_add(crate::len64(batch.len())).ok_or(ZSetError::DeltaCountOverflow)?;
-        let mut changes = ((OrderSet::<Def, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<Def, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        let mut changes = (OrderSet::<Def, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<Def, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
         let (retired, added) = &mut changes;
         for ZEntry { key, weight } in batch.entries() {
             if key.head.0 != key.row.shape || matches!(key.head.0, Shape::AnyInt | Shape::AnyFloat) {
@@ -623,7 +623,7 @@ impl DbspImplIndex {
         for &impl_def in added.iter() {
             self.active_impls.insert(impl_def);
         }
-        let mut affected = ((OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        let mut affected = (OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
         let (touched, blankets) = &mut affected;
         for ZEntry { key, weight } in batch.entries() {
             let old = self.impl_weight(key.trait_id, key.head, &key.row);
@@ -640,7 +640,7 @@ impl DbspImplIndex {
                 }
             }
         }
-        let mut invalid = (Set::<u128, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let mut invalid = Set::<u128, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         self.invalidate_impl_join(touched, blankets, retired.iter().chain(added.iter()).copied(), &mut invalid);
         let mut rows = Vec::<ImplRow>::new();
         for &trait_id in blankets.iter() {
@@ -715,7 +715,7 @@ fn any_int_tracks_arbitrary_width_insertions_and_retractions() -> Result<(), ZSe
 
 
     {
-        let mut index = (DbspImplIndex::new());
+        let mut index = DbspImplIndex::new();
         let mut stats = DbspSolveStats::default();
         let trait_id = Def(1);
         let change = |impl_def, shape| ImplChange {
@@ -745,7 +745,7 @@ fn any_int_tracks_arbitrary_width_insertions_and_retractions() -> Result<(), ZSe
         ] {
             let before = index.bucket_impls(trait_id, Shape::AnyInt).digest;
             index.record_goal(42, &[Read { question: Question::Impls(trait_id, Shape::AnyInt), digest: before }]);
-            let invalid = (index.apply_impl_delta(edits, &mut stats)?);
+            let invalid = index.apply_impl_delta(edits, &mut stats)?;
             assert!(invalid.contains(&42u128));
             let after = index.bucket_impls(trait_id, Shape::AnyInt);
             assert_eq!(after.impls, expected);
@@ -760,10 +760,10 @@ fn any_int_tracks_arbitrary_width_insertions_and_retractions() -> Result<(), ZSe
 fn sparse_join_counts_blankets_once_and_cancels_wide_products() -> Result<(), ZSetError> {
 
     {
-        let mut old = (ZSet::new());
-        let mut delta = (ZSet::new());
-        let mut goals = (ZSet::new());
-        let mut changes = (ZSet::new());
+        let mut old = ZSet::new();
+        let mut delta = ZSet::new();
+        let mut goals = ZSet::new();
+        let mut changes = ZSet::new();
         let head = SelfHeadKey::BLANKET;
         for n in 0..128u128 {
             let trait_id = Def(n);
@@ -784,7 +784,7 @@ fn sparse_join_counts_blankets_once_and_cancels_wide_products() -> Result<(), ZS
             goals.add_weight(goal, 1)?;
             changes.add_weight(goal, i32::MAX - 2)?;
         }
-        let out = (bilinear_join(&old, &goals, &delta, &changes)?);
+        let out = bilinear_join(&old, &goals, &delta, &changes)?;
         assert_eq!(out.len(), 128);
         for (i, entry) in (0u128..).zip(out.entries()) {
             let (a, b) = entry.key;

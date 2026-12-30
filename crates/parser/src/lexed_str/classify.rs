@@ -917,7 +917,7 @@ mod tests {
         let mut texts: Vec<Vec<u8>> = (0..300)
             .map(|len| {
                 (0..len).map(|_| {
-                    let Ok(byte) = u8::try_from((rng.next_u64() as usize % (256))) else {
+                    let Ok(byte) = u8::try_from(rng.next_u64() as usize % (256)) else {
                         panic!("index outside 0..256");
                     };
                     byte

@@ -48,7 +48,7 @@ fn hash_u64(mut x: u64) -> usize {
     x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
     x ^= x >> 33;
     // A probe uses only the low, addressable bits of the mixed hash.
-    (x as usize)
+    x as usize
 }
 
 /// An O(1)-clear generation-stamped flat open-addressed hash table mapping `(Ty, u32)` to `Ty`.
@@ -979,7 +979,7 @@ pub fn visit<T: Tys>(
     root: Ty,
     f: impl FnMut(Ty, TyKind) -> bool,
 ) -> Result<(), SolveError> {
-    {  visit_cap(tys, work, root, f) }
+    visit_cap(tys, work, root, f)
 }
 
 pub(crate) fn visit_cap<T: Tys>(

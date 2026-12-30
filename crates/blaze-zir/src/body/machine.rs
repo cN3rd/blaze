@@ -6172,8 +6172,8 @@ fn parse_regex_lit_range(text: &str, tok_range: Range) -> Option<(Range, u8)> {
 
 #[cfg(test)]
 mod verification_tests {
-    use super::{BlockKind, Cfg, CfgAnswer, Edition, Expr, ExprId, FnMode, StmtId, sig};
-    use crate::body::{NoModule, lower_body, lower_signature, super_let::ghost_lets};
+    use super::{Cfg, CfgAnswer, Edition, Expr, ExprId, FnMode, sig};
+    use crate::body::{NoModule, lower_body, lower_signature};
 
     struct Verify;
 

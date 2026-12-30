@@ -1215,7 +1215,7 @@ mod header_tests {
     }
 
     #[cfg(feature = "runtime")]
-    fn demo_graph<'a>() -> (Lock, blaze_unit_graph::UnitGraph) {
+    fn demo_graph() -> (Lock, blaze_unit_graph::UnitGraph) {
         use blaze_manifest::lock::LockId;
         use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
 

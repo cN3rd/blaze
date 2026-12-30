@@ -25,7 +25,7 @@
 //! first call) versus an ordinary fn's, h4 below. 250 in (c1) and a trap or 1 + n in (c2) puts
 //! the cause in the const-fn path.
 
-use super::{MemoryStore, PASSED, alloc, fixture, run_whole, walk_into};
+use super::{MemoryStore, PASSED, fixture, run_whole, walk_into};
 
 /// The lang items, the impls of `Copy` the loop needs, `transmute` as the pinned core declares
 /// it, and `AlignmentEnum`'s 64 variants with core's `Alignment` and `Layout` shapes.

@@ -250,7 +250,7 @@ struct Journal {
 }
 
 impl Journal {
-    fn materialize<'a>(
+    fn materialize(
         &self, tables: LirTables, places: &[u32],
     ) -> Result<PlainLir, BuildError> {
         let mut sink = FuncSink::new();
@@ -430,7 +430,7 @@ impl<'a> LirSink for ColdAirSink<'a> {
             if matches!(op, Op::Call | Op::TailCall)
                 && journal.cold_blocks.as_slice().binary_search(&self.current.0).is_err()
             {
-                let Some(callee) = extra.first().and_then(|&id| tables.refs.get((id as usize))) else {
+                let Some(callee) = extra.first().and_then(|&id| tables.refs.get(id as usize)) else {
                     self.error = Some(BuildError::Operand { op, rule: "invalid direct callee" });
                     return;
                 };
@@ -723,7 +723,7 @@ mod tests {
     use blaze_tier::record::{encoded, seal};
     use blaze_tier::{Named, Os, Outside, RoutinePlaces};
     use blaze_typeck::typed_body::{
-        AirBody, AirBodyBuilder, AirTy as PortableId, BinOp, BlockDecl, BlockKind as AirBlockKind,
+        AirBodyBuilder, AirTy as PortableId, BinOp, BlockDecl, BlockKind as AirBlockKind,
         CalleeId, ConstDecl, ConstId, ConstKind, Local, LocalDecl, LocalKind, Operand,
         Place, PlaceId, PortableTy, PortableTys, Range, Span, Statement, StmtKind, Value as AirValue,
     };
@@ -949,7 +949,7 @@ mod tests {
 
     #[test]
     fn forward_branch_fixups_match_layout_order_selection() {
-        fn branch<'a, S: Sink>(builder: &mut Builder<S>) {
+        fn branch<S: Sink>(builder: &mut Builder<S>) {
             let word = [Param::of(Ty::I64)];
             let sig = builder.sig(Conv::C, Variadic::No, &word, &word);
             builder.set_signature(sig);
@@ -1233,7 +1233,7 @@ mod tests {
             let [Val::Int(bits)] = &values[..] else {
                 panic!("XOR fixture must return one integer")
             };
-            let mut hot_lir = (*bits as i64);
+            let mut hot_lir = *bits as i64;
             if corrupt {
                 hot_lir ^= 1;
             }
@@ -1248,7 +1248,7 @@ mod tests {
             let [Val::Int(bits)] = &rich_values[..] else {
                 panic!("rich XOR fixture must return one integer");
             };
-            let rich_lir = (*bits as i64);
+            let rich_lir = *bits as i64;
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             let rich_native = (
                 call_rich_fixture(&rich_native.0, input),

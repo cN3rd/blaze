@@ -70,7 +70,7 @@ fn off32(at: u64) -> Result<u32, UnwindInfoError> {
 
 /// What the rows make: checked once, before anything is written.
 struct Shape {
-    personalities: [u32; (MOST_PERSONALITIES as usize)],
+    personalities: [u32; MOST_PERSONALITIES as usize],
     count: usize,
     entries: usize,
     lsdas: usize,
@@ -100,7 +100,7 @@ impl Shape {
             + LSDA_ENTRY_LEN as u64 * self.lsdas as u64
             + PAGE_HEADER_LEN as u64 * pages
             + PAGE_ENTRY_LEN as u64 * self.entries as u64;
-        let len = ((off32(bytes)?) as usize);
+        let len = (off32(bytes)?) as usize;
         if len > isize::MAX.unsigned_abs() {
             return Err(UnwindInfoError::Unsorted { at: bytes });
         }
@@ -389,7 +389,7 @@ fn read_cie(b: &[u8], cie: usize, error: UnwindInfoError) -> Result<Cie, UnwindI
     if length < 4 || length == u32::MAX {
         return Err(error);
     }
-    let length = (length as usize);
+    let length = length as usize;
     let end = cie.checked_add(4).ok_or(error)?.checked_add(length).ok_or(error)?;
     let b = b.get(..end).ok_or(error)?;
     if read32(b, cie + 4).ok_or(error)? != 0 {
@@ -517,7 +517,7 @@ fn each_fde(eh_frame: &[u8], eh_frame_at: u64, mut fde: impl FnMut(usize, u64) -
         if length == u32::MAX {
             return Err(bad(eh_frame_at, at)); // 64-bit DWARF is not written by any aarch64 compiler
         }
-        let length = (length as usize);
+        let length = length as usize;
         let end = (at + 4).checked_add(length).ok_or(bad(eh_frame_at, at))?;
         if length < 4 {
             return Err(bad(eh_frame_at, at));
@@ -540,7 +540,7 @@ fn each_fde(eh_frame: &[u8], eh_frame_at: u64, mut fde: impl FnMut(usize, u64) -
             cached = Some((at, cie));
         } else {
             let error = bad(eh_frame_at, at);
-            let id = (id as usize);
+            let id = id as usize;
             let offset = (at + 4).checked_sub(id).ok_or(error)?;
             let cie = match cached {
                 Some((pos, Ok(info))) if pos == offset => Ok(info),
@@ -573,7 +573,7 @@ fn each_fde(eh_frame: &[u8], eh_frame_at: u64, mut fde: impl FnMut(usize, u64) -
                             if len < 4 || len == u32::MAX {
                                 return Err(error);
                             }
-                            let len = (len as usize);
+                            let len = len as usize;
                             cur = (cur + 4).checked_add(len).ok_or(error)?;
                         }
                         if cur != offset {

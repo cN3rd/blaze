@@ -1,7 +1,6 @@
 //! Bodies built by hand as columns, checked by blaze-typeck over a small world, built, verified
 //! and run on blaze-lir's evaluator.
 
-use alloc::alloc::Global;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec as CapVec;
@@ -641,7 +640,7 @@ impl TestWorld {
         {
             let mut fs = CapVec::new();
             let mut vs = CapVec::with_capacity(variants.len());
-            let mut params = CapVec::with_capacity((generics as usize));
+            let mut params = CapVec::with_capacity(generics as usize);
             params.extend((0..generics).map(|p| self.ty(PNode::Param(p))));
             let args = fixture_ok(self.types.intern_list(&params), "variant parameters intern");
             let output = PNode::Adt(ItemKey(key), args);
@@ -1235,7 +1234,7 @@ fn cold_air_binds_generated_references_and_streams_the_same_record() {
     impl Names for Resolved<'_> {
         fn name(&self, outside: Outside) -> Option<Named<'_>> {
             let Outside::Func(place) = outside else { return None };
-            match self.0.get((place as usize))?.item {
+            match self.0.get(place as usize)?.item {
                 PANIC_CONST => Some(Named::C("fixture_panic")),
                 DROP_IN_PLACE => Some(Named::C("fixture_drop")),
                 _ => None,
@@ -2246,7 +2245,7 @@ fn past_the_end_of_an_array_and_zero_on_a_slice_keep_the_bounds_check() {
     w.func(1, "main", &[], U32);
     let bounds = w.bounds_fn();
     let mut b = BodyBuf::new();
-    let elems: [ExprId; 16] = core::array::from_fn(|i| b.int((i as u128), SU32));
+    let elems: [ExprId; 16] = core::array::from_fn(|i| b.int(i as u128, SU32));
     let arr = b.array(&elems);
     let a = b.bind("a");
     let base = b.local(a);
@@ -2958,7 +2957,7 @@ fn ub_checks_is_the_building_profiles_answer() {
 
 /// Expose a typed host function pointer for an absolute relocation in native test code.
 pub(crate) fn host_address<F: core::ops::FnPtr>(entry: F) -> u64 {
-    (entry.as_ptr().expose_provenance().get() as u64)
+    entry.as_ptr().expose_provenance().get() as u64
 }
 
 /// `panic_bounds_check` on the host: an index out of bounds stops the test.

@@ -23,7 +23,6 @@
 //! and `test result: ok. 5 passed`.
 
 
-use crate::test_assert::Must;
 use blaze_ladder::argv::Argv;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{Given, NewFront, build_new, ran_built_given, run};

@@ -50,7 +50,7 @@ fn vis(tape: &Tape) -> Visibility {
 
 /// A drawn scope's bindings: at most one per (namespace, name), in a drawn order.
 pub(super) fn bindings(tape: &Tape) -> Vec<ScopeEntry<&'static str>> {
-    { draw_bindings(tape) }
+    draw_bindings(tape)
 }
 
 fn draw_bindings(tape: &Tape) -> Vec<ScopeEntry<&'static str>> {

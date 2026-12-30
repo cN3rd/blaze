@@ -6,9 +6,9 @@
 use blaze_ids::ContentId;
 use blaze_typeck::fixture::Fx;
 use blaze_typeck::{
-    Adt, Arm, BinOp, BindAnn, BodyPath, BodyView, CheckError, Checked, Edition, Expr, ExprId, Fetch, FieldInit, FieldPat, InferCtx,
+    Adt, Arm, BindAnn, BodyPath, BodyView, CheckError, Checked, Edition, Expr, ExprId, Fetch, InferCtx,
     IntSuffix, IntTy, ItemKey, List, Lit, Mutbl, Name, Needs, Outcome, PNode, PTy, PTys, Pat, PatId, PathIdx,
-    PortableTys, Range, RecordSchema, ScopeId, Segment, Stmt, StmtId, StructBase, UintTy, UnOp, check,
+    PortableTys, Range, RecordSchema, ScopeId, Segment, Stmt, StmtId, UintTy, UnOp, check,
 };
 
 use crate::layout::{LayoutFacts, Layouts, Missing, ReprAttrs, ValidRange};

@@ -62,7 +62,7 @@
 #![feature(try_with_capacity)]
 
 const fn wide(value: usize) -> u64 {
-    (value as u64)
+    value as u64
 }
 
 /// Reinterprets a thin function pointer as a raw code pointer.

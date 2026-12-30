@@ -21,7 +21,6 @@
 //! - [`build_witness_trampoline`]: concrete entry to a body compiled with witness tables.
 
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 use alloc::vec::Vec as CapVec;
 
 use crate::cabi;
@@ -44,10 +43,10 @@ use crate::drop_facts::NeedsDropError;
 use crate::layout::{Prim, Refusal};
 use blaze_code::record::{TrapKind, TrapSource};
 
-fn shim_scratch<'a, T>(
+fn shim_scratch<T>(
     capacity: usize,
 ) -> CapVec<T> {
-    {  CapVec::with_capacity(capacity) }
+    CapVec::with_capacity(capacity)
 }
 
 mod witness;
@@ -55,7 +54,7 @@ pub(crate) use witness::build_witness_trampoline;
 
 // A sub-union conversion needs a destination for every possible source tag.
 // Resolve the whole mapping before emitting even a single switch arm.
-fn union_remap<'a>(src: &[PTy], dst: &[PTy]) -> Result<CapVec<u32>, BuildError> {
+fn union_remap(src: &[PTy], dst: &[PTy]) -> Result<CapVec<u32>, BuildError> {
 
     let mut index = crate::instance::PtyMap::new();
     for (i, &ty) in dst.iter().enumerate() {

@@ -917,7 +917,7 @@ impl IncrementalTraitSolver {
     }
 
     fn bind_storage(&mut self, ) -> &mut OrderMap<TraitId, TraitMeta, foldhash::fast::FixedState> {
-        self.trait_meta.get_or_insert_with(|| (OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0))))
+        self.trait_meta.get_or_insert_with(|| OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)))
     }
 
     /// Signed integrated Z-set multiplicity of `entry` (`0` if inactive).
@@ -999,7 +999,7 @@ impl IncrementalTraitSolver {
             return Ok(DeltaReport::empty(self.active_goals.len()));
         }
 
-        let mut affected = ((OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        let mut affected = (OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
         let (coherence_traits, selection_traits) = &mut affected;
         let _inserted: bool = coherence_traits.insert(meta.trait_id);
 
@@ -1091,13 +1091,13 @@ impl IncrementalTraitSolver {
 ) -> Result<DeltaReport, TraitDbspError> {
 
         let batch = ZSet::from_entries(delta.as_slice().iter().copied())?;
-        let batch = (batch);
+        let batch = batch;
         if batch.is_empty() {
             return Ok(DeltaReport::empty(self.active_goals.len()));
         }
 
         // Phase 0: Validate the entire consolidated delta before mutating any state (atomic).
-        let mut transitions = ((OrderMap::<ImplId, ImplEntry, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), Set::<ImplId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        let mut transitions = (OrderMap::<ImplId, ImplEntry, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), Set::<ImplId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
         let (activating, retiring) = &mut transitions;
         let mut duplicate: Option<ImplId> = None;
         for &(entry, weight) in batch.as_slice() {
@@ -1131,11 +1131,11 @@ impl IncrementalTraitSolver {
 
         self.bind_storage();
         // Phase 1: Integrate Z-set weights and separate coherence seeds from selection seeds.
-        let mut seeds = ((OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        let mut seeds = (OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
         let (seed_pairs, seed_blankets) = &mut seeds;
-        let mut touched = ((OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        let mut touched = (OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
         let (touched_traits, touched_whole_traits) = &mut touched;
-        let mut touched_impl_heads = (OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let mut touched_impl_heads = OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
 
         // Phase 1a: Apply all weight updates & retractions first so replacing an ImplId clears
         // its old bucket and old conflicts before inserting the new row.
@@ -1211,7 +1211,7 @@ impl IncrementalTraitSolver {
 ) -> Result<DeltaReport, TraitDbspError> {
 
         let batch = ZSet::from_entries(delta.as_slice().iter().copied())?;
-        let batch = (batch);
+        let batch = batch;
         if batch.is_empty() {
             return Ok(DeltaReport::empty(self.active_goals.len()));
         }
@@ -1224,7 +1224,7 @@ impl IncrementalTraitSolver {
             }
         }
 
-        let mut seed_traits = (OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let mut seed_traits = OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         self.bind_storage();
         for &(edge, weight) in batch.as_slice() {
             let old = self.supertrait_weight(&edge);
@@ -1299,7 +1299,7 @@ impl IncrementalTraitSolver {
         if !self.supers_of.contains_key(&trait_id) {
             return false;
         }
-        let mut visited = (OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let mut visited = OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let _inserted: bool = visited.insert(trait_id);
         let mut cursor = 0;
         while let Some(&cur) = visited.get_index(cursor) {
@@ -1546,7 +1546,7 @@ impl IncrementalTraitSolver {
         touched_impl_heads: impl Iterator<Item = (TraitId, SelfHeadKey)>,
 
 ) -> DeltaReport {
-        let mut work = ((OrderSet::<GoalKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderMap::<(TraitId, SelfHeadKey), SolveOutcome, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        let mut work = (OrderSet::<GoalKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderMap::<(TraitId, SelfHeadKey), SolveOutcome, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
         let (affected_goals, outcomes) = &mut work;
         for &tr in affected_blankets.iter() {
             if let Some(goals) = self.trait_goals.get(&tr) {
@@ -1563,7 +1563,7 @@ impl IncrementalTraitSolver {
             }
         }
 
-        let mut report = (DeltaReport::empty(self.active_goals.len()));
+        let mut report = DeltaReport::empty(self.active_goals.len());
         // Goal IDs identify subscribers. Selection depends only on the
         // (trait, head) pair, so share the graph walk within this transaction.
         for &goal in affected_goals.iter() {
@@ -1590,7 +1590,7 @@ impl IncrementalTraitSolver {
         drop(work);
 
         // Collect active conflicts strictly from touched buckets (O(conflicts in touched heads)).
-        let mut conflict_set = (OrderSet::<CoherenceConflict, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let mut conflict_set = OrderSet::<CoherenceConflict, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for &tr in touched_whole_traits.iter() {
             if let Some(by_trait) = self.trait_conflicts.get(&tr) {
                 for &conflict in by_trait.iter() {
@@ -1674,7 +1674,7 @@ impl IncrementalTraitSolver {
             return SolveOutcome::Proven { impl_id: primary_impl };
         }
 
-        let mut visited = (OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let mut visited = OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let _inserted: bool = visited.insert(goal.trait_id);
 
         let mut min_missing: Option<TraitId> = None;
@@ -1750,7 +1750,7 @@ mod delta_tests {
     fn allocator_binding_survives_empty_relations() {
 
         {
-            let mut solver = (IncrementalTraitSolver::new());
+            let mut solver = IncrementalTraitSolver::new();
             let goal = GoalKey::new(1, Def(1), SelfHeadKey(Shape::Bool));
             assert_eq!(solver.register_goal(goal), SolveOutcome::Unsatisfied);
             assert_eq!(solver.unregister_goal(goal), Some(SolveOutcome::Unsatisfied));
@@ -1762,7 +1762,7 @@ mod delta_tests {
     fn multiple_conflicting_ids_report_the_smallest_without_integrating() -> Result<(), TraitDbspError> {
 
         {
-            let mut solver = (IncrementalTraitSolver::new());
+            let mut solver = IncrementalTraitSolver::new();
             let high = ImplEntry::new(
                 Def(9), Def(1), SelfHeadKey(Shape::Bool), ImplPolarity::Positive, ImplFlags(0), 1,
             );
@@ -1791,7 +1791,7 @@ mod delta_tests {
     fn mixed_conflicts_and_subscribers_follow_reclassification_and_retraction() -> Result<(), TraitDbspError> {
 
         {
-            let mut solver = (IncrementalTraitSolver::new());
+            let mut solver = IncrementalTraitSolver::new();
             let tr = Def(1);
             let head = SelfHeadKey(Shape::Bool);
             let blanket = ImplEntry::new(

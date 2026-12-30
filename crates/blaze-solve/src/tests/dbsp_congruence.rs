@@ -297,9 +297,9 @@ fn all_goals(tys: &mut TestTys) -> Result<Vec<Goal>, Broke> {
 fn zset_round_trip(before: &[ImplChange], edits: &[ImplChange]) -> Result<(), Broke> {
 
     {
-        let mut previous = (ZSet::new());
-        let mut current = (ZSet::new());
-        let mut delta = (ZSet::new());
+        let mut previous = ZSet::new();
+        let mut current = ZSet::new();
+        let mut delta = ZSet::new();
         for i in before {
             let key = (i.trait_id, i.head, i.row);
             previous.add_weight(key, i.weight).map_err(harness)?;
@@ -309,7 +309,7 @@ fn zset_round_trip(before: &[ImplChange], edits: &[ImplChange]) -> Result<(), Br
             delta.add_weight((i.trait_id, i.head, i.row), i.weight).map_err(harness)?;
         }
         current.integrate(&delta).map_err(harness)?;
-        let actual = (ZSet::differentiate(&previous, &current).map_err(harness)?);
+        let actual = ZSet::differentiate(&previous, &current).map_err(harness)?;
         oracle(
             actual.entries().count() == delta.entries().count()
                 && delta.entries().all(|i| i.weight != 0 && actual.weight(&i.key) == i.weight)
@@ -355,10 +355,10 @@ fn weighted_join_delta_equals_difference_of_cold_joins() {
             goal_digest: i as u128,
         });
         {
-            let mut impls = (ZSet::new());
-            let mut goals = (ZSet::new());
-            let mut impl_delta = (ZSet::new());
-            let mut goal_delta = (ZSet::new());
+            let mut impls = ZSet::new();
+            let mut goals = ZSet::new();
+            let mut impl_delta = ZSet::new();
+            let mut goal_delta = ZSet::new();
             for i in 0..4 {
                 impls.add_weight(ik[i], a[i].0).map_err(harness)?;
                 goals.add_weight(bk[i], b[i].0).map_err(harness)?;
@@ -366,7 +366,7 @@ fn weighted_join_delta_equals_difference_of_cold_joins() {
                 goal_delta.add_weight(bk[i], b[i].1).map_err(harness)?;
             }
             let delta = bilinear_join(&impls, &goals, &impl_delta, &goal_delta).map_err(harness)?;
-            let delta = (delta);
+            let delta = delta;
             let mut support = 0;
             for (i, &(old_a, da)) in a.iter().enumerate() {
                 for (j, &(old_b, db)) in b.iter().enumerate() {
@@ -634,7 +634,7 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
     let new_leaf_words = term_words(&tys, new_leaf)?;
     let new_parent_words = term_words(&tys, new_parent)?;
     let mut broken = term_words(&tys, new_parent)?;
-    let mut table = (CongruenceTable::new());
+    let mut table = CongruenceTable::new();
     {
         broken.push(u32::MAX);
         let (left, _) = table.intern_canon_term(&left_words).map_err(harness)?;

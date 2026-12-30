@@ -7,7 +7,7 @@
 //! - Rule 4 (`superset-of-rust`) backwards-compatibility for all contextual keywords.
 
 use super::{clean, has_run, parse_lines};
-use crate::{Edition, Extensions, LexedStr, OutlineStrStep, StrStep, SyntaxKind, TopEntryPoint};
+use crate::{Edition, Extensions, LexedStr, StrStep, SyntaxKind, TopEntryPoint};
 
 pub(super) fn blaze_steps(text: &str, mut visit: impl FnMut(StrStep<'_>)) {
     let lexed = LexedStr::new(Edition::CURRENT, text);
@@ -35,7 +35,7 @@ pub(super) fn blaze_nodes(text: &str, mut visit: impl FnMut(&[SyntaxKind], Synta
 fn result_error_arguments_and_sibling_clauses() {
     use crate::SyntaxKind::{
         FN, GENERIC_ARG_LIST, INFER_TYPE, PATH, PATH_SEGMENT, PATH_TYPE, RET_TYPE,
-        TYPE_ARG, UNION_TYPE, WHERE_CLAUSE,
+        TYPE_ARG, WHERE_CLAUSE,
     };
 
     let cases: &[(&str, SyntaxKind, &[SyntaxKind])] = &[

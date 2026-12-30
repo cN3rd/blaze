@@ -158,7 +158,7 @@ impl ValidationReport {
     /// Release the witness with the allocator supplied to validation.
     pub fn free_with(self) {
         if let Some(ce) = self.counterexample {
-            { drop(ce.args) }
+            drop(ce.args)
         }
     }
 

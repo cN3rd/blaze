@@ -212,11 +212,11 @@ fn live_bytes(w: &mut World<'_>, records: impl Iterator<Item = u32>, extra: &[Ke
     let mut live = 0u64;
     for k in records.map(key).chain(extra.iter().copied()) {
         let Some(got) = r.get(&k) else { return Err(format!("a live record {:?} does not read", k.0)) };
-        live += aligned((got.bytes.len() as u64)) + (ENTRY as u64);
+        live += aligned(got.bytes.len() as u64) + (ENTRY as u64);
     }
     for (_, root) in r.roots() {
         let Some(got) = r.get(&root) else { return Err("a root's record does not read".to_owned()) };
-        live += aligned((got.bytes.len() as u64)) + (ENTRY as u64);
+        live += aligned(got.bytes.len() as u64) + (ENTRY as u64);
     }
     Ok(live)
 }
@@ -230,9 +230,9 @@ fn history(plant: Plant, root: &Global) -> Result<Vec<String>, String> {
     let mut puts = Vec::new();
     puts.extend(program().chain(plain()).chain(dead()));
     puts.sort_unstable();
-    let mut named = Vec::with_capacity((PROGRAM as usize));
+    let mut named = Vec::with_capacity(PROGRAM as usize);
     named.extend(program().map(key));
-    let mut direct = Vec::with_capacity((PLAIN as usize));
+    let mut direct = Vec::with_capacity(PLAIN as usize);
     direct.extend(plain().map(key));
     let mut index = None;
     w.command(

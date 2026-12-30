@@ -146,7 +146,7 @@ impl StartupImage {
         if u32_at(44)? != 0 {
             return Err(ImageError::NotZero { at: 44 });
         }
-        let n = (u32_at(40)? as usize);
+        let n = u32_at(40)? as usize;
         let wanted = (HEADER as u64) + (ROW as u64) * (n as u64);
         if (bytes.len() as u64) != wanted {
             return Err(ImageError::Short { len: (bytes.len() as u64), wanted });

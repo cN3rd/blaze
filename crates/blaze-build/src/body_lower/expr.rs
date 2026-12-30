@@ -1056,7 +1056,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             return Ok(CallAlloc::None);
         };
         let rows = self.checked.call_using_args_of(expr);
-        let count = (using_args.len() as usize);
+        let count = using_args.len() as usize;
         let classify = |this: &Self, i: usize, eligible: bool| -> Result<CallAlloc, BuildError> {
             let args = this.air.operands.get(using_args.range()).ok_or(malformed("AIR capability operands"))?;
             if eligible && rows.len() == count
@@ -2143,7 +2143,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 };
                 let value = self.consume(place)?;
                 self.expr_scratch.fields.get_mut(mark..)
-                    .and_then(|fields| fields.get_mut((index as usize)))
+                    .and_then(|fields| fields.get_mut(index as usize))
                     .ok_or(malformed("a struct update field outside its constructor"))?.value = Some(value);
             }
             if indices.is_empty() {
@@ -2161,7 +2161,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 let item = self.item(item, ref_kind::CONST)?;
                 let value = self.constant(field_ty, ConstKind::Item { item, args })?;
                 self.expr_scratch.fields.get_mut(mark..)
-                    .and_then(|fields| fields.get_mut((index as usize)))
+                    .and_then(|fields| fields.get_mut(index as usize))
                     .ok_or(malformed("a default field outside its constructor"))?.value = Some(value);
             }
         }
@@ -2831,7 +2831,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 WriteSource::Place(child)
             }
             WriteSource::Aggregate(operands) => {
-                let operand = self.air.operands.get(operands.range()).and_then(|ops| ops.get((k as usize)))
+                let operand = self.air.operands.get(operands.range()).and_then(|ops| ops.get(k as usize))
                     .ok_or(malformed("a missing contextual field operand"))?;
                 WriteSource::operand(*operand)
             }
@@ -3488,7 +3488,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 })
             }
             Some(Def::TyParam(index)) => {
-                let arg = self.subst.args.get((index as usize)).copied()
+                let arg = self.subst.args.get(index as usize).copied()
                     .ok_or(malformed("a const generic argument"))?;
                 self.const_arg_kind(arg)
             }
@@ -4360,14 +4360,13 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
 #[cfg(test)]
 mod record_multi_spread_tests {
     use super::{
-        AggregateKind, BinOp, BuildError, Callee, CapVec, Expr, PNode,
-        StmtKind, StructBase, StructField, UintTy, Value, shift_upper_bound, signed_shift_count,
+        BinOp, BuildError, CapVec, StructField, shift_upper_bound, signed_shift_count,
         wrapping_shift_reduction,
     };
-    use blaze_typeck::fixture::{Bb, Fx};
-    use blaze_typeck::{InferCtx, IntSuffix, IntTy, Needs, Outcome, PortableTys};
+    use blaze_typeck::fixture::Fx;
+
     use crate::test_fixtures::Fixture;
-    use crate::Subst;
+
 
     #[test]
     fn shift_bounds_fit_the_count_type_and_wrapping_preserves_valid_counts() {

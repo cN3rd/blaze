@@ -980,7 +980,7 @@ impl<'a> DirectoryView<'a> {
                 return Err(bad("invalid impl directory bucket kind or blind hash"));
             }
             total = total
-                .checked_add((entry.rows as usize))
+                .checked_add(entry.rows as usize)
                 .filter(|&n| entry.rows != 0 && n <= MAX_ROWS)
                 .ok_or_else(|| bad("empty impl bucket or too many impl rows"))?;
         }

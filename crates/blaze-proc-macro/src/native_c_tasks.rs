@@ -1580,8 +1580,8 @@ fn inject_linux_clang_override<'a>(
 mod tree_spelling_tests {
     use crate::TestValue as _;
     use super::{
-        CTasksSetting, ContentId, Digest, Duration, GuestRoots, Laid, LinuxClangLink, Mount,
-        PREFIX_MAP_FLAG_VARS, Root, RootId, RootKind, Roots, Shelf, ShelfTree, Sysroot, TREE_RUNNER, TreeTools,
+        CTasksSetting, ContentId, Duration, GuestRoots, Laid, LinuxClangLink,
+        PREFIX_MAP_FLAG_VARS, Roots, Shelf, ShelfTree, Sysroot, TREE_RUNNER, TreeTools,
         StepVars, build_tree_mounts, format_linux_clang_cfg, holds, inject_linux_clang_override, inject_prefix_map_flags,
         scratch_text, shelf_program, to_guest, to_host,
     };

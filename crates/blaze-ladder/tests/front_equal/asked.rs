@@ -401,7 +401,7 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         self.inner.drop_with_types()
     }
 
-    fn drop_with_impls<'b>(
+    fn drop_with_impls(
         &self,
         i: usize,
         drop_with_trait: ItemKey,

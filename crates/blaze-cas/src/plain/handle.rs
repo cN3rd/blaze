@@ -79,7 +79,7 @@ impl Mapped {
 
     fn payload(&self, entry: &Entry) -> Option<&[u8]> {
         let Ok(start) = usize::try_from(entry.at) else { return None };
-        let end = start.checked_add((entry.len as usize))?;
+        let end = start.checked_add(entry.len as usize)?;
         if start < HEADER || (end as u64) > self.seg.index_at {
             return None;
         }
@@ -394,7 +394,7 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore
             .find(|it| it.batch().namespace() == namespace)
             .ok_or(PutError::NotWritable { namespace })?;
         let end =
-            flushing.saturating_add(held.batch().bytes()).saturating_add((value.len() as u64));
+            flushing.saturating_add(held.batch().bytes()).saturating_add(value.len() as u64);
         if (end > format::OFFSET_MOST || format::aligned(end) > ((usize::MAX >> 1) as u64))
             && held.get(&key).is_none()
         {
@@ -591,7 +591,7 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> Store for 
                 K::TAG,
                 Holder::Committed,
                 entry.tag,
-                (entry.len as usize),
+                entry.len as usize,
             )));
         }
         let bytes = mapped.payload(&entry).ok_or(StoreError::Layout {

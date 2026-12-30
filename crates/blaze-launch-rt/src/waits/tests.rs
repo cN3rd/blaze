@@ -39,7 +39,7 @@ fn table(region: &mut Region) -> Waits<'_> {
 
 const EMPTY: Row = Row { slot: 0, thread: Thread(0), what: What::Code, arg: 0, since: 0 };
 
-fn waiting(waits: &Waits<'_>, now: u64, bound: u64) -> (Snapshot, [Row; (ROWS as usize)]) {
+fn waiting(waits: &Waits<'_>, now: u64, bound: u64) -> (Snapshot, [Row; ROWS as usize]) {
     let mut out = [EMPTY; (ROWS as usize)];
     let found = waits.snapshot(now, bound, &mut out);
     (found, out)

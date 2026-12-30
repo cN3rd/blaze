@@ -80,9 +80,9 @@ pub(super) fn insert(
         return Err(refuse(entry, "metered SFI requires an entry payload and local direct transfers"));
     }
     let bounds = if let Some(block) = metering.bounds_trap {
-        let &offset = encoded.block_word_off.get((block.0 as usize))
+        let &offset = encoded.block_word_off.get(block.0 as usize)
             .ok_or_else(|| refuse(entry, "missing metered SFI bounds trap block"))?;
-        let at = (offset as usize);
+        let at = offset as usize;
         if at >= old.len() {
             return Err(refuse(at, "metered SFI bounds trap outside function"));
         }
@@ -124,7 +124,7 @@ pub(super) fn insert(
         let mut flags = ::alloc::vec![(false, false); old.len()];
         for (op, &offset) in ops.iter().zip(inst_word_off) {
             if op.reads_flags() || op.writes_flags() {
-                let at = (offset as usize);
+                let at = offset as usize;
                 let slot = flags.get_mut(at)
                     .ok_or_else(|| refuse(at, "metered SFI flag access outside function"))?;
                 slot.0 |= op.reads_flags();
@@ -185,7 +185,7 @@ pub(super) fn insert(
         }
 
         let byte_offset = |old: u32| {
-            let at = ((old / 4) as usize);
+            let at = (old / 4) as usize;
             if old & 3 != 0 {
                 return Err(refuse(at, "misaligned metered SFI note"));
             }
@@ -201,7 +201,7 @@ pub(super) fn insert(
             site.byte_off = byte_offset(site.byte_off)?;
         }
         for offset in encoded.block_word_off.iter_mut() {
-            let at = ((*offset) as usize);
+            let at = (*offset) as usize;
             // An empty final block can point just past the original payload.
             let target = if at == old.len() {
                 trap

@@ -715,7 +715,7 @@ fn panic_callback_address() -> u64 {
     let ptr = unsafe {
         core::mem::transmute::<unsafe extern "C" fn(*const u8, usize), *const ()>(report_test_panic)
     };
-    (ptr.expose_provenance() as u64)
+    ptr.expose_provenance() as u64
 }
 
 fn return_callback_address() -> u64 {
@@ -723,7 +723,7 @@ fn return_callback_address() -> u64 {
     let ptr = unsafe {
         core::mem::transmute::<extern "C" fn(), *const ()>(report_test_return)
     };
-    (ptr.expose_provenance() as u64)
+    ptr.expose_provenance() as u64
 }
 
 impl Bind for TestBind {
@@ -1497,7 +1497,7 @@ fn read_bundle_at(fd: &OwnedFd, mut at: u64, mut out: &mut [u8]) -> Result<(), B
         match retry_rustix(|| rustix::io::pread(fd, &mut *out, at)) {
             Ok(0) => return Err(BundleReadError::ReadRange),
             Ok(n) => {
-                at = at.checked_add((n as u64))
+                at = at.checked_add(n as u64)
                     .ok_or(BundleReadError::OffsetOverflow)?;
                 out = out.get_mut(n..).ok_or(BundleReadError::ReadRange)?;
             }

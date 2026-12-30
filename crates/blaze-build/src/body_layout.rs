@@ -749,7 +749,7 @@ pub(crate) fn build_pre_split_machine(
 }
 
 #[cfg(test)]
-pub(crate) fn owned_pre_split<'a>(
+pub(crate) fn owned_pre_split(
     air: &LoweredAir, subst: &mut Subst<'_, '_>, adts: &dyn Adts,
     coroutine: AirCoroutine
 ) -> (VerifiedFunc, blaze_lir::coroutine_machine::MachineShape) {
@@ -1699,7 +1699,7 @@ impl<'b, 'g, 't> LowerCx<'b, 'g, 't> {
         let args: &[PTy] = if args.is_empty() {
             &[]
         } else {
-            copied = {  <[_]>::to_vec(args) };
+            copied = <[_]>::to_vec(args);
             copied.as_slice()
         };
         let index = u32::try_from(index).map_err(|_| Refusal::TooLarge)?;

@@ -1629,7 +1629,7 @@ fn main() {
 }
 
 mod box_dyn_supertrait_dispatch {
-    use blaze_ladder::refusal::SourceFile;
+
     use blaze_ladder::run::NewFront;
 
     const NEW_NO_CORE: NewFront<'static> = NewFront {

@@ -1519,7 +1519,7 @@ pub(super) fn record_kpis_to_file(path: &Path, rows: &[KpiRow]) -> Result<(), St
     let target = canon.join(file_name);
     let existing = match fs::symlink_metadata(&target) {
         Ok(meta) => {
-            let max_bytes = ((MAX_KPI_BYTES) as u64);
+            let max_bytes = (MAX_KPI_BYTES) as u64;
             if !meta.is_file() || meta.len() > max_bytes {
                 return Err(format!(
                     "{}: expected a regular KPI file of at most {MAX_KPI_BYTES} bytes",

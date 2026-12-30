@@ -767,7 +767,7 @@ fn target_of<'b>(row: &'b [u8], tail: &'b [u8]) -> Result<TargetView<'b>, TableR
 
 /// The segment list a row's bytes 32..40 name in the tail.
 fn segments_of<'b>(row: &[u8], tail: &'b [u8]) -> Result<Segments<'b>, TableRefused> {
-    let at = (u32_at(row, 32) as usize);
+    let at = u32_at(row, 32) as usize;
     let end = (u32_at(row, 36) as usize)
         .checked_mul(8)
         .and_then(|l| at.checked_add(l))
@@ -787,9 +787,9 @@ impl<'b> LinksView<'b> {
     /// (torn) is refused. The rows' order is [`LinksView::check`]'s, once a fetch.
     pub fn open(bytes: &'b [u8]) -> Result<LinksView<'b>, TableRefused> {
         head_of(bytes, LINKS_MAGIC, LINKS_FORM, LINKS_HEAD)?;
-        let n_rows = (u32_at(bytes, 40) as usize);
-        let n_globs = (u32_at(bytes, 44) as usize);
-        let tail_len = (u32_at(bytes, 48) as usize);
+        let n_rows = u32_at(bytes, 40) as usize;
+        let n_globs = u32_at(bytes, 44) as usize;
+        let tail_len = u32_at(bytes, 48) as usize;
         let table = Table::from_byte(bytes[52]).ok_or(refused("a byte that is no table"))?;
         let rows_end = n_rows
             .checked_mul(LINK_ROW)
@@ -1079,7 +1079,7 @@ pub struct ImportView {
 impl<'b> ImportsView<'b> {
     pub fn open(bytes: &'b [u8]) -> Result<ImportsView<'b>, TableRefused> {
         head_of(bytes, IMPORTS_MAGIC, IMPORTS_FORM, IMPORTS_HEAD)?;
-        let n = [40usize, 44, 48, 52].map(|at| (u32_at(bytes, at) as usize));
+        let n = [40usize, 44, 48, 52].map(|at| u32_at(bytes, at) as usize);
         let widths = [IMPORT_ROW, KEY, KEY, FINDING];
         let mut ends = [0usize; 4];
         let mut at = IMPORTS_HEAD;

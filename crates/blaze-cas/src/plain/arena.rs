@@ -287,7 +287,7 @@ impl Arena {
         let need = crate::ceil_ratio(total, 16).max(1);
         let wanted_bytes = need.saturating_mul(16);
         let start = self.blocks.len();
-        let start_usize = (start as usize);
+        let start_usize = start as usize;
         if start_usize.saturating_add(need) > self.caps.blocks {
             return Err(LentError::ArenaReserve {
                 what: "bytes past the blocks reserved",
@@ -338,9 +338,9 @@ impl Arena {
     pub(super) fn bytes(&self, upto: u32, block: u32, len: u32) -> Option<&[u8]> {
         let all = self.blocks.as_slice();
         let seen = all.get(..(upto as usize).min(all.len()))?;
-        let len = (len as usize);
+        let len = len as usize;
         let need = crate::ceil_ratio(len, 16).max(1);
-        let start = (block as usize);
+        let start = block as usize;
         let blocks = seen.get(start..start.checked_add(need)?)?;
         // A Block16 has exactly sixteen bytes and sixteen-byte alignment, without padding.
         let bytes =
@@ -410,13 +410,13 @@ impl Arena {
     /// The entry of `key` in the runs below `upto`, newest run first.
     pub(super) fn find(&self, upto: u32, key: &[u8; 32]) -> Option<RunEntry> {
         // The runs first: their entries were published before them.
-        let visible = (upto.min(self.runs()) as usize);
+        let visible = upto.min(self.runs()) as usize;
         let runs = self.runs.as_slice().get(..visible)?;
         let entries = self.entries.as_slice();
         for run in runs.iter().rev() {
             let len = run.len.load(Ordering::Relaxed);
-            let start = (run.start as usize);
-            let one = entries.get(start..start.checked_add((len as usize))?)?;
+            let start = run.start as usize;
+            let one = entries.get(start..start.checked_add(len as usize)?)?;
             if let Ok(at) = one.binary_search_by(|entry| entry.key.cmp(key)) {
                 return one.get(at).copied();
             }

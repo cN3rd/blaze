@@ -231,7 +231,7 @@ impl RealRoot {
     /// variable is ambient, can be stale or unset (`env -i`), and is never read for this (rule
     /// 75). `Err` names the path and the OS's error.
     pub fn of_start(rel: &Path, plant: StartPlant) -> Result<RealRoot, RootUnresolved> {
-        if (plant == StartPlant::LeftRelative) {
+        if plant == StartPlant::LeftRelative {
             return Ok(RealRoot::from_path(rel));
         }
         std::fs::canonicalize(rel).map(RealRoot::from_path).map_err(|error| RootUnresolved::Io { path: rel.to_owned(), error })

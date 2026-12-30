@@ -879,9 +879,7 @@ impl Cfg for TestCfg {
 
 #[cfg(test)]
 mod tests {
-    use super::{ BodyCall, BodyOut, Cfg, CfgAnswer, Edition, Expand, Expansion, Expr, ExprId, Mutbl,
-        NoModule, TestCfg, TypeId, TypeRef, lower_body_expanding_with_extensions,
-        lower_body_with_extensions, lower_signature_with_extensions, spelled_words,
+    use super::{ Edition, Mutbl, TestCfg, TypeId, TypeRef, lower_signature_with_extensions, spelled_words,
     };
 
     #[test]

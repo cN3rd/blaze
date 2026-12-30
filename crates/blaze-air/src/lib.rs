@@ -167,7 +167,7 @@ impl core::fmt::Debug for AirLirMeta {
 pub struct AirTy(pub u32);
 
 impl AirTy {
-    pub const fn index(self) -> usize { (self.0 as usize) }
+    pub const fn index(self) -> usize { self.0 as usize }
 }
 
 impl Wire for AirTy {
@@ -182,7 +182,7 @@ impl Wire for AirTy {
 pub struct ItemId(pub u32);
 
 impl ItemId {
-    pub const fn index(self) -> usize { (self.0 as usize) }
+    pub const fn index(self) -> usize { self.0 as usize }
 }
 
 impl Wire for ItemId {
@@ -196,7 +196,7 @@ impl Wire for ItemId {
 pub struct Local(pub u32);
 
 impl Local {
-    pub const fn index(self) -> usize { (self.0 as usize) }
+    pub const fn index(self) -> usize { self.0 as usize }
 }
 
 impl Wire for Local {
@@ -210,7 +210,7 @@ impl Wire for Local {
 pub struct PlaceId(pub u32);
 
 impl PlaceId {
-    pub const fn index(self) -> usize { (self.0 as usize) }
+    pub const fn index(self) -> usize { self.0 as usize }
 }
 
 impl Wire for PlaceId {
@@ -224,7 +224,7 @@ impl Wire for PlaceId {
 pub struct Block(pub u32);
 
 impl Block {
-    pub const fn index(self) -> usize { (self.0 as usize) }
+    pub const fn index(self) -> usize { self.0 as usize }
 }
 
 impl Wire for Block {
@@ -238,7 +238,7 @@ impl Wire for Block {
 pub struct CalleeId(pub u32);
 
 impl CalleeId {
-    pub const fn index(self) -> usize { (self.0 as usize) }
+    pub const fn index(self) -> usize { self.0 as usize }
 }
 
 impl Wire for CalleeId {
@@ -252,7 +252,7 @@ impl Wire for CalleeId {
 pub struct ConstId(pub u32);
 
 impl ConstId {
-    pub const fn index(self) -> usize { (self.0 as usize) }
+    pub const fn index(self) -> usize { self.0 as usize }
 }
 
 impl Wire for ConstId {
@@ -266,7 +266,7 @@ impl Wire for ConstId {
 pub struct ConstBitsId(pub u32);
 
 impl ConstBitsId {
-    pub const fn index(self) -> usize { (self.0 as usize) }
+    pub const fn index(self) -> usize { self.0 as usize }
 }
 
 impl Wire for ConstBitsId {
@@ -531,13 +531,13 @@ fn decode_ty_form(words: TyWords) -> Option<PortableTy> {
         CHAR => Char,
         NEVER => Never,
         STR => Str,
-        INT => *SIGNED.get((a as usize))?,
-        UINT => *UNSIGNED.get((a as usize))?,
+        INT => *SIGNED.get(a as usize)?,
+        UINT => *UNSIGNED.get(a as usize)?,
         BIT_INT if a <= 1 && (1..=127).contains(&b) && !matches!(b, 8 | 16 | 32 | 64) => {
             let Ok(bits) = u8::try_from(b) else { return None };
             BitInt { signed: a == 1, bits }
         }
-        FLOAT => *FLOATS.get((a as usize))?,
+        FLOAT => *FLOATS.get(a as usize)?,
         REF if a == 0 => SharedRef(AirTy(b)),
         REF if a == 1 => MutRef(AirTy(b)),
         PTR if a == 0 => RawConst(AirTy(b)),
@@ -2789,7 +2789,7 @@ impl<'a> LoweringView<'a> {
 
 fn physical_index(order: Option<&[u32]>, index: usize) -> Option<usize> {
     match order {
-        Some(order) => Some(((*order.get(index)?) as usize)),
+        Some(order) => Some((*order.get(index)?) as usize),
         None => Some(index),
     }
 }
@@ -3038,7 +3038,7 @@ fn verify_order(order: &[u32], len: usize, use_scratch: bool) -> Result<(), Body
 
 fn valid_order_prefix(order: &[u32], len: usize, start: usize, seen: &mut [u64]) -> usize {
     for (logical, &physical) in order.iter().enumerate() {
-        let index = (physical as usize);
+        let index = physical as usize;
         if index >= len {
             return logical;
         }
@@ -3227,7 +3227,7 @@ impl Columns<'_> {
         verify_rows(self.loans, BodyColumn::Loans, |index, loan| {
             place(loan.place)
                 && loan.origin < self.origins
-                && self.statement_at((loan.statement as usize)).is_some_and(|row| {
+                && self.statement_at(loan.statement as usize).is_some_and(|row| {
                     matches!(
                         row.kind,
                         StmtKind::BorrowPlace { place, kind, loan: id, .. }
@@ -3252,7 +3252,7 @@ impl Columns<'_> {
             true
         })?;
         if (end as usize) != self.statements.len() {
-            return Err(bad_row(BodyColumn::Statements, (end as usize)));
+            return Err(bad_row(BodyColumn::Statements, end as usize));
         }
         for index in 0..self.blocks.len() {
             let block = self.blocks.get(index).ok_or_else(|| bad_row(BodyColumn::Blocks, index))?;
@@ -3315,7 +3315,7 @@ impl Columns<'_> {
             }
             Proj::Field(field) => {
                 if let PortableTy::Tuple(fields) | PortableTy::Record { fields, .. } = parent {
-                    return self.tys.list(fields).and_then(|mut tys| tys.nth((field as usize))) == Some(result);
+                    return self.tys.list(fields).and_then(|mut tys| tys.nth(field as usize)) == Some(result);
                 }
                 true
             }
@@ -3378,7 +3378,7 @@ impl Columns<'_> {
 
     fn valid_asm_references(&self) -> bool {
         for piece in self.lir.asm_pieces {
-            if piece.kind == ASM_CONST_PIECE && !self.consts.get((piece.a as usize)).is_some_and(|row| {
+            if piece.kind == ASM_CONST_PIECE && !self.consts.get(piece.a as usize).is_some_and(|row| {
                 matches!(row.kind, ConstKind::Scalar { .. } | ConstKind::Item { .. }
                     | ConstKind::Anon(_) | ConstKind::Param(_))
             }) {
@@ -3390,11 +3390,11 @@ impl Columns<'_> {
             if kind != AsmOperandKind::Sym {
                 return kind != AsmOperandKind::Label && reg.aux == 0;
             }
-            let Some(reference) = self.lir.refs.get((reg.aux as usize)) else { return false };
+            let Some(reference) = self.lir.refs.get(reg.aux as usize) else { return false };
             match RefKind::from_word(reference.kind) {
                 Some(RefKind::Func) => matches!(self.callees.get(reference.place as usize),
                     Some(Callee::FnItem { .. } | Callee::Method { .. })),
-                Some(RefKind::Static) => self.refs.get((reference.place as usize))
+                Some(RefKind::Static) => self.refs.get(reference.place as usize)
                     .is_some_and(|item| item.kind == ref_kind::STATIC
                         && item.flags & ref_flags::IS_THREAD_LOCAL == 0),
                 Some(RefKind::Tls | RefKind::Data | RefKind::Vtable) | None => false,
@@ -3416,12 +3416,12 @@ impl Columns<'_> {
         match stmt {
             StmtKind::Assign { dest, value } => place(dest) && self.value(value),
             StmtKind::BorrowPlace { dest, place: src, kind, loan } => {
-                place(dest) && place(src) && self.loans.get((loan as usize)).is_some_and(|row| {
+                place(dest) && place(src) && self.loans.get(loan as usize).is_some_and(|row| {
                     row.place == src && row.kind == kind && (row.statement as usize) == index
                 })
             }
             // Across blocks, logical order need not be dominance order.
-            StmtKind::TwoPhaseActivate(loan) => self.loans.get((loan as usize))
+            StmtKind::TwoPhaseActivate(loan) => self.loans.get(loan as usize)
                 .is_some_and(|row| row.kind == BorrowKind::TwoPhase
                     && ((row.statement as usize) < index || row.statement >= stmts.end)),
             StmtKind::LoadPlace { dest, place: src } | StmtKind::MovePlace { dest, place: src } => {
@@ -3458,7 +3458,7 @@ impl Columns<'_> {
             }
             StmtKind::Goto(id) | StmtKind::Defer(id) => block(id),
             StmtKind::InlineAsm { asm, operands: ops, outputs, next, unwind, .. } => {
-                let Some(row) = self.lir.asms.get((asm as usize)) else { return false };
+                let Some(row) = self.lir.asms.get(asm as usize) else { return false };
                 let Some(registers) = table_rows(self.lir.asm_operands, row.operands_first, row.operands_len)
                 else { return false };
                 if next.is_none() != (row.options & AsmRec::NORETURN != 0)
@@ -3956,7 +3956,7 @@ pub fn open_air_record(bytes: &[u8]) -> Result<AirRecordView<'_>, AirBodyRecordE
 #[cfg(test)]
 mod tests {
     use super::{
-        AirBody, AirBodyBuilder, AirBodyRecord, AirBodyRecordError, AirRecordView, AirTy,
+        AirBodyBuilder, AirBodyRecord, AirBodyRecordError, AirRecordView, AirTy,
         BlockDecl, BlockKind, BodyColumn, BodyError, BorrowKind, ConstDecl, ConstId, ConstKind,
         FormatError, ItemId, LoanDecl, Local, LocalDecl, LocalItemEntry, LocalKind,
         LoweringView, Operand, Place, PlaceId, PortableTy, PortableTys, Proj, Range, RefEntry,

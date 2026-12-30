@@ -32,7 +32,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
             return Err(ExtentError::DigestMismatch);
         }
         let len = segment_len(spec)?;
-        let temp = self.core.reserve_extent(ns, (len as u64))?;
+        let temp = self.core.reserve_extent(ns, len as u64)?;
         let staged = self.stage_borrowed(&temp, len, ns, spec, bytes);
         self.finish_extent(temp, spec, staged)
     }
@@ -45,7 +45,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         spec: ExtentSpec,
         data: &[u8],
     ) -> Result<(Key, Segment), ExtentError> {
-        let total = (len as u64);
+        let total = len as u64;
         let range = spec
             .extent
             .checked_range(STORE_EXTENT_ALIGNMENT, total)
@@ -159,7 +159,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
     where
         F: FnOnce(&mut [u8]) -> Result<(), ExtentError>,
     {
-        let len = (segment_len(spec)? as u64);
+        let len = segment_len(spec)? as u64;
         let temp = self.core.reserve_extent(ns, len)?;
         let staged = self.stage_extent(&temp, len, ns, spec, fill);
         self.finish_extent(temp, spec, staged)
@@ -261,7 +261,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
                     let held = self.core.got(found);
                     // A merged record may include exactly one alignment pad.
                     let len = prefix.len().checked_add(payload.len()).ok_or(ExtentError::LengthOverflow)?;
-                    let padded = record_len((payload.len() as u64), true).map(|n| (n as usize));
+                    let padded = record_len(payload.len() as u64, true).map(|n| n as usize);
                     if held.tag != EXTENT_TAG || self.core.placed(found).is_none()
                         || (held.bytes.len() != len && Some(held.bytes.len()) != padded)
                         || !held.bytes.strip_prefix(prefix).and_then(|rest| rest.strip_prefix(payload))

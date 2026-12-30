@@ -331,7 +331,7 @@ impl NativeLoad {
             if r.pad != 0 {
                 return Err(RunModeError::Native(NativeError::Reserved { record, row }));
             }
-            let Some(word) = slots.get((r.word as usize)) else {
+            let Some(word) = slots.get(r.word as usize) else {
                 return Err(RunModeError::Native(NativeError::PointerWord { record, row, word: r.word, words: d.words }));
             };
             let cell = native_range(record, "pointer cell", base, r.at, 8, 1)?;

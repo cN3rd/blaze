@@ -2,7 +2,6 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
-use tempfile::TempDir;
 
 use super::{
     BootstrapProvenance, BootstrapSelector, BootstrapTagError, BootstrapTagStore, PublishBootstrapRequest,

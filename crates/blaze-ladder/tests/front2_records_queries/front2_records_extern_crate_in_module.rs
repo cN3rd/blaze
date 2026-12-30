@@ -16,7 +16,6 @@
 //! - `an_alias_through_a_module_s_extern_crate_checks_over_records`: `pub fn f(a: m::A) ->
 //!   m::A` with `type A = d2::T;` in `m`: every body clean over the records, nothing filed.
 
-use crate::test_assert::Must;
 use std::collections::HashMap;
 
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};

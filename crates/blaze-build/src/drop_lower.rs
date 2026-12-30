@@ -15,7 +15,6 @@ use blaze_flow::flow::{
 };
 use blaze_flow::moves::{self, DropKind, Inits};
 use blaze_flow::record::Plant;
-use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 use blaze_typeck::{AdtKind, PNode, PTy};
 

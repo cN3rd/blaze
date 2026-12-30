@@ -834,11 +834,11 @@ fn moving_module_across_path_files_invalidates_file_macro_head_const_key() {
             Some(inputs.environment_inventory(core::iter::empty(), core::iter::empty()))
         }
         fn folder(&self, _: usize) -> Option<&str> { None }
-        fn shown_file<'b>(&self, _: usize, path: &str) -> Option<String> {
+        fn shown_file(&self, _: usize, path: &str) -> Option<String> {
             Some(str::to_owned(path))
         }
         fn script_file(&self, _: usize, _: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> { None }
-        fn run_proc_macro<'b>(&self, _: usize, _: &blaze_expand::MacroDefinition, _: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
+        fn run_proc_macro(&self, _: usize, _: &blaze_expand::MacroDefinition, _: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
             Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused })
         }
         fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>) -> u32 { 0 }

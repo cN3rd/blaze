@@ -257,7 +257,7 @@ impl Tier {
         if workers == 0 {
             return Err(Error::Config { what: "no worker" });
         }
-        let count = (slots as usize);
+        let count = slots as usize;
         let mut rows = Vec::new();
         rows.try_reserve(count).map_err(|_| Error::Config { what: "cannot reserve tier table" })?;
         rows.resize(count, Row { state: State::Fast, instance: None });

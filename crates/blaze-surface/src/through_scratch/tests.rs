@@ -30,7 +30,7 @@ pub(super) fn item(n: u32) -> ItemKey {
 /// The number [`item`] put in `key`.
 fn number(key: ItemKey) -> usize {
     let b = key.0.0;
-    (u32::from_le_bytes([b[8], b[9], b[10], b[11]]) as usize)
+    u32::from_le_bytes([b[8], b[9], b[10], b[11]]) as usize
 }
 
 /// Why a test source cannot be read: `Open` gives no value and no edge, `Closed` stops the walk.
@@ -179,7 +179,7 @@ fn vis(tape: &Tape) -> Visibility {
 /// sources that cannot be read (open or not), and nodes with up to five edges to any source,
 /// so cycles and shared targets are common; visibilities of every form, two crates.
 pub(super) fn draw(tape: &Tape) -> Vec<Spec> {
-    { draw_graph(tape) }
+    draw_graph(tape)
 }
 
 fn draw_graph(tape: &Tape) -> Vec<Spec> {

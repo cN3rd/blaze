@@ -412,7 +412,7 @@ impl OwnedGoal {
     }
 
     fn copy(key: GoalKey<'_>, goal: SharedGoal<'_>) -> Self {
-        let mut entry = (Self::empty());
+        let mut entry = Self::empty();
         entry.words.extend_from_slice(key.words);
         if let Some(ans) = goal.ans {
             entry.words.extend_from_slice(ans.words);
@@ -526,7 +526,7 @@ impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, F> {
 
     fn put_shared_goal(&mut self, key: GoalKey<'_>, goal: SharedGoal<'_>) -> Result<bool, ShareRefused> {
         let cache = &mut self.cache;
-        {  cache.goals.record(&mut cache.index, key, goal) }
+        cache.goals.record(&mut cache.index, key, goal)
     }
 
     fn forget_stale_shared_goal(&mut self, digest: u128) {
