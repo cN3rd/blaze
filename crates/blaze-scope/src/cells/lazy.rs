@@ -100,7 +100,7 @@ pub struct DemandedOpts {
 }
 
 impl Demanded {
-    pub fn new(opts: DemandedOpts) -> Demanded {
+    pub fn new() -> Demanded {
         Demanded { groups: Vec::new(), by_module: HashMap::with_hasher(foldhash::fast::FixedState::default()), solves: 0, deepest: 0 }
     }
 

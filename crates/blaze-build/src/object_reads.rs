@@ -319,7 +319,7 @@ impl Reads<'_, '_, '_, '_, '_, '_> {
         to: PTy,
         tail: bool,
     ) -> Result<(PTy, PTy), BuildError> {
-        let alloc = self.layouts.alloc();
+        self.layouts.alloc();
         let mut a = Vec::new();
         let mut b = Vec::new();
         let mut cx = LayoutCx {

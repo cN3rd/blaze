@@ -982,7 +982,7 @@ fn ended<'a, 'r>(
     let mut killed = flight.killed;
     if !killed && matches!(end.how, How::TimedOut { .. }) {
         // The pool kept the allowance from the fork; the plan kills at its own deadline.
-        let mut kills = { let alloc = machine.alloc(); Vec::new() };
+        let mut kills = { machine.alloc(); Vec::new() };
         machine.step(Event::Tick, flight.deadline, &mut kills)?;
         kills.reverse();
         while let Some(effect) = kills.pop() {

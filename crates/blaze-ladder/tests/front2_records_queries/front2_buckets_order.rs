@@ -200,7 +200,7 @@ impl Load<'static> for Kept {
 /// The crates' records in world order, as `blaze check`'s body job gives them.
 fn records() -> &'static Records<'static> {
     let names = names();
-    let g = a();
+    a();
     let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new() };
     let mut crate_names: Vec<&'static str> = Vec::new();
     let mut keys: Vec<CrateItemKey> = Vec::new();
@@ -211,7 +211,7 @@ fn records() -> &'static Records<'static> {
         crate_names.push(c.name);
         keys.push(c.key);
     }
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
     Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
@@ -580,7 +580,7 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
     // THE IMPL TABLES (end-state.md D157): each crate's impls filed once into blaze-surface's
     // records by `write_impl_tables`, read through `blaze_surface::impls` lookups. Equal bytes for the
     // rows in either order; then every question answers as the index above answers it.
-    let g = a();
+    a();
     let mut tables = TableSet::new();
     let mut crate_keys: Vec<CrateItemKey> = Vec::new();
     for krate in [APP_AT, CORE_AT, A_AT, B_AT] {

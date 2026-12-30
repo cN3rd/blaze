@@ -247,7 +247,7 @@ pub fn main() {}
             cfg,
             script: None,
         });
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let texts = WithDep { base: &inputs.texts(), dep, files: &dep_files };
         let par = blaze_scope::task::Serial;
         let solved = resolve_crates(&crates, sysroot, &texts, &par, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));

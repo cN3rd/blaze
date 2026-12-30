@@ -6543,7 +6543,7 @@ mod field_row_tests {
     }
 
     fn row(t: &PortableTys<'_>, ty: tc::PTy, col: &[Region], lifetimes: u32) -> Result<std::vec::Vec<FieldRegion>, Unlaid> {
-        let alloc = a();
+        a();
         let mut out = Vec::new();
         field_row(t.view(), ty, &Toy, col, lifetimes, |region| {
             {

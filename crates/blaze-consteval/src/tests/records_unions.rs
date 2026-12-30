@@ -145,7 +145,7 @@ impl ConstWorld for OneBodyWorld<'_> {
 }
 
 fn check_and_eval_u32(fx: &Fx, bv: &BodyView<'_>, owner: ItemKey, lit_text: &str, lit_exprs: (&[ExprId], &[Range])) -> u32 {
-    let alloc = heap();
+    heap();
     let mut cx = InferCtx::new();
     let checked: Checked<'static> = match check(bv, fx, &mut cx, &Needs::new()) {
         Ok(Outcome::Done(c)) => {
@@ -189,7 +189,7 @@ fn bind(name: &str, ty: Option<PTy>) -> Pat {
 #[test]
 fn union_niche_ref_unit_and_single_member() -> Result<(), CheckError> {
     let run_niche = |take_ref: bool| -> Result<u32, CheckError> {
-        let alloc = heap();
+        heap();
         let mut fx = Fx::new();
         let u32_t = fx.u32();
         let owner = fx.func("C", 0, &[], u32_t, Default::default());
@@ -286,7 +286,7 @@ fn union_niche_ref_unit_and_single_member() -> Result<(), CheckError> {
     assert_eq!(run_niche(false)?, 999, "niche-optimized `&u32 | ()` holding `()`");
 
     // Transparent single-member union `PNode::Union([u32])`.
-    let alloc = heap();
+    heap();
     let mut fx = Fx::new();
     let u32_t = fx.u32();
     let owner = fx.func("SINGLE", 0, &[], u32_t, Default::default());
@@ -332,7 +332,7 @@ fn eval_reflect_call(
     fn_name: &str,
     type_args: &[PTy],
 ) -> u64 {
-    let alloc = heap();
+    heap();
     let paths = [BodyPath { scope: ScopeId(0), segments: List { start: 0, len: 1 }, lang: None, anchor: None, inferred_enum: false }];
     let segments = [Segment {
         name: Name::of(fn_name),
@@ -390,7 +390,7 @@ fn eval_reflect_call(
 /// primitives.
 #[test]
 fn structural_record_reflection_intrinsics_in_consteval() -> Result<(), CheckError> {
-    let alloc = heap();
+    heap();
     let mut fx = Fx::new();
     let fx_usize = fx.ty(PNode::Uint(UintTy::Usize));
     let fx_bool = fx.ty(PNode::Bool);

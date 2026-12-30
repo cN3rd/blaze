@@ -1461,7 +1461,6 @@ pub fn harden_spectre(
     }
 
     let cfg = tenant_cfg(&view)?;
-    let arena = alloc;
     let loads = load_safety(&view, &cfg)?;
     let mut plans = proof_column(view.len(), ClampPlan::None)?;
     let mut index_clamps_inserted: u32 = 0;
@@ -1746,7 +1745,6 @@ pub fn mark_speculative_load_hardening(
     verify::verify_in(view).map_err(TenantViolation::InvalidLir)?;
 
     let cfg = tenant_cfg(&view)?;
-    let arena = alloc;
     let loads = load_safety(&view, &cfg)?;
     let mut to_harden = proof_column(view.len(), NONE)?;
     let mut dynamic_loads_hardened: u32 = 0;

@@ -126,7 +126,7 @@ fn row_of(key: u128, name: &mut Vec<u8>) -> (ItemKey, Symbol) {
     let a = alloc();
     let mut out = blaze_ladder::body_ids::EntryBuffer::new();
     let item = ItemKey(key);
-    { let alloc = a;
+    {
         encode_instance_into(item, List::EMPTY, tys.view(), &mut out).unwrap_or_else(|e| panic!("the name: {e}"));
     }
     name.extend_from_slice(&out);
@@ -201,7 +201,7 @@ fn leak(s: &str) -> &'static str {
 #[test]
 fn the_start_rule_agrees_over_records() {
     with_hello(|names, _| {
-        let g = alloc();
+        alloc();
         let solved = start_of(names).unwrap_or_else(|e| panic!("the start rule over the solved names: {e}"));
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let solved_roots = roots(names, &frame, ).unwrap_or_else(|e| panic!("the roots over the solved names: {e}"));

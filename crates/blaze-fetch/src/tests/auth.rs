@@ -114,7 +114,7 @@ impl CredentialProcess for ScriptedProcess {
         max_output_bytes: usize,
     ) -> Result<ProcessOutput, ProcessFailure> {
 
-        let a = self::alloc();
+        self::alloc();
         self.last_program = Some(program.to_owned());
         {
             self.last_args.clear();
@@ -177,7 +177,6 @@ fn token_redaction_and_store_key_invariance() {
 
     // ProcessOutput DebugForm redacts stdout.
     {
-        let alloc = a;
         let output = ScriptedProcess::ok(SECRET_TOKEN.as_bytes())
             .run("helper", &[], &[], &[], 1000, SECRET_TOKEN.len())
             .expect("scripted token");
@@ -289,7 +288,7 @@ fn token_redaction_and_store_key_invariance() {
 
 #[test]
 fn credential_precedence_and_registry_name_lookup() {
-    let a = alloc();
+    alloc();
 
     // Env var normalization matches Cargo.
     assert_eq!(
@@ -403,7 +402,7 @@ fn credential_precedence_and_registry_name_lookup() {
 
 #[test]
 fn unported_keychain_providers_and_errors_are_refused_loudly() {
-    let a = alloc();
+    alloc();
 
     // All three OS keychain providers refused loudly by name with actionable remediation.
     for provider in [PROVIDER_MACOS_KEYCHAIN, PROVIDER_LIBSECRET, PROVIDER_WINCRED] {
@@ -490,7 +489,7 @@ credential-provider = []
 
 #[test]
 fn token_from_stdout_and_credential_process_v1_providers() {
-    let a = alloc();
+    alloc();
 
     // 1. `cargo:token-from-stdout` array form succeeds and trims trailing newline.
     let cfg = "[registries.corp]\ncredential-provider = [\"cargo:token-from-stdout\", \"vault-helper\", \"--read\"]\n";
@@ -597,7 +596,7 @@ fn token_from_stdout_and_credential_process_v1_providers() {
 
 #[test]
 fn plan_with_registries_includes_configured_sparse_registry_and_skips_others() {
-    let a = alloc();
+    alloc();
     let lock_src = alloc::format!(
         "{}{}{}{}{}{}{}",
         "version = 4\n\n[[package]]\nname = \"priv-crate\"\nversion = \"0.3.0\"\nsource = \"",
@@ -630,7 +629,7 @@ fn index_auth_case(tape: &Tape, plant: IndexPlant) -> Result<(), Broke> {
 }
 
 fn index_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
-    let a = alloc();
+    alloc();
     let token_val = alloc::format!("{}{}", "tok_", tape.below(10_000, "token id"));
     let auth_required = tape.one_in(2, "auth_required");
     let wrong_token = tape.one_in(4, "wrong_token");
@@ -867,7 +866,7 @@ fn crate_auth_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 }
 
 fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
-    let a = alloc();
+    alloc();
     let token_val = alloc::format!("{}{}", "crate_secret_", tape.below(10_000, "token"));
     let use_file = tape.one_in(2, "credentials.toml");
     let wrong_token = tape.one_in(4, "wrong_token");

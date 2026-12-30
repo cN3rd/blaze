@@ -327,7 +327,7 @@ fn build_records() -> (&'static Names<'static>, &'static Records<'static>) {
     let sysroot = Sysroot { core: Some(CrateId(crate::must_ok(u32::try_from(CORE_AT), "crate index"))), alloc: None, std: None, proc_macro: None };
     let bump = Box::leak(Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let names: &'static Names<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(resolve_crates(&crates, sysroot, &Texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"))));
-    let g = a();
+    a();
     let mut kept = Vec::new();
     let mut keys = Vec::new();
     let mut crate_names = Vec::new();
@@ -373,7 +373,7 @@ impl<'a> Make<'a> for NoEdit {
 }
 
 fn run_body(records: &'static Records<'static>, key: ItemKey) -> BodyOut {
-    let g = a();
+    a();
     let unused = Recorder::new(RecorderOpts {  });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
@@ -408,7 +408,7 @@ fn fn_key(names: &'static Names<'static>, records: &'static Records<'static>, na
 }
 
 fn issues(out: &BodyOut) -> Vec<String> {
-    let g = a();
+    a();
     let mut rows = Vec::new();
     { 
         for s in out.said.iter() {
@@ -490,7 +490,7 @@ fn local_inner_macros_token_hygiene_positives_and_negative_controls() {
     assert!(issues(&neg2a).is_empty(), "neg2_stringify must check clean, got: {:?}", issues(&neg2a));
     // Verify the exact stringified literal text through `blaze-zir` + `ScopedBy`.
     {
-        let alloc = a();
+        a();
         let item = crate::must_some(names.item_text(neg2a_key), "neg2_stringify item text");
         let scoped = blaze_ladder::front2::scoped::ScopedBy { names: records, module: item.module, prepared: None, blocks: None };
         let mut expand = blaze_zir::body::by_name::ByName::with_names(&scoped, NoHost);

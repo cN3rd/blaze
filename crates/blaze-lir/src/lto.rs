@@ -6390,7 +6390,6 @@ mod tests {
 
     #[test]
     fn lto_optimize_module_par_matches_sequential_on_skewed_dag_and_multi_node_scc() {
-        let shared = alloc::alloc::Global;
 
         // Construct a module with:
         // - leaf `L` (node 0): x + 3

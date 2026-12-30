@@ -1224,9 +1224,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     program_in: &RecordsProgramIn<'_>,
     runner: &R,
 ) -> Result<IncrementalPatchAttempt, CliError> {
-    let heap = std::alloc::Global;
 
-    let shared = std::alloc::Global;
 
     // Stage 1: overlap reading `slot_path` (disk I/O on worker) with computing
     // `records_delta_inputs_digest` (CPU BLAKE3 on coordinator, where `program_in` stays local).

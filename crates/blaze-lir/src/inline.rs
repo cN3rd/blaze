@@ -3220,7 +3220,6 @@ fn emit(
     if nodes.len() == 1 {
         return Ok((view.to_func_in(), Vec::new_in(alloc.clone())));
     }
-    let scratch = alloc;
     let mut out = view.to_func_in();
     out.ops.clear();
     out.flags.clear();

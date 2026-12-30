@@ -3163,7 +3163,7 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
         let legacy_callee = find_fn("legacy_callee");
         let caller_plain = find_fn("caller_plain");
         let caller_legacy = find_fn("caller_legacy");
-        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let _unused = &blaze_scope::resolve::ScopeStorage::default();
         let prepared = &Prepares::new();
 
         // Normal call with expression argument: must record `Head`, never coarse `Text`, on callee.
@@ -3288,7 +3288,7 @@ mod closure_param_regions_tests {
 
     fn lower_regions<'a>(source: &str, fn_name: &str) -> CapVec<RegionRow> {
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let input = CrateInput {
             name: "fnptr_test",
@@ -3317,7 +3317,7 @@ mod closure_param_regions_tests {
 
     fn lower_member_regions<'a>(source: &str, method_name: &str) -> CapVec<RegionRow> {
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let input = CrateInput {
             name: "fnptr_test",
@@ -3537,7 +3537,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
 }
 "#;
         let run_frozen = |method_name: &str| {
-            let frame = crate::front2::locals::LocalSources::default();
+            crate::front2::locals::LocalSources::default();
             let bump = &blaze_scope::resolve::ScopeStorage::default();
             let input = CrateInput {
                 name: "frozen_self_test",
@@ -3634,7 +3634,7 @@ pub fn make_from() {
     let _ = |r: &Records<'_, '_>| { let _ = r; };
 }
 "#;
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let input = CrateInput {
             name: "seeded_defarg_test",
@@ -3813,7 +3813,7 @@ pub fn use_bit_array() {
     let _b = BitArray::<2, u16>::EMPTY;
 }
 "#;
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let input = CrateInput {
             name: "alias_const_arg_test",
@@ -3913,7 +3913,7 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
             }
         }
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let inputs = [
             CrateInput {

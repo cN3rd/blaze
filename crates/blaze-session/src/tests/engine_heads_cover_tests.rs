@@ -113,14 +113,14 @@ fn race(tape: &Tape, plant: OncePlant) -> Result<(), Broke> {
 /// Expected: passes over every interleaving the tape draws.
 #[test]
 fn two_covers_of_one_dependency_head_leave_the_first() {
-    let heap = heap();
+    heap();
     sim_check(Config::cases(500), |tape| race(tape, OncePlant::Rule));
 }
 
 /// CONTROL (rule 23): a second cover that wins is caught by the same oracle.
 #[test]
 fn the_cover_race_oracle_catches_a_second_write_that_wins() {
-    let heap = heap();
+    heap();
     {
         let config = Config::cases(2000);
         let run = |tape: &blaze_sim::Tape, plant| race(tape, plant);

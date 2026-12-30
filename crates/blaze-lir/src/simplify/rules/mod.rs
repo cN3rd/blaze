@@ -2422,7 +2422,7 @@ fn lower_dense_switch_luts(
     blk_fixups: &mut Vec<(FixupSite, u32)>,
     kind: BlockKind,
 ) -> Result<(), RuleError> {
-    let alloc = *writer.func.allocator();
+    let _unused = *writer.func.allocator();
     let mut o = view.operands(inst);
     let scrutinee = o.value();
     let default = o.target();
@@ -4337,10 +4337,10 @@ fn egraph_changes<P: RulePlantPolicy>(
     let cfg = promoted_cfg.as_ref().unwrap_or(&initial_cfg);
     let (replacement, stats) = {
         let allocator = alloc;
-        (|branded| {
+        (|| {
             let facts = ValueInfo::analyze(view);
             rewrite_with_facts::<P>(view, cfg, &facts, cpu, tagphi_promoted, fuel)
-        })(&allocator)
+        })()
     }?;
     Ok((replacement.or_else(|| promoted.map(|(func, _)| func)), stats))
 }

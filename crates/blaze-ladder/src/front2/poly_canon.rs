@@ -7438,7 +7438,7 @@ mod tests {
         /// The invariant: observed nominal, drop, dispatch and ABI facts force concrete code.
         /// Equivalent eligible layouts share, including across independent type tables.
         fn run_poly(tape: &Tape, plant: PolyGuardPlant) -> Result<(), Broken<PolyBroken>> {
-            let frame = test_frame();
+            test_frame();
             let mut ground = PortableTys::new();
             let padding = tape.int_in(0..=8u32, "unrelated interned types");
             for i in 0..padding {
@@ -7639,7 +7639,7 @@ mod tests {
         fn non_dropping_vec_and_option_methods_share_ref_and_box_keys() {
             use crate::code_records::{Builder, PolyKeyParts, Settings, TierName, poly_code_key};
 
-            let frame = test_frame();
+            test_frame();
             let mut ground = PortableTys::new();
             let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(1), List::EMPTY)), "intern type");
             let b = crate::must_ok(ground.intern(PNode::Adt(ItemKey(2), List::EMPTY)), "intern type");
@@ -7724,7 +7724,7 @@ mod tests {
         }
 
         fn causal_guard(plant: PolyGuardPlant, usage: ParamUse, needs_drop: bool, tier: OptTier, reason: PolyOptOutReason) {
-            let frame = test_frame();
+            test_frame();
             let mut ground = PortableTys::new();
             let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(0xD001), List::EMPTY)), "intern type");
             let b = crate::must_ok(ground.intern(PNode::Adt(ItemKey(0xD002), List::EMPTY)), "intern type");
@@ -7783,7 +7783,7 @@ mod tests {
 
         #[test]
         fn decision_validates_arity_and_retains_const_identity() {
-            let frame = test_frame();
+            test_frame();
             let mut ground = PortableTys::new();
             let ty = crate::must_ok(ground.intern(PNode::Uint(UintTy::U64)), "intern type");
             let arg = ArgInfo::sized(ty, LayoutShape::INT64, false);
@@ -7817,7 +7817,7 @@ mod tests {
     /// - `WithAssoc<T>` (contains `<T as Iterator>::Item`) -> `Concrete`!
     #[test]
     fn adt_graph_discovers_vec_opaque_ptr_and_assoc_concrete() {
-        let frame = test_frame();
+        test_frame();
 
         let mut tys = PortableTys::new();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
@@ -7872,7 +7872,7 @@ mod tests {
 
     #[test]
     fn phantom_parameter_erases_sized_unsized_and_droppable_arguments() {
-        let frame = test_frame();
+        test_frame();
         let fn_key = ItemKey(0x1001);
         let usage = [ParamUse::PHANTOM];
         // Ground instantiations: u64, String (Drop!), str (unsized!) ALL collapse to ONE symbol!
@@ -7903,7 +7903,7 @@ mod tests {
     /// 4. Caller of an unanalyzed external callee becomes `Concrete`!
     #[test]
     fn transitive_call_graph_propagation_and_drop_edge_soundness() {
-        let frame = test_frame();
+        test_frame();
 
         let mut tys = PortableTys::new();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
@@ -7980,7 +7980,7 @@ mod tests {
     /// 3. `LayoutShape::from_layout` integrates natively with `blaze_build::layout::Layouts`!
     #[test]
     fn determinism_idempotency_and_native_blaze_layout_integration() {
-        let frame = test_frame();
+        test_frame();
 
         // Build two ground tables with different insertion order (different PTy ids).
         let mut g1 = PortableTys::new();
@@ -8024,7 +8024,7 @@ mod tests {
         let mut bytes2 = CapVec::new();
         // The public encoder's output must survive the end of its scratch frame.
         {
-            let scratch = test_frame();
+            test_frame();
             crate::must_ok(encode_canonical_instance(fn_key, c1.as_slice(), g1.view(), &mut bytes1), "encode canonical instance");
         }
         crate::must_ok(encode_canonical_instance_in(fn_key, c2.as_slice(), g2.view(), &mut bytes2), "encode canonical instance in");
@@ -8085,7 +8085,7 @@ mod tests {
     /// user structs/pointers and measures exact deduplication ratio via `CanonTable`.
     #[test]
     fn wave26_dedup_table_collapses_monomorphization_blowup() {
-        let frame = test_frame();
+        test_frame();
 
         let mut ground = PortableTys::new();
         let mut table = CanonTable::new();
@@ -8127,7 +8127,7 @@ mod tests {
 
     #[test]
     fn slice_length_erases_element_type_but_stride_preserves_layout() {
-        let frame = test_frame();
+        test_frame();
         let len_usage = [ParamUse::OPAQUE_PTR];
         let index_usage = [ParamUse::SIZE_ALIGN];
         let mut ground = PortableTys::new();
@@ -8152,7 +8152,7 @@ mod tests {
     /// the callee cannot canonicalize `Vec<T>`).
     #[test]
     fn passing_drop_adt_to_layout_only_callee_promotes_to_concrete() {
-        let frame = test_frame();
+        test_frame();
 
         let mut tys = PortableTys::new();
         let t0 = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
@@ -8183,7 +8183,7 @@ mod tests {
             }
         }
 
-        let frame = test_frame();
+        test_frame();
         let mut tys = PortableTys::new();
         let param = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let args = crate::must_ok(tys.intern_list(&[param]), "intern type list");
@@ -8225,7 +8225,7 @@ mod tests {
     /// keys across two differently-ordered `PortableTys` tables (Rule 25).
     #[test]
     fn doubling_dag_concrete_type_encodes_linearly() {
-        let frame = test_frame();
+        test_frame();
 
         let build_dag = |g: &mut PortableTys<'_>, depth: u32, noise: bool| {
             if noise {
@@ -8261,7 +8261,7 @@ mod tests {
 
     #[test]
     fn canonicalize_instance_to_ground_refs_and_guards() {
-        let frame = test_frame();
+        test_frame();
 
         let mut g = PortableTys::new();
         let t_u8 = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "intern type");
@@ -8352,7 +8352,7 @@ mod tests {
 
     #[test]
     fn poly_body_text_digest_trivia_free_and_table_independent() {
-        let frame = test_frame();
+        test_frame();
 
         let mut t1 = PortableTys::new();
         let p0_a = crate::must_ok(t1.intern(PNode::Param(0)), "intern type");
@@ -8444,7 +8444,7 @@ mod tests {
 
     #[test]
     fn custom_drop_ref_and_concrete_phantom_stay_concrete() {
-        let frame = test_frame();
+        test_frame();
 
         // Lattice check: `WalkCtx::Concrete` must NEVER be downgraded to `Phantom` by an unused
         // ADT parameter (e.g. `<Marker<T> as Trait>::f()` or `TypeId::of::<Marker<T>>()`).
@@ -8506,7 +8506,7 @@ mod tests {
 
     #[test]
     fn canonicalize_instance_key_shares_layout_identical_ptrs_and_guards_soundness() {
-        let frame = test_frame();
+        test_frame();
 
         let fn_ptr_addr = ItemKey(0xF00D_0001);
         let ptr_usage = [ParamUse::OPAQUE_PTR];
@@ -8760,7 +8760,7 @@ mod tests {
 
     #[test]
     fn lir_signature_invariant_allows_matching_layouts_and_blocks_ptr_i64_mismatch() {
-        let frame = test_frame();
+        test_frame();
 
         let mut g = PortableTys::new();
         let g_u64 = crate::must_ok(g.intern(PNode::Uint(UintTy::U64)), "intern type");
@@ -8873,7 +8873,7 @@ mod tests {
 
     #[test]
     fn witness_free_text_analysis_soundness_and_adversarial_controls() {
-        let frame = test_frame();
+        test_frame();
 
         let phantom_k = ItemKey(0xFACE_0001);
         let mut t = PortableTys::new();
@@ -9193,7 +9193,7 @@ mod tests {
     fn witness_free_plan_covers_layout_only_ptr_metadata_slice_raw_and_blocks_reflection() {
         use blaze_build::Abi;
 
-        let frame = test_frame();
+        test_frame();
 
         let phantom_k = ItemKey(0xFACE_0001);
         let mut t = PortableTys::new();
@@ -9540,7 +9540,7 @@ mod tests {
             }
         }
 
-        let frame = test_frame();
+        test_frame();
         let mut types = PortableTys::new();
         let usize_ty = crate::must_ok(types.intern(PNode::Uint(UintTy::Usize)), "intern type");
         let bool_ty = crate::must_ok(types.intern(PNode::Bool), "intern type");
@@ -9581,7 +9581,7 @@ mod tests {
 
     #[test]
     fn impl_parent_param_witness_free_canon_and_soundness_controls() {
-        let frame = test_frame();
+        test_frame();
 
         // Synthetic ADT keys for Idx<Tag>, NonNull<T>, Vec<T>, Option<T>, ManuallyDrop<T>, Outer<T>.
         let phantom_k = ItemKey(0xFACE_0100);
@@ -10128,7 +10128,7 @@ mod tests {
     /// `align_of::<T>()` in `offset_of!(ReentrantLock<T>, data)`).
     #[test]
     fn reentrant_lock_guard_deref_stays_layout_only_never_opaque_ptr() {
-        let frame = test_frame();
+        test_frame();
 
         assert_eq!(
             combine_adt_ctx(WalkCtx::BehindThinPtr, AdtParamUse::ByValue),

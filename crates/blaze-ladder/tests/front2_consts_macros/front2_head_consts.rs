@@ -64,7 +64,7 @@ fn open_toolchain() -> Toolchain {
 /// diagnostics, or the failure as printed). The test is the entry: the allocator it names
 /// here is handed down to every call.
 fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(edition).must("a known edition");
@@ -120,7 +120,7 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
 /// a diagnostic of the program (`false`); a gap or a refusal ("not checked", "not lowered")
 /// fails both. No outcome may name the lost marks (the refusal of class (1)).
 fn expect(what: &str, got: &[(String, String)], clean: &[bool]) {
-    let alloc = test_alloc();
+    test_alloc();
     let mut lines = CapVec::new();
     for (n, o) in got {
         lines.push(format!("{what}: {n}: {o}"));
@@ -764,7 +764,7 @@ fn main() {}
 ";
 
     let freeze_impl = |text: &str| {
-        let alloc = test_alloc();
+        test_alloc();
         let tc = open_toolchain();
         let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
         let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
@@ -865,7 +865,7 @@ impl Check<{ file!().len() }> for S {}
 ";
 
     let freeze_in_file = |mod_file: &str| {
-        let alloc = test_alloc();
+        test_alloc();
         let tc = open_toolchain();
         let root_text = format!("#[path = \"{mod_file}\"]\nmod m;\nfn main() {{}}\n");
         let files = [
@@ -1124,7 +1124,7 @@ fn main() {}
     expect("nominal field default const block", &got, &[true, false]);
 
     // Also verify the frozen/seeded store path (`ensure_field_default_head_anon`).
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), TEXT.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
@@ -1230,7 +1230,7 @@ fn main() {}
 ";
 
     let freeze_impl = |text: &str| {
-        let alloc = test_alloc();
+        test_alloc();
         let tc = open_toolchain();
         let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
         let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
@@ -1318,7 +1318,7 @@ fn main() {}
 
     // Also verify persisted `PClause::Const` keys differ and frozen/seeded reconstruction matches.
     let inspect_frozen = |text: &str| {
-        let alloc = test_alloc();
+        test_alloc();
         let tc = open_toolchain();
         let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
         let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
@@ -1392,7 +1392,7 @@ pub type Config = {
 };
 fn main() {}
 ";
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), TEXT.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
@@ -1523,7 +1523,7 @@ fn bad_len() -> [u8; DEF_VAL] {
 fn main() {}
 ";
 
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user_files = [("/user/src/main.rs".to_string(), APP.to_string())];
@@ -1700,7 +1700,7 @@ fn tag_bad() { need_tag::<11, Pair>(); }
 fn main() {}
 ";
 
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user_files = [("/user/src/main.rs".to_string(), APP.to_string())];
@@ -1882,7 +1882,7 @@ fn main() {}
         }
     }
 
-    let alloc = test_alloc();
+    test_alloc();
     let bump = &blaze_scope::resolve::ScopeStorage::default();
     let tc = open_toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), TEXT.to_string())];
@@ -2009,7 +2009,7 @@ fn call_trait_ok() -> usize { <S as Tr>::trait_ok() }
 fn main() {}
 ";
 
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), TEXT.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
@@ -2251,7 +2251,7 @@ fn bad_len() { take_nested([0u8; 12]); }
 fn main() {}
 ";
 
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user_files = [("/user/src/main.rs".to_string(), APP.to_string())];
@@ -2632,7 +2632,7 @@ fn both_match_many_arms_in_one_fn(k: u32) -> isize {
 }
 fn main() {}
 ";
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), TEXT.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
@@ -2879,7 +2879,7 @@ pub struct Opts {
 fn main() {}
 ";
 
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
     let files_before = [("/hello-world/src/main.rs".to_string(), BEFORE.to_string())];
@@ -3030,7 +3030,7 @@ fn gen_ret_bad() -> [u8; 4] { gen_unmarked_ret() }
 fn main() {}
 ";
 
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user_files = [("/user/src/main.rs".to_string(), APP.to_string())];
@@ -3229,7 +3229,7 @@ fn gen_both_bad() -> (dep::OuterWrap<[u8; 4]>, [u8; 88]) {
 fn main() {}
 ";
 
-    let alloc = test_alloc();
+    test_alloc();
     let tc = open_toolchain();
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user_files = [("/user/src/main.rs".to_string(), APP.to_string())];

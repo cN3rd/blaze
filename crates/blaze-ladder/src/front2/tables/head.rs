@@ -3330,7 +3330,7 @@ fn cached_imports_replay_each_distinct_read_once_per_owner() {
         }
         reads.leave();
         assert_eq!(reads.offered() - before, 4, "two prefixes and two containers, each offered once");
-        let alloc = a();
+        a();
         let mut kept = CapVec::new();
         crate::must_ok(reads.reads_of(owner, &mut |read| { kept.push(read); }), "owner reads");
         assert_eq!(kept.len(), 4);

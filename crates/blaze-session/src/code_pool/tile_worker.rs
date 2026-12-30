@@ -214,7 +214,6 @@ fn probe(bytes: &[u8]) {
 /// Preserve Order::make's digest handoff and sealed proof. The instance path
 /// borrows the tile only through lowering, emission and record sealing.
 pub(super) fn make<'n, G, T: Typing<RecordsProgram<'n>>>(
-    tile: &L1TileArena,
     order: Order,
     maker: &mut Maker<'n, PoolGrant<G>, T>,
     grant: &PoolGrant<G>,

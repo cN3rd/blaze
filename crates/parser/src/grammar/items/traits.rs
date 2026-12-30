@@ -94,7 +94,7 @@ pub(super) fn impl_<S: Sink>(p: &mut Parser<'_, S>, m: Marker) {
         has_delegate = true;
     }
     if p.at(L_CURLY) {
-        assoc_items_with_mode(p, false, is_trait_impl);
+        assoc_items_with_mode(p, false);
     } else if has_delegate && p.eat(SEMICOLON) {
         // Full trait delegation with zero explicit overrides: `impl Trait for T by self.inner;`
     } else {
@@ -118,7 +118,7 @@ pub(crate) fn trait_item<S: Sink>(p: &mut Parser<'_, S>, stop_on_r_curly: bool) 
 
 /// The items of a trait, whose methods may leave parameters unnamed before the 2018 edition.
 pub(crate) fn trait_item_list<S: Sink>(p: &mut Parser<'_, S>) {
-    assoc_items_with_mode(p, true, false);
+    assoc_items_with_mode(p, true);
 }
 
 // test assoc_item_list
@@ -128,7 +128,7 @@ pub(crate) fn trait_item_list<S: Sink>(p: &mut Parser<'_, S>) {
 //     fn foo() {}
 //     fn bar(&self) {}
 // }
-fn assoc_items_with_mode<S: Sink>(p: &mut Parser<'_, S>, is_in_trait: bool, is_trait_impl: bool) {
+fn assoc_items_with_mode<S: Sink>(p: &mut Parser<'_, S>, is_in_trait: bool) {
     assert!(p.at(L_CURLY));
 
     let m = p.start_list(ASSOC_ITEM_LIST);

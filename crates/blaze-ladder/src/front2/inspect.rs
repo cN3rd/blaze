@@ -2375,7 +2375,7 @@ impl<T, E, F: From<E>> FromResidual<Result<Infallible, E>> for Result<T, F> {
 
     #[test]
     fn inspect_plain_rust_without_no_core() {
-        let alloc = test_alloc();
+        test_alloc();
         let src = "
 fn double(x: u32) -> _ {
     let y = x + x;

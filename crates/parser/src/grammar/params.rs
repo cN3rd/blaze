@@ -122,7 +122,7 @@ const PARAM_FIRST: TokenSet = patterns::PATTERN_FIRST.union(types::TYPE_FIRST);
 /// `#![blaze::records]` the `{` of a record pattern (`|{ a, b }| a + b`) or of a record type
 /// (`fn({ a: u8 })`).
 fn at_param_first<S: Sink>(p: &Parser<'_, S>) -> bool {
-    p.at_ts(PARAM_FIRST.union(OUTER_ATTR_FIRST)) || patterns::at_record_pat(p)
+    p.at_ts(PARAM_FIRST.union(OUTER_ATTR_FIRST)) || patterns::at_record_pat()
 }
 
 fn param<S: Sink>(p: &mut Parser<'_, S>, m: Marker, flavor: Flavor, scan: &mut TraitParamScan) {

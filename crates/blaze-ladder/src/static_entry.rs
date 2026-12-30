@@ -542,7 +542,7 @@ mod tests {
     /// Prints "template: read-only, 26 bytes, one own word at +24; a thread-local as a static, a shared mutable, a self pointer and a plain static refused".
     #[test]
     fn a_thread_local_is_a_read_only_template_and_never_a_static() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let tls = StaticItem { thread_local: true, mutable: false, extern_weak: false };
         let made = crate::must_ok(make_template_entry(&value(false, DataTarget::Local(1)), tls), "the template");
         let view = crate::must_ok(StaticEntryView::read(&made), "the template's entry reads as a static's");
@@ -567,7 +567,7 @@ mod tests {
 
     #[test]
     fn a_fn_word_names_its_slot_and_declares_its_instance() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let key = blaze_build::InstanceKey(blaze_ids::ContentId([7; 32]));
         let value = value(false, DataTarget::Fn(key));
         // The canonical name of fn 11 with no generic arguments.
@@ -609,7 +609,7 @@ mod tests {
 
     #[test]
     fn a_foreign_fn_word_names_outside_and_omits_declared() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let key = blaze_build::InstanceKey(blaze_ids::ContentId([9; 32]));
         let value = value(false, DataTarget::Fn(key));
         for thread_local in [false, true] {
@@ -645,7 +645,7 @@ mod tests {
 
     #[test]
     fn a_vtable_word_names_its_table_and_carries_its_datum() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let vkey = blaze_build::vtable::VtableKey(blaze_ids::ContentId([9; 32]));
         let vsym = blaze_code::record::Symbol([3; 32]);
         let value = value(false, DataTarget::Vtable(vkey));
@@ -701,7 +701,7 @@ mod tests {
             }
         }
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let words = |values: &[u64]| values.iter().flat_map(|n| n.to_le_bytes()).collect();
         let fill = |second_offset: u64| {
             // The root slice points at two string slices. The first borrows from
@@ -741,7 +741,7 @@ mod tests {
         use blaze_emit::{Named, Names, Outside};
         use crate::code_records::{ForeignStatic, InstanceNames};
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
 
         let weak_key = ItemKey(101);
         let strong_key = ItemKey(102);

@@ -3057,7 +3057,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     /// Prints "d106 statics: first made 1+2; second found 3; S edited made S; main edited made main".
     #[test]
     fn a_static_is_a_row_keyed_from_its_initializer() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut store = MemoryStore::new();
         let producer = blaze_ids::producer::Producers::for_tests(b"d106 walk model").get::<CodeBuilder>();
         let run = |ids: &StaticIds, store: &mut MemoryStore| {
@@ -3191,7 +3191,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn a_second_run_finds_every_record_and_checks_no_body() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut store = MemoryStore::new();
         let ids = Ids::new([0, 0]);
         let (first, first_calls) = run_once(&ids, &mut store);
@@ -3226,7 +3226,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn an_edited_body_is_the_one_instance_made_again() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut store = MemoryStore::new();
         let mut ids = Ids::new([0, 0]);
         run_once(&ids, &mut store);
@@ -3247,7 +3247,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn a_stale_body_check_is_made_and_never_put() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut store = MemoryStore::new();
         run_once(&Ids::new([0, 0]), &mut store);
         let before = store.puts;
@@ -3265,7 +3265,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn a_name_lists_its_items() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut name = name_of(TWICE, Some(APP));
         let mut items = CapVec::new();
         crate::must_ok(each_item(&name, |item| items.push(item)), "a well-formed name");
@@ -3282,7 +3282,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
 
     #[test]
     fn synthetic_name_keys_require_no_crate_fact() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = blaze_ids::producer::Producers::for_tests(b"synthetic name keys").get::<CodeBuilder>();
@@ -3362,7 +3362,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
 
     #[test]
     fn recursion_depth_tracks_each_item_across_deep_chains_and_siblings() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut walk = Walk::new();
         let mut by = NO_ROW;
         // Each repeated item is 4096 declarers away. The first pair differs
@@ -3431,7 +3431,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     /// = "200"]`) moves the stop to 201; a recursion that ends at depth 128 walks whole.
     #[test]
     fn polymorphic_recursion_stops_at_the_recursion_limit() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let ids = StaticIds { text: [(R, 0), (S, 0), (T, 0)] };
         let producer = model_producer();
         let walk_to = |limit: Option<u32>, stop: u32| {
@@ -3481,7 +3481,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn one_step_makes_its_row_and_nothing_ahead() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut store = MemoryStore::new();
         let ids = Ids::new([0, 0]);
         let builder = builder();
@@ -3518,7 +3518,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     /// Prints "split_steps_equal_one: keyed 5 rows 5 makes; unkeyed 5 rows 5 makes".
     #[test]
     fn split_steps_equal_one() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let builder = builder();
         let producer = model_producer();
         let entry = name_of(MAIN, None);
@@ -3647,7 +3647,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn rows_asked_in_any_order_end_where_run_ends() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let ids = Ids::new([0, 0]);
         let builder = builder();
         let producer = model_producer();
@@ -3696,7 +3696,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn a_row_asked_twice_is_made_once() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut store = MemoryStore::new();
         let ids = Ids::new([0, 0]);
         let builder = builder();
@@ -3723,7 +3723,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn rows_over_a_full_store_make_nothing() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut store = MemoryStore::new();
         let ids = Ids::new([0, 0]);
         let (filled, _) = run_once(&ids, &mut store);
@@ -3753,7 +3753,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn an_unkeyed_instance_is_served_from_the_scratch() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let builder = builder();
         let producer = model_producer();
         let entry = name_of(MAIN, None);
@@ -3833,7 +3833,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
             }
         }
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let builder = builder();
         let producer = model_producer();
 
@@ -3881,7 +3881,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn blzlrs01_lir_stub_round_trip_canonicalization_and_entry_form_dispatch() {
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
 
         // 1. Empty stub round-trips cleanly and dispatches via `EntryForm`.
         let empty_reads = ReadList::empty();
@@ -4072,7 +4072,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
     #[test]
     fn walk_edge_cache_expands_unchanged_rows_without_decoding_or_verify_and_round_trips() {
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let producer = blaze_ids::producer::Producers::for_tests(b"d106 walk edge cache").get::<CodeBuilder>();
         let bld = builder();
 
@@ -4262,7 +4262,7 @@ use super::{Begun, BodyId, BodyIds, Builder, CALL_EDGES_MAGIC, CapVec, CodeBuild
             }
         }
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let producer = blaze_ids::producer::Producers::for_tests(b"step_placed eviction recovery").get::<CodeBuilder>();
         let bld = builder();
         let ids = Ids::new([0, 0]);

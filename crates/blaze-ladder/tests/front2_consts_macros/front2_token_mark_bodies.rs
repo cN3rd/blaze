@@ -182,7 +182,7 @@ fn kept_of(names: &Names<'_>) -> Kept {
 
 /// A reader over `kept` alone, leaked: a `Records` borrows itself for its whole life.
 fn reader(keys: &'static [CrateItemKey], crate_names: &'static [&'static str], kept: Kept) -> (&'static Records<'static>, &'static blaze_ladder::front2::locals::LocalSources) {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let _scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));

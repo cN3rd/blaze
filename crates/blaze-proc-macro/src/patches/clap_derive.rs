@@ -42,7 +42,6 @@ pub(crate) fn plan_clap(
 }
 
 fn attrs<'a>(
-    stream: &TokenStream,
     attrs: &'a [RawAttr],
     expected: &str,
 ) -> Result<GuardedVec<MetaItem<'a>>, Declined> {
@@ -108,7 +107,7 @@ fn command_attrs(stream: &TokenStream, raw: &[RawAttr], allow_subcommand: bool) 
         metadata: String::new(),
         subcommand: false,
     };
-    for (name, value) in attrs(stream, raw, "command")?.iter().copied() {
+    for (name, value) in attrs(raw, "command")?.iter().copied() {
         match (name, value) {
             ("name", Some(_)) => command.name = Some(string_value(value)?),
             ("about" | "long_about" | "version", Some(_)) => {
@@ -217,7 +216,7 @@ fn argument(
     let mut action = format!("::clap::ArgAction::{default_action}");
     let mut positional = true;
     let mut has_default = false;
-    for (key, value) in attrs(stream, &field.attrs, "arg")?.iter().copied() {
+    for (key, value) in attrs(&field.attrs, "arg")?.iter().copied() {
         match (key, value) {
             ("short", value) => {
                 let auto = snake.chars().next().ok_or(Declined::Attribute)?;
@@ -363,7 +362,7 @@ fn fields(
         let place = if for_variant { format!("*{binding}") } else { format!("self.{name}") };
         let command = field.attrs.iter().any(|attr| attr.path == "command");
         if command {
-            if has_subcommand || attrs(stream, &field.attrs, "command")?.as_slice() != [("subcommand", None)] {
+            if has_subcommand || attrs(&field.attrs, "command")?.as_slice() != [("subcommand", None)] {
                 return Err(Declined::Attribute);
             }
             has_subcommand = true;
@@ -640,7 +639,7 @@ fn subcommand_impl(
 }
 
 fn value_enum(stream: &TokenStream, adt: &ParsedAdt) -> Result<String, Declined> {
-    if !attrs(stream, &adt.attrs, "value")?.is_empty() {
+    if !attrs(&adt.attrs, "value")?.is_empty() {
         return Err(Declined::Attribute);
     }
     if adt.variants.is_empty() {
@@ -655,7 +654,7 @@ fn value_enum(stream: &TokenStream, adt: &ParsedAdt) -> Result<String, Declined>
         let variant_name = &variant.name;
         let mut name = None;
         let mut methods = String::new();
-        for (key, value) in attrs(stream, &variant.attrs, "value")?.iter().copied() {
+        for (key, value) in attrs(&variant.attrs, "value")?.iter().copied() {
             let value = string_value(value)?;
             match key {
                 "name" => name = Some(value),

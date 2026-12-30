@@ -1236,7 +1236,7 @@ pub fn schedule_dag(
 
     {
         let allocator = alloc;
-        (|balloc| {
+        (|| {
             // O(N) whole-function state packed into one single-slab SoA: use summary, global loop
             // parameter replacement heads, per-block liveness stamps, per-segment pressure tables,
             // and output value remapping. The walk below keeps `each`'s two arms on purpose: `use_block`/
@@ -2268,7 +2268,7 @@ pub fn schedule_dag(
             )?;
             verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
             Ok(SchedOutput { func, stats })
-        })(&allocator)
+        })()
     }
 }
 

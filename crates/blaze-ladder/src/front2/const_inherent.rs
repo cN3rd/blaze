@@ -1078,7 +1078,7 @@ pub fn six() -> [Row; 6] { Row::FROM_SOURCE }
         // freezing `Want::Impl` must remake `FROM_SOURCE` (`[Row; Row::COUNT - 1]`) and export its
         // `FnHead` so a fresh seeded store has it in `store.fns` and checks its body cleanly.
         let index = crate::must_ok(Index::from_source_in(names, &[1]), "index");
-        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let _unused = &blaze_scope::resolve::ScopeStorage::default();
         let prepared = &Prepares::new();
         let mut store_consts = StoreConsts { names, index: &index, prepared: &prepared };
         let mut seeded = SeededHeads::new(SeededHeadsOpts {
@@ -1118,7 +1118,7 @@ impl Bad {
         // Freezing `impl Bad` must either refuse the impl or export `Bad::A`'s `FnRefused` gap
         // so a seeded store never reports a silent `NoHead`.
         let index = crate::must_ok(Index::from_source_in(names, &[1]), "index");
-        let bump = &blaze_scope::resolve::ScopeStorage::default();
+        let _unused = &blaze_scope::resolve::ScopeStorage::default();
         let prepared = &Prepares::new();
         let mut store_consts = StoreConsts { names, index: &index, prepared: &prepared };
         let mut seeded = SeededHeads::new(SeededHeadsOpts {
@@ -1324,7 +1324,7 @@ pub struct Accounts {
 pub fn ok(a: Accounts) -> [u32; 7] { a.jobs }
 pub fn wrong(a: Accounts) -> [u32; 6] { a.jobs }
 ";
-        let alloc = a();
+        a();
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");

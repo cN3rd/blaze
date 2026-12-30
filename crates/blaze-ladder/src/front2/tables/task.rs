@@ -2834,7 +2834,6 @@ pub fn gamma_err() -> u16 {
             unused: &Recorder<'_>,
             frame: &BodyFrame<'n>,
             task: &Task,
-            scratch: &mut crate::front2::locals::LocalSources,
             reuse: Option<&mut StretchStore<'n>>,
         ) -> (ContentId, bool, u32, Vec<TableRead>, Vec<ItemKey>, Option<Vec<u8>>) {
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: unused });
@@ -2855,13 +2854,13 @@ pub fn gamma_err() -> u16 {
         let mut scratch = crate::front2::locals::LocalSources::default();
         let mut fresh_results = Vec::new();
         for &(label, ref task) in tasks.iter() {
-            fresh_results.push((label, check_once(records, &unused, &frame, task, &mut scratch, None)));
+            fresh_results.push((label, check_once(records, &unused, &frame, task, None)));
         }
 
         // Forward reuse across all 4 bodies (including one with a body-local fn).
         let mut forward_store = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().zip(fresh_results.iter()) {
-            let got = check_once(records, &unused, &frame, task, &mut scratch, Some(&mut forward_store));
+            let got = check_once(records, &unused, &frame, task, Some(&mut forward_store));
             assert_eq!(got.0, expected.0, "forward out mismatch on {label}");
             assert_eq!(got.1, expected.1, "forward failed mismatch on {label}");
             assert_eq!(got.2, expected.2, "forward findings mismatch on {label}");
@@ -2875,7 +2874,7 @@ pub fn gamma_err() -> u16 {
         // Reversed reuse across all 4 bodies.
         let mut reverse_store = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().rev().zip(fresh_results.iter().rev()) {
-            let got = check_once(records, &unused, &frame, task, &mut scratch, Some(&mut reverse_store));
+            let got = check_once(records, &unused, &frame, task, Some(&mut reverse_store));
             assert_eq!(got.0, expected.0, "reversed out mismatch on {label}");
             assert_eq!(got.1, expected.1, "reversed failed mismatch on {label}");
             assert_eq!(got.2, expected.2, "reversed findings mismatch on {label}");
@@ -2892,7 +2891,7 @@ pub fn gamma_err() -> u16 {
         let shared_frame = BodyFrame { goals: Some(goals), ..frame };
         let mut shared_fwd = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().zip(fresh_results.iter()) {
-            let got = check_once(records, &unused, &shared_frame, task, &mut scratch, Some(&mut shared_fwd));
+            let got = check_once(records, &unused, &shared_frame, task, Some(&mut shared_fwd));
             assert_eq!(got.0, expected.0, "shared forward out mismatch on {label}");
             assert_eq!(got.1, expected.1, "shared forward failed mismatch on {label}");
             assert_eq!(got.2, expected.2, "shared forward findings mismatch on {label}");
@@ -2902,7 +2901,7 @@ pub fn gamma_err() -> u16 {
         }
         let mut shared_rev = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().rev().zip(fresh_results.iter().rev()) {
-            let got = check_once(records, &unused, &shared_frame, task, &mut scratch, Some(&mut shared_rev));
+            let got = check_once(records, &unused, &shared_frame, task, Some(&mut shared_rev));
             assert_eq!(got.0, expected.0, "shared reversed out mismatch on {label}");
             assert_eq!(got.1, expected.1, "shared reversed failed mismatch on {label}");
             assert_eq!(got.2, expected.2, "shared reversed findings mismatch on {label}");
@@ -2998,7 +2997,7 @@ pub fn body_diag() -> u16 {
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
         let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
-        let table_set = fixture_impl_tables(records, body_frame);
+        let table_set = fixture_impl_tables(records);
         let heads = cells(records);
         let names = ["via_sub", "mk_opaque", "body_wrap", "body_enum", "body_with_inner", "body_opaque", "body_diag"];
         let mut tasks: Vec<(&str, Task)> = Vec::new();
@@ -3027,7 +3026,6 @@ pub fn body_diag() -> u16 {
             unused: &Recorder<'_>,
             frame: &BodyFrame<'n>,
             task: &Task,
-            scratch: &mut crate::front2::locals::LocalSources,
             reuse: Option<&mut StretchStore<'n>>,
             shared_bindings: Option<&SharedBindingKeys>,
         ) -> RunOneOut {
@@ -3122,12 +3120,12 @@ pub fn body_diag() -> u16 {
         for (mode, impls) in [("unindexed", None), ("table_set", Some(table_set))] {
             let mut fresh = Vec::new();
             for &(label, ref task) in tasks.iter() {
-                fresh.push((label, run_one(records, impls, &unused, &frame, task, &mut scratch, None, None)));
+                fresh.push((label, run_one(records, impls, &unused, &frame, task, None, None)));
             }
             let shared_fwd_bindings = SharedBindingKeys::new();
             let mut fwd_store = StretchStore::new();
             for ((label, task), (_, expected)) in tasks.iter().zip(fresh.iter()) {
-                let got = run_one(records, impls, &unused, &frame, task, &mut scratch, Some(&mut fwd_store), Some(&shared_fwd_bindings));
+                let got = run_one(records, impls, &unused, &frame, task, Some(&mut fwd_store), Some(&shared_fwd_bindings));
                 assert_eq!(got.0, expected.0, "{mode} forward out mismatch on {label}");
                 assert_eq!(got.1, expected.1, "{mode} forward failed mismatch on {label}");
                 assert_eq!(got.2, expected.2, "{mode} forward findings mismatch on {label}");
@@ -3140,7 +3138,7 @@ pub fn body_diag() -> u16 {
             let shared_rev_bindings = SharedBindingKeys::new();
             let mut rev_store = StretchStore::new();
             for ((label, task), (_, expected)) in tasks.iter().rev().zip(fresh.iter().rev()) {
-                let got = run_one(records, impls, &unused, &frame, task, &mut scratch, Some(&mut rev_store), Some(&shared_rev_bindings));
+                let got = run_one(records, impls, &unused, &frame, task, Some(&mut rev_store), Some(&shared_rev_bindings));
                 assert_eq!(got.0, expected.0, "{mode} reversed out mismatch on {label}");
                 assert_eq!(got.1, expected.1, "{mode} reversed failed mismatch on {label}");
                 assert_eq!(got.2, expected.2, "{mode} reversed findings mismatch on {label}");
@@ -3220,7 +3218,7 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
         let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
         let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
-        let table_set = fixture_impl_tables(records, body_frame);
+        let table_set = fixture_impl_tables(records);
         let heads = cells(records);
         let names = ["body_wide_any", "body_narrow_only", "body_incoherent_prim", "body_inherent_and_all"];
         let mut tasks: Vec<(&str, ItemKey, Task)> = Vec::new();
@@ -3263,7 +3261,6 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             unused: &Recorder<'_>,
             frame: &BodyFrame<'n>,
             task: &Task,
-            scratch: &mut crate::front2::locals::LocalSources,
             reuse: Option<&mut StretchStore<'n>>,
         ) -> RunItemOut {
             let tables = Tables::new(TablesOpts { records, impls: Some(table_set), lang_crates: &[CORE_AT], reads: unused });
@@ -3286,7 +3283,6 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             body_frame: &'n crate::front2::locals::LocalSources,
             seed: &'n dyn HeadSeed<'n>,
             key: ItemKey,
-            scratch: &mut crate::front2::locals::LocalSources,
             reused_ix: Option<(&mut Option<crate::front2::buckets::BucketIndex>, std::alloc::Global)>,
         ) -> Vec<(u128, u64, Option<u64>)> {
             // SAFETY: every allocation using `world_alloc` is dropped before `scratch.reset()`
@@ -3345,14 +3341,14 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
         let mut fresh_items = Vec::new();
         let mut fresh_bucket_facts = Vec::new();
         for &(label, key, ref task) in tasks.iter() {
-            let item = run_item(records, table_set, &unused, &frame, task, &mut scratch, None);
+            let item = run_item(records, table_set, &unused, &frame, task, None);
             let (impls, roots, incoherent) = split_bucket_reads(&item.3);
             assert!(!impls.is_empty(), "{label}: fixture must emit TableRead::Impls");
             assert!(!roots.is_empty(), "{label}: fixture must emit NameCell::Root");
             if label == "body_incoherent_prim" {
                 assert!(!incoherent.is_empty(), "{label}: primitive inherent must emit NameCell::Incoherent");
             }
-            let bf = crate_bucket_facts(records, table_set, body_frame, seed, key, &mut scratch, None);
+            let bf = crate_bucket_facts(records, table_set, body_frame, seed, key, None);
             assert!(!bf.is_empty(), "{label}: fixture must emit FactKind::CrateBucket rows");
             fresh_items.push((label, item));
             fresh_bucket_facts.push((label, bf));
@@ -3367,7 +3363,7 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             for idx in order {
                 let (label, _, ref task) = tasks[idx];
                 let (_, ref expected) = fresh_items[idx];
-                let got = run_item(records, table_set, &unused, &frame, task, &mut scratch, Some(&mut ss));
+                let got = run_item(records, table_set, &unused, &frame, task, Some(&mut ss));
                 assert_eq!(got.0, expected.0, "{dir} out mismatch on {label}");
                 assert_eq!(got.1, expected.1, "{dir} failed mismatch on {label}");
                 assert_eq!(got.2, expected.2, "{dir} findings mismatch on {label}");
@@ -3384,7 +3380,7 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             let mut slot = None;
             for idx in order {
                 let (label, key, _) = tasks[idx];
-                let got_bf = crate_bucket_facts(records, table_set, body_frame, seed, key, &mut scratch, Some((&mut slot, std::alloc::Global)));
+                let got_bf = crate_bucket_facts(records, table_set, body_frame, seed, key, Some((&mut slot, std::alloc::Global)));
                 assert_eq!(got_bf, fresh_bucket_facts[idx].1, "{dir} FactKind::CrateBucket mismatch on {label}");
             }
         }
@@ -3946,7 +3942,7 @@ pub fn body_4(x: u8) -> u8 {
         let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let mut scratch = crate::front2::locals::LocalSources::default();
 
-        let run_one = |task: &Task, scratch: &mut crate::front2::locals::LocalSources, reuse: Option<&mut StretchStore<'static>>| {
+        let run_one = |task: &Task, reuse: Option<&mut StretchStore<'static>>| {
             let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
             let mut rec = Recorder::new(RecorderOpts {  });
             let mut enc = CapString::new();
@@ -3960,7 +3956,7 @@ pub fn body_4(x: u8) -> u8 {
         // Pre-warm fresh uncached results (also warms `seed` for every body head).
         let mut fresh = Vec::new();
         for &(label, ref task) in tasks.iter() {
-            let res = run_one(task, &mut scratch, None);
+            let res = run_one(task, None);
             assert!(!res.1, "{label} must check cleanly");
             assert!(!res.4.is_empty(), "{label} must exercise local items in Locals::keep");
             fresh.push((label, res));
@@ -3969,7 +3965,7 @@ pub fn body_4(x: u8) -> u8 {
         // Reuse across all four bodies with local items and compare against fresh checks.
         let mut ss = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().zip(fresh.iter()) {
-            let got = run_one(task, &mut scratch, Some(&mut ss));
+            let got = run_one(task, Some(&mut ss));
             assert_eq!(got, *expected, "reuse mismatch on {label}");
         }
         assert_eq!(ss.rollovers(), 0, "bodies with local items must not taint or rollover StretchStore");
@@ -4276,7 +4272,7 @@ pub fn body_4(x: u8) -> u8 {
         assert_eq!(&*rec_ext.mod_blooms(), &[(k1, u128::MAX)]);
     }
 
-    fn fixture_impl_tables(records: &'static Records<'static>, frame: &'static crate::front2::locals::LocalSources) -> &'static crate::front2::buckets::TableSet<'static> {
+    fn fixture_impl_tables(records: &'static Records<'static>) -> &'static crate::front2::buckets::TableSet<'static> {
         let mut table_set = crate::front2::buckets::TableSet::new();
         for krate in 0..records.crate_count() {
             let mut rows = Vec::new();
@@ -4310,7 +4306,7 @@ pub fn body_4(x: u8) -> u8 {
             pub fn first() { require_sized::<u8>(); }
             pub fn second() { require_sized::<u8>(); }");
         let unused = Recorder::new(RecorderOpts {  });
-        let impls = Some(fixture_impl_tables(records, frame));
+        let impls = Some(fixture_impl_tables(records));
         let tables = Tables::new(TablesOpts { records, impls, lang_crates: &[CORE_AT], reads: &unused });
         let front = || -> &'static StretchFront {
             std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(StretchFront::new(tables, ), "group front")))

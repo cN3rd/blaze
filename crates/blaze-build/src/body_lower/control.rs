@@ -1415,7 +1415,6 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         expr: ExprId,
         choice: &[Choice],
     ) -> Result<(), BuildError> {
-    let alloc = alloc::alloc::Global;
 
         let source = self.pattern_base(pat, source, Some((expr, fail)))?;
         let span = self.pat_span(pat);

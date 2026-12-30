@@ -573,7 +573,7 @@ fn drop_implied_projections(
     if len <= 1 {
         return Ok(());
     }
-    let alloc = *out.allocator();
+    let _unused = *out.allocator();
     let mut trait_head = hashbrown::HashMap::<(crate::ids::Range, ItemKey), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut trait_entries = alloc::vec::Vec::<(crate::ids::List, usize)>::new();
     for o in out.iter() {

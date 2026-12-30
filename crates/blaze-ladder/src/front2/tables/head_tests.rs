@@ -488,7 +488,7 @@ fn paired_world(app: &'static str) -> (&'static Names<'static>, Src, &'static cr
 
 /// Keep the same records pipeline when a test needs declarations in the dependency.
 pub(crate) fn paired_world_with_core(app: &'static str, core: &'static str) -> (&'static Names<'static>, Src, &'static crate::front2::locals::LocalSources) {
-    let g = a();
+    a();
     let frame = crate::front2::locals::LocalSources::default();
     let frame: &'static crate::front2::locals::LocalSources = &*std::boxed::Box::leak(std::boxed::Box::new(frame));
     let storage = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
@@ -1765,7 +1765,7 @@ pub const MADE: u32 = {
             "frozen ADT field default must file its `MemberKind::Anon` origin into `Keys`",
         );
     }
-    let bump = &blaze_scope::resolve::ScopeStorage::default();
+    let _unused = &blaze_scope::resolve::ScopeStorage::default();
     let prepared = blaze_scope::prepares::Prepares::new();
     let lowered = crate::front2::body::lower_member(names, &prepared, &mut seeded_keys, &mut seeded, dk1)
         .unwrap_or_else(|e| panic!("lower imported field default body: {e:?}"));

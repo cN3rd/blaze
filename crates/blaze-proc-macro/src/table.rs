@@ -902,8 +902,8 @@ impl CrateResults {
         }
     }
 
-    fn pending(&self, store: &DirStore) -> Result<parking_lot::MutexGuard<'_, Pending>, RecordError> {
-        let name = table_file(&self.krate);
+    fn pending(&self) -> Result<parking_lot::MutexGuard<'_, Pending>, RecordError> {
+        table_file(&self.krate);
         Ok(self.pending.lock())
     }
 
@@ -931,7 +931,7 @@ impl CrateResults {
         if self.pending_rows.load(Ordering::Acquire) == 0 {
             return Ok(None);
         }
-        let pending = self.pending(store)?;
+        let pending = self.pending()?;
         // Another package of this name may have run the row: its reads are valued here, as a
         // table row's are (a call's own package's hold; a repeat inside one command is rare).
         for (_, &at) in pending.index.range((base.0, [0; 32])..=(base.0, [u8::MAX; 32])) {
@@ -992,7 +992,7 @@ impl CrateResults {
             }
         }
         let key = (base.0, ContentId::of("blaze proc-macro pending read list", list.as_slice()).0);
-        let mut pending = self.pending(store)?;
+        let mut pending = self.pending()?;
         if let Some(&at) = pending.index.get(&key) {
             let row = pending.rows.get(at).ok_or(RecordError::Corrupt { base, what: Corrupt::Shape("missing pending row") })?;
             if row.list.as_slice() != list.as_slice() {
@@ -1039,7 +1039,7 @@ impl CrateResults {
     /// temporary name, renamed onto the crate's. `verdicts`: those of every package of this
     /// name the command expanded in (what says which rows it found stale).
     pub fn keep(&self, store: &DirStore, verdicts: &[&Verdicts]) -> Result<Kept, RecordError> {
-        let mut pending = self.pending(store)?;
+        let mut pending = self.pending()?;
         let Some(file) = self.body(&pending, verdicts)? else { return Ok(Kept::Nothing) };
         write_whole(store, &self.krate, &file).map_err(RecordError::Files)?;
         pending.written = pending.rows.len();

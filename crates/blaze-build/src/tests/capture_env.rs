@@ -89,7 +89,7 @@ fn both(c: &Checked<'_>, e: ExprId, out: &mut PortableTys<'_>) -> (PTy, PTy) {
 /// whole-binding row lays `((u64, u32),)`.
 #[test]
 fn one_field_per_place_in_analysis_order() {
-    let a = alloc();
+    alloc();
     let mut c = empty_record();
     let u64t = ty(&mut c.types, PNode::Uint(UintTy::U64));
     let u32t = ty(&mut c.types, PNode::Uint(UintTy::U32));
@@ -129,7 +129,7 @@ fn one_field_per_place_in_analysis_order() {
 /// `r` by reference is `&&(u64, u32)`.
 #[test]
 fn a_by_reference_field_points_at_the_place() {
-    let a = alloc();
+    alloc();
     let mut c = empty_record();
     let u64t = ty(&mut c.types, PNode::Uint(UintTy::U64));
     let u32t = ty(&mut c.types, PNode::Uint(UintTy::U32));
@@ -169,7 +169,7 @@ fn a_by_reference_field_points_at_the_place() {
 /// rows that exist (it is the record's own choice per owner, not a second route).
 #[test]
 fn an_undecided_owner_keeps_its_whole_bindings() {
-    let a = alloc();
+    alloc();
     let mut c = empty_record();
     let u64t = ty(&mut c.types, PNode::Uint(UintTy::U64));
     let ref_u64 = ty(&mut c.types, PNode::Ref(Mutbl::Not, u64t));

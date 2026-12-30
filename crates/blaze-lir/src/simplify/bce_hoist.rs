@@ -1639,7 +1639,7 @@ fn find_version_plan(
     }
     {
         let allocator = alloc;
-        (|balloc| {
+        (|| {
             let value_info = ValueInfo::analyze(*view);
             let mut defined = None;
 
@@ -2113,7 +2113,7 @@ fn find_version_plan(
             }
 
             None
-        })(&allocator)
+        })()
     }
 }
 

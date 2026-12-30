@@ -5427,7 +5427,7 @@ mod tests {
 
     #[test]
     fn mopt_sub_into_cmp_fuses_distinct_and_rejects_self_clobber() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. SSA `VReg` positive control: `v1 = sub v0, #8; cmp v0, #8; csel v2, v1, v0, hs`
         //    -> fuses into single `subs v1, v0, #8` preserving `vflag_def = 0`!
@@ -5606,7 +5606,7 @@ mod tests {
 
     #[test]
     fn mopt_redundant_load_and_store_forwarding_respects_alias_and_volatile() {
-        let alloc = test_alloc();
+        test_alloc();
         // Signature: `fn(ptr: *mut u64, other: *mut u64, val: u64) -> u64` (`X0`, `X1`, `X2`).
         let mut func = new_post_ra();
         let b0 = func.new_block(false);
@@ -5801,7 +5801,7 @@ mod tests {
 
     #[test]
     fn mopt_pairs_ldp_stp_and_fuses_post_index() {
-        let alloc = test_alloc();
+        test_alloc();
         // Signature: `fn(src: *const u64, dst: *mut u64, pairs: u64) -> u64` (`X0`, `X1`, `X2`).
         // Copies `pairs` adjacent `u64` pairs from `src` to `dst` and returns their total sum.
         let mut func = new_post_ra();
@@ -5994,7 +5994,7 @@ mod tests {
 
     #[test]
     fn mopt_branch_opt_inverts_fallthrough_and_threads_trampoline() {
-        let alloc = test_alloc();
+        test_alloc();
         // 4 blocks in layout order: `b_entry`, `b_then`, `b_tramp`, `b_done`.
         //   b_entry: cmp x0, #0; b.eq b_then; b b_tramp
         //   b_then:  mov x0, #100; b b_done
@@ -6087,7 +6087,7 @@ mod tests {
 
     #[test]
     fn mopt_peepholes_ubfm_cinc_and_movimm_cse() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. `Ubfm` LSR + UBFX fusion + `MovImm` CSE + `SubImm #1` + `Csinc` + `CmpImm #0`:
         //    Computes:
@@ -6214,7 +6214,7 @@ mod tests {
 
     #[test]
     fn mopt_known_zero_upper32_elides_redundant_mov_w_and_guards_unknown() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Post-RA positive control: all 5 sources provably zero bits 32..63, so every
         //    subsequent `mov wR, wR` is elided (also exercises `MOp::Prfm` preservation).
@@ -6538,7 +6538,7 @@ mod tests {
 
     #[test]
     fn mopt_narrow_copy_prop_rewrites_32bit_consumers_and_respects_guards() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Post-RA positive control (`fse_pack_sequences_leaf` pattern):
         //    `mov w9, w0; add w9, w1, w9; mov w10, w0; str w10, [x2, #0]; mov x0, x9; ret`
@@ -6771,7 +6771,7 @@ mod tests {
 
     #[test]
     fn mopt_shift_into_alu_fusion_fuses_single_use_and_respects_guards() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Pre-RA SSA positive control: `LSR` into `AddReg`, `LSL` into `AddReg` (commutative
         //    swap), `ASR` into `SubReg`, and `LSR` into `LogicalReg` (commutative swap).
@@ -7147,7 +7147,7 @@ mod tests {
 
     #[test]
     fn mopt_branch_inversion_direct_and_across_empty_split_pre_and_post_ra() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Pre-RA SSA positive control: `cmp v2, v0; b.hs b_exit; b b_loop` where `b_exit` is
         //    the next block in `block_order` -> inverts to `b.lo b_loop` preserving `vflag_use`
@@ -7306,7 +7306,7 @@ mod tests {
 
     #[test]
     fn mopt_global_multi_inst_mov_imm_cse_hoists_and_respects_guards() {
-        let alloc = test_alloc();
+        test_alloc();
         const HASH_K: u64 = 0x9e37_79b1_85eb_ca87;
         const LOOP_K: u64 = 0x0001_0002_0003_0000;
         const SMALL_K: u64 = 0xff;
@@ -7596,7 +7596,7 @@ mod tests {
 
     #[test]
     fn mopt_dead_narrow32_mov_elision_pre_ra_and_post_ra() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Pre-RA SSA positive control: `v_lsr = lsr x_v0, x_v1; v_trunc = mov w_v_lsr` used
         //    strictly in 32-bit ops (`AddReg { wide: false }` + `Str(W32)`) in a DIFFERENT block!
@@ -7947,7 +7947,7 @@ mod tests {
 
     #[test]
     fn mopt_post_ra_sp_spill_redundant_load_elimination() {
-        let alloc = test_alloc();
+        test_alloc();
         // Signature: `fn(a: u64, b: u64, c: u64, d: u64, ext_ptr: *mut u64) -> u64` (`X0..X4`).
         let mut func = new_post_ra();
         let b0 = func.new_block(false);
@@ -8161,7 +8161,7 @@ mod tests {
 
     #[test]
     fn mopt_inverts_backward_loop_backedge_over_forward_exit() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Post-RA exact `[CmpReg, BCond(Hi -> cold_exit), B(loop_hdr)]` with `loop_hdr` at
         //    `ord_pos 0`, a non-pass-through intervening block at `ord_pos 1`, and `cold_exit` at
@@ -8452,7 +8452,7 @@ mod tests {
 
     #[test]
     fn mopt_fuses_neg_add_into_sub_ssa() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. SSA positive controls:
         //    (a) `neg v_t1, v1, lsr #3; add v_d1, v0, v_t1` -> `sub v_d1, v0, v1, lsr #3`
@@ -8705,7 +8705,7 @@ mod tests {
 
     #[test]
     fn mopt_fuses_shift_into_mvn_ssa_and_post_ra() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Pre-RA SSA positive control: `lsr v_s, v0, #56; mvn v_d, v_s` -> `mvn v_d, v0, lsr #56`.
         let mut ssa = new_ssa();
@@ -8982,7 +8982,7 @@ mod tests {
 
     #[test]
     fn mopt_fuses_post_ra_addsub_cbz_into_macro_fused_bcond() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Positive post-RA control:
         //    b_entry: `add x2, x0, x1; cbz x2, b_exit` -> `adds x2, x0, x1; b.eq b_exit`
@@ -9183,7 +9183,7 @@ mod tests {
 
     #[test]
     fn mopt_fuses_cset_add_into_csinc_ssa() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. SSA positive controls:
         //    (a) `cmp v0, v1 [vf0]; cset v_c1 (Ne) [vf0]; add v_d1, v_acc, v_c1`
@@ -9430,7 +9430,7 @@ mod tests {
 
     #[test]
     fn mopt_relocates_short_edge_split_and_prunes_unreachable_empty_blocks() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Positive post-RA control:
         //    Layout: `[b_entry, b_fast, b_dead_empty, b_dead_tramp, b_t, b_s]`
@@ -9624,7 +9624,7 @@ mod tests {
 
     #[test]
     fn mopt_branch_opt_skips_pruning_when_unwind_note_present() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra();
         let b_entry = func.new_block(false);
         let b_landing_empty = func.new_block(false);
@@ -9673,7 +9673,7 @@ mod tests {
 
     #[test]
     fn mopt_branch_opt_colocates_secondary_edge_split_before_fallthrough_p() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Positive case:
         //    Layout: `[b_entry, b_pp, b_p, b_t, b_cold_exit, b_s]`
@@ -9886,7 +9886,7 @@ mod tests {
 
     #[test]
     fn mopt_post_ra_tail_merges_identical_short_blocks() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Positive post-RA control (`lz77_scan_default_leaf` false-match tail pattern):
         //    4 identical 3-inst blocks (`add x2, #1; add x0, #1; b b_hdr`) with `b_dup2`
@@ -10110,7 +10110,7 @@ mod tests {
 
     #[test]
     fn mopt_post_ra_relocates_hot_loop_header_and_prev_before_body() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Positive post-RA control (`lz77_scan_default_leaf` outer header pattern):
         //    Layout: `[b_entry, b_body, b_cold_exit, b_prev_h, b_hdr]`
@@ -10369,7 +10369,7 @@ mod tests {
 
     #[test]
     fn mopt_post_ra_inverts_and_colocates_distant_backedge_trampoline() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // `build_huffman_weights` pattern:
         // Layout: `[b_entry, b_hdr, b_exit, b_cold_pad, b_split]`
@@ -10493,7 +10493,7 @@ mod tests {
 
     #[test]
     fn mopt_post_ra_fuses_stp_ldp_q128_post_index() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Positive Q128 `Stp` post-index (`stp q16, q16, [x14], #32`):
         //    Signature: `fn(dst: *mut u64, fill_src: *const u64, iters: u64) -> *mut u64`.
@@ -10791,7 +10791,7 @@ mod tests {
 
     #[test]
     fn mopt_post_ra_tail_merges_and_hoists_long_copy_trampolines() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Combined 6-inst `Mov`/`MovImm` + `B T` tail merge (Pass 4e, widened to 12 ops) AND
         //    post-`Ret` copy-trampoline hoist (Pass 4g) with zero-branch fallthrough into `T`:
@@ -11130,7 +11130,7 @@ mod tests {
 
     #[test]
     fn mopt_v4w3_cmp_zero_ls_hi_and_sub_cbz_fusion() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut f = new_post_ra();
         f.ret_live_gprs = 1;
         let b0 = f.new_block(false);
@@ -11225,7 +11225,7 @@ mod tests {
 
     #[test]
     fn mopt_v4w3_const_csel_const_copy_backward_fold_and_uxtb_str() {
-        let alloc = test_alloc();
+        test_alloc();
         // 1. `mov w4, #1; cmp w0, #0; csel w3, w4, w1, ne` -> `csinc w3, w1, wzr, eq` + dead mov deleted.
         // 2. `mov x2, #1; mov x16, x2; mov x2, x1; mov x0, x16` -> `mov x2, x1; mov x0, #1`.
         let mut f = new_post_ra();
@@ -11373,7 +11373,7 @@ mod tests {
 
     #[test]
     fn mopt_v4w3_cross_block_mov_imm_and_post_ret_trampoline_eviction() {
-        let alloc = test_alloc();
+        test_alloc();
         // Part A: Cross-block known-`MovImm` elision (single-pred + diamond intersection + negative).
         let mut f = new_post_ra();
         f.ret_live_gprs = 1;
@@ -11530,7 +11530,7 @@ mod tests {
 
     #[test]
     fn mopt_v4w4_fuses_uxt_into_addsub_and_narrow_lsr_into_wide_add() {
-        let alloc = test_alloc();
+        test_alloc();
         // 1. Post-RA `uxtb w6, w1; add x0, x0, x6; ret` -> `add x0, x0, w1, uxtb; ret`!
         let mut f = new_post_ra();
         f.ret_live_gprs = 1;
@@ -11660,7 +11660,7 @@ mod tests {
 
     #[test]
     fn mopt_v4w5_global_wide_mov_ssa_eliminates_cross_block_zext_copies() {
-        let alloc = test_alloc();
+        test_alloc();
         // `b0`: 32-bit `add w_v0, w_x, w_y` (zero-upper-32!) -> `mov w_v1, w_v0` (u32 -> u64 zext)
         //       -> branch to `b1` where `v1` is used in 64-bit `add`.
         // `peephole_known_zero_upper32` upgrades `mov w_v1, w_v0` -> `mov x_v1, x_v0`, and
@@ -11818,7 +11818,7 @@ mod tests {
     fn mopt_global_mov_chain_over_16_hops_reverse_order_preserves_ssa_defs() {
         use super::super::mra::{MRaOpts, allocate_mfunc};
 
-        let alloc = test_alloc();
+        test_alloc();
         for wide in [true, false] {
             let chain_len = 20usize;
             let mut s = new_ssa();

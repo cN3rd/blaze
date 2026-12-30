@@ -394,7 +394,7 @@ fn constant_range_bound_requests_its_checked_instance() -> Result<(), alloc::str
     let args = checked.types.intern_list(&[arg]).map_err(type_error)?;
     checked.pat_const_args.push((pat, args));
 
-    let alloc = heap();
+    heap();
     let mut ground = PortableTys::new();
     let mut layouts = Layouts::new();
     let mut codes = Codes::new();
@@ -746,7 +746,7 @@ impl World {
     }
 
     fn try_ty(&mut self, text: &str) -> Result<PTy, Skip> {
-        let alloc = heap();
+        heap();
         // A written type is lowered in a body: a `let`'s.
         let probe = alloc::format!("const T: () = {{ let _x: {text}; }};");
         let lowered = lower_body(&probe, Edition::E2024, &mut NoCfg, &mut blaze_zir::body::NoModule).map_err(|_| Skip::Open)?;
@@ -1022,7 +1022,7 @@ impl World {
 
     fn check_declarations(&mut self) {
         self.fx.finish();
-        let alloc = heap();
+        heap();
         self.tables.texts.reverse();
         while let Some((key, text)) = self.tables.texts.pop() {
             let checked = lower_body(&text, Edition::E2024, &mut NoCfg, &mut blaze_zir::body::NoModule)
@@ -1046,7 +1046,7 @@ impl World {
     }
 
     fn convert_body(&self, key: ItemKey, view: &View<'_>) -> Result<PendingBody, Skip> {
-        let alloc = heap();
+        heap();
         let text = String::from(view.item());
         let mut tys = PortableTys::new();
         let body = {
@@ -1057,7 +1057,7 @@ impl World {
     }
 
     fn check_pending(&mut self, key: ItemKey, pending: PendingBody) -> Result<(), Skip> {
-        let alloc = heap();
+        heap();
         let PendingBody { text, body, tys, lits } = pending;
         let checked = {
             let bv = body.view(tys.view());
@@ -1267,7 +1267,7 @@ impl World {
                 constant: item, at: None, refusal: Refusal::Missing { what: "fixture item", item },
             });
         }
-        let alloc = heap();
+        heap();
         // Restore the same ground table on every exit, including interning failures.
         let (mut ground, mut layout, mut codes) =
             self.unit.take().unwrap_or_else(|| (PortableTys::new(), Layouts::with_ptr_bytes_in(self.ptr_bytes), Codes::new()));
@@ -1315,7 +1315,7 @@ impl World {
     /// world's table) loaded through the unit's `Layouts`, depth first.
     #[cfg(test)]
     pub fn read_back<T>(&mut self, name: &str, ty: PTy, inspect: impl FnOnce(&[u64]) -> T) -> Result<T, ReadBackFailure> {
-        let alloc = heap();
+        heap();
         let key = self.eval(name).map_err(ReadBackFailure::Eval)?.key;
         let (mut ground, mut layouts, codes) = self.unit.take().ok_or(ReadBackFailure::MissingUnit)?;
         let got = (|| {

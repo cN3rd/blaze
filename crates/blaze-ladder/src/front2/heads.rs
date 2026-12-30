@@ -5610,7 +5610,7 @@ impl<'n> Store<'n> {
             let Some((frame, parents)) = stack.as_mut_slice().split_last_mut() else { return Ok(()) };
             let top = frame.want;
             let stepped = super::tables::cost::Cost::step_start(self.cost);
-            let step = self.step(names, keys, top, frame.supers_only, &mut frame.lowered, parents);
+            let step = self.step(names, keys, top, frame.supers_only, &mut frame.lowered);
             super::tables::cost::Cost::step_end(self.cost, stepped, matches!(&step, Ok(Step::Need(_))));
             let step = step?;
             let (need, need_supers) = match step {
@@ -5737,7 +5737,7 @@ impl<'n> Store<'n> {
         Ok(Some(lowered.insert(FrameLowering { detail: member.detail, text: member.text, scope: member.lib, low, pending_adt: None })))
     }
 
-    fn step<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, want: Want, supers_only: bool, lowered: &mut Option<FrameLowering<'n>>, parents: &[HeadFrame<'n>]) -> Result<Step, HeadError> {
+    fn step<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, want: Want, supers_only: bool, lowered: &mut Option<FrameLowering<'n>>) -> Result<Step, HeadError> {
         let key = want.key();
         let ck = checker_of(key);
         // The one test the world's answers share (front2 by_origin.rs `Store::made`).
@@ -10746,7 +10746,7 @@ impl<T> r#return<T> {
 
     #[test]
     fn alias_const_eval_propagates_no_text_instead_of_caching_alias_gap() {
-        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
         use super::{HeadError, Why};
         use blaze_scope::graph::Sysroot;
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
@@ -11094,7 +11094,7 @@ define_fn!();
                 (krate == 0 && path == "/app/lib.rs").then_some(self.0)
             }
         }
-        let g = a();
+        a();
         let frame = crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let crates = [CrateInput {

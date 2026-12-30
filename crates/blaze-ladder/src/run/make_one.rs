@@ -2732,7 +2732,7 @@ fn run_instance_loop<'f, P: FrontEnd, T: Typing<P>>(
             let mut artifact = None;
             if let Some((shared_key, code_key)) = shared_keys {
                 if let Some(shared) = program.shared_front() {
-                    let alloc = shared.alloc();
+                    shared.alloc();
                     if cache_key.variant == 0 {
                         artifact = Some(PolyCanonicalArtifact::Publish {
                             key: code_key,
@@ -6328,7 +6328,7 @@ fn store_poly_concrete<P: FrontEnd>(
     if publish {
         if let Some(shared) = program.shared_front() {
             if let Some(root_origin) = program.key_origin(root_key) {
-                let salloc = shared.alloc();
+                shared.alloc();
                 shared.put_poly_usage(
                     root_key,
                     &root_origin,
@@ -6470,7 +6470,6 @@ fn cached_witness_free_adt_summary<P: FrontEnd>(
     if let Some(shared) = program.shared_front() {
         if let Some(entry) = shared.get_adt_param_use(root_adt) {
             let mut c = cache.borrow_mut();
-            let calloc = std::alloc::Global;
             {
                 let uses = <[_]>::to_vec(entry.uses.as_slice());
                 let adt_deps = <[_]>::to_vec(entry.adt_deps.as_slice());
@@ -6548,7 +6547,6 @@ fn cached_witness_free_adt_summary<P: FrontEnd>(
             }
         }
         let mut c = cache.borrow_mut();
-        let calloc = std::alloc::Global;
         {
             let uses = <[_]>::to_vec(root_uses);
             let deps = <[_]>::to_vec(adt_keys.as_slice());
@@ -7272,7 +7270,7 @@ fn finish_poly_summary<P: FrontEnd>(
     if publish && !had_ensure_err {
         if let Some(shared) = program.shared_front() {
             if let Some(root_origin) = program.key_origin(root_key) {
-                let salloc = shared.alloc();
+                shared.alloc();
                 // SharedLazyFront::put_poly_usage takes ownership of both buffers.
                 let mut shared_deps = Vec::with_capacity(deps.len());
                 let mut shared_adts = Vec::with_capacity(adt_deps.len());
@@ -12600,7 +12598,6 @@ pub extern "C" fn main() -> i32 {
 }
 "#;
 
-        let alloc = std::alloc::Global;
         let shared_alloc = std::alloc::Global;
         let files = [SourceFile { path: "src/main.rs", text: SRC }];
         let tc = Toolchain::none();

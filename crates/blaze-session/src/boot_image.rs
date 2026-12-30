@@ -746,7 +746,6 @@ fn image_rows<'a, T: Copy + Send>(
         let chunks = par.map_range(count, grain, alloc, |lo, hi| {
             let mut scratch = Vec::new();
             // Only the shared allocator may cross the worker boundary.
-            let shared = *heap;
             let mut chunk = { 
                 CapVec::<T>::with_capacity(hi - lo)
             };

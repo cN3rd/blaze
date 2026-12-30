@@ -156,7 +156,7 @@ fn file_notes(notes: &[std::string::String]) -> std::vec::Vec<&std::string::Stri
 fn said_verbose(io: &TestWorld, fresh: bool) -> (std::vec::Vec<std::string::String>, engine_check::Checked) {
     let before = stdout(io).len();
     let options = opts(io, 2, fresh);
-    let frame = options.frame;
+    options.frame;
     let mut out = std::vec::Vec::new();
     let mut err = std::vec::Vec::new();
     let mut phases = boxed(Phases::new);
@@ -433,7 +433,7 @@ fn said_under(io: &TestWorld, opts: engine_check::Opts<'_>) -> (std::vec::Vec<st
 
 /// The check under `opts`, its error kept (not a panic): the control's stop.
 fn check_result(io: &TestWorld, opts: engine_check::Opts<'_>) -> Result<engine_check::Checked, CliError> {
-    let frame = opts.frame;
+    opts.frame;
     let mut out = std::vec::Vec::new();
     let mut err = std::vec::Vec::new();
     let mut phases = boxed(Phases::new);

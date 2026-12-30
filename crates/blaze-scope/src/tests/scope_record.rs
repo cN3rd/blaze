@@ -305,7 +305,7 @@ fn reads<'d>(dep: Dep<'d>, modules: &[ItemKey], enums: &[ItemKey], macros: &[Ite
 }
 
 /// `bytes` read both ways, every read alike, and what it holds listed alike; `what` names it.
-fn both_ways(what: &str, bytes: &'static [u8], bump: &'static crate::resolve::ScopeStorage<'static>) {
+fn both_ways(what: &str, bytes: &'static [u8]) {
     let heap = read_record(bytes).unwrap_or_else(|e| panic!("{what}: the control decode refused: {e:?}"));
     let place = DepRecord::open(Verified::check(bytes).unwrap_or_else(|e| panic!("{what}: the check refused: {e:?}")));
     let sorted = |keys: &mut Vec<ItemKey>| keys.sort_unstable();
@@ -360,7 +360,7 @@ fn the_in_place_record_answers_as_the_decode_on_real_solves_and_generated_record
     assert!(DepRecord::open(Verified::check(records[3].1).unwrap_or_else(|e| panic!("the error record: {e:?}"))).errored());
     records.extend(generated(bump));
     for (what, bytes) in records {
-        both_ways(what, bytes, bump);
+        both_ways(what, bytes);
     }
 }
 

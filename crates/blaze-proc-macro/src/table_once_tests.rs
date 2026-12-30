@@ -39,7 +39,7 @@ fn table_once_a_row_round_trips_its_encoding() {
     results.insert(&store, base, &produced).unwrap_or_else(|error| panic!("inserted: {error}"));
 
     // Oracle: the pending row's bytes are the one encoding's, and decode back to the run.
-    let pending = results.pending(&store).unwrap_or_else(|error| panic!("pending: {error}"));
+    let pending = results.pending().unwrap_or_else(|error| panic!("pending: {error}"));
     let row = pending.rows.iter().find(|row| row.key == base).required("the row is pending");
     let whole = row_bytes(&produced).required("keepable");
     let (list, answer) = whole.split_at(row.list.len());

@@ -9711,7 +9711,7 @@ mod tests {
     #[test]
     fn packed_conversions_encode_mandatory_prefix_before_rex() {
         use super::X64VecConvKind as Kind;
-        let alloc = test_alloc();
+        test_alloc();
         {
             let mut code = Vec::new();
             for kind in [Kind::DqToPs, Kind::PsToDq, Kind::PsToPd, Kind::PdToPs, Kind::DqToPd] {
@@ -9745,7 +9745,7 @@ mod tests {
 
     #[test]
     fn spill_pools_keep_vector_blocks_disjoint_from_reserved_ranges() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut scalar = super::SpillSlotPool::<1>::new();
         let mut v128 = super::SpillSlotPool::<2>::new();
         let mut v256 = super::SpillSlotPool::<4>::new();
@@ -9784,7 +9784,7 @@ mod tests {
     #[test]
     fn runtime_calls_share_first_strong_target_across_producers() {
         use super::{index_x64_outsides, resolve_x64_c_routine};
-        let alloc = test_alloc();
+        test_alloc();
         let mut out = blaze_tier::Emitted::new();
         let mut targets = super::CRoutineTargets::new();
         out.weak_outside("memcpy");
@@ -9803,7 +9803,7 @@ mod tests {
 
     #[test]
     fn parallel_copy_drains_fanout_before_disjoint_cycles() {
-        let alloc = test_alloc();
+        test_alloc();
         {
             use super::X64Loc::GprSpill;
             let mut code = Vec::with_capacity(22);
@@ -9837,7 +9837,7 @@ mod tests {
 
     #[test]
     fn parallel_copy_validates_physical_spill_writers_before_eliding_identities() {
-        let alloc = test_alloc();
+        test_alloc();
         {
             use super::X64Loc::{GprSpill, VecSpill, XmmSpill};
             let mut code = Vec::new();
@@ -9868,7 +9868,7 @@ mod tests {
 
     #[test]
     fn parallel_copy_rejects_width_mismatch_before_cycle_save() {
-        let alloc = test_alloc();
+        test_alloc();
         {
             use super::X64Loc::{Vec256Spill, VecSpill};
             let mut moves = alloc::vec::Vec::with_capacity(2);
@@ -9883,7 +9883,7 @@ mod tests {
 
     #[test]
     fn parallel_copy_swaps_gpr_and_xmm_spills() {
-        let alloc = test_alloc();
+        test_alloc();
         {
             let mut moves = alloc::vec::Vec::with_capacity(2);
             moves.push((super::X64Loc::GprSpill(0), super::X64Loc::GprSpill(1)));
@@ -9901,7 +9901,7 @@ mod tests {
 
     #[test]
     fn parallel_copy_preserves_both_halves_of_vector_source() {
-        let alloc = test_alloc();
+        test_alloc();
         for half in 0..2u32 {
             let mut moves = alloc::vec::Vec::with_capacity(2);
             moves.push((super::X64Loc::GprSpill(half), super::X64Loc::GprSpill(2 + half)));
@@ -9920,7 +9920,7 @@ mod tests {
 
     #[test]
     fn parallel_copy_drains_two_readers_before_vector_store() {
-        let alloc = test_alloc();
+        test_alloc();
         {
             let mut moves = alloc::vec::Vec::with_capacity(3);
             moves.push((super::X64Loc::VecSpill(0), super::X64Loc::VecSpill(2)));
@@ -9941,7 +9941,7 @@ mod tests {
 
     #[test]
     fn parallel_copy_refuses_before_overwriting_a_live_save() {
-        let alloc = test_alloc();
+        test_alloc();
         {
             let mut moves = alloc::vec::Vec::with_capacity(3);
             for (dst, src) in [(0u32, 3u32), (2, 5), (4, 1)] {
@@ -9968,7 +9968,7 @@ mod tests {
 
     #[test]
     fn fma_fusion_requires_contract_on_both_add_and_mul() {
-        let alloc = test_alloc();
+        test_alloc();
         let vty = must_some_msg(Ty::vector(Scalar::F32, 4), "v4f32");
         for (add_flags, mul_flags, fused) in [
             (Flags::REASSOC, Flags::CONTRACT, false),
@@ -10008,7 +10008,7 @@ mod tests {
 
     #[test]
     fn emits_fma3_for_vector_fma_and_mul_add_for_fmuladd_without_fma() {
-        let alloc = test_alloc();
+        test_alloc();
         for (elem, lanes, double, l256) in [
             (Scalar::F32, 4u32, false, false),
             (Scalar::F64, 2, true, false),
@@ -10089,7 +10089,7 @@ mod tests {
 
     #[test]
     fn emits_x86_xgetbv_target_intrinsic() {
-        let alloc = test_alloc();
+        test_alloc();
         for selector in [Some(0), Some(1), None] {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I64)]);
@@ -10117,7 +10117,7 @@ mod tests {
 
     #[test]
     fn emits_x86_sse42_crc32_and_avx2_pshufb_target_intrinsics() {
-        let alloc = test_alloc();
+        test_alloc();
         for (name, crc_ty, data_ty, opc) in [
             ("llvm.x86.sse42.crc32.32.8", Ty::I32, Ty::I8, 0xf0u8),
             ("llvm.x86.sse42.crc32.32.16", Ty::I32, Ty::I16, 0xf1u8),
@@ -10169,7 +10169,7 @@ mod tests {
 
     #[test]
     fn emits_vector_shifts_not_and_neg_sse2_and_avx2() {
-        let alloc = test_alloc();
+        test_alloc();
         // Verify all 3 vector shifts on baseline SSE2 (0) and AVX2 across i8/i16/i32/i64 lanes.
         for (scalar, lanes, avx2_only) in [
             (Scalar::I8, 16u32, false),
@@ -10221,7 +10221,7 @@ mod tests {
 
     #[test]
     fn emits_vpmin_and_vpmax_for_i32_vectors_128_and_256() {
-        let alloc = test_alloc();
+        test_alloc();
         for (lanes, l256) in [(4u32, false), (8, true)] {
             let vty = must_some_msg(Ty::vector(Scalar::I32, lanes), "vNi32");
             for (op, expected_opc) in [
@@ -10262,7 +10262,7 @@ mod tests {
 
     #[test]
     fn emits_prefetcht0_for_blaze_prefetch_r1() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
@@ -10286,7 +10286,7 @@ mod tests {
 
     #[test]
     fn emits_vpshufb_for_blaze_neon_tbl16() {
-        let alloc = test_alloc();
+        test_alloc();
         let v16i8 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
@@ -10329,7 +10329,7 @@ mod tests {
 
     #[test]
     fn emits_exact_widening_dotprod_for_blaze_neon_sdot_and_udot() {
-        let alloc = test_alloc();
+        test_alloc();
         let v16i8 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
         let v4i32 = must_some_msg(Ty::vector(Scalar::I32, 4), "v4i32");
         for (name, ext_opc) in [("blaze.neon.sdot", 0x20u8), ("blaze.neon.udot", 0x30u8)] {
@@ -10377,7 +10377,7 @@ mod tests {
 
     #[test]
     fn emits_sse2_extract_for_float_and_int_vectors() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // Baseline SSE2 (`features = 0`): `<4 x f32>`, `<2 x f64>`, `<4 x i32>`, `<2 x i64>`,
         // `<8 x i16>`, and `<16 x i8>` must all compile cleanly without SSE4.1 or AVX2!
@@ -10463,7 +10463,7 @@ mod tests {
 
     #[test]
     fn emits_inline_small_const_memmove_on_x86_64() {
-        let alloc = test_alloc();
+        test_alloc();
         for &n in &[0usize, 1, 2, 3, 4, 7, 8, 13, 16, 24, 31, 32] {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
@@ -10501,7 +10501,7 @@ mod tests {
 
     #[test]
     fn emits_explicit_div_rem_zero_and_min_neg1_traps_in_out_traps() {
-        let alloc = test_alloc();
+        test_alloc();
         for (op, ty, expected_traps) in [
             (Op::Udiv, Ty::I64, 1usize),
             (Op::Urem, Ty::I32, 1),
@@ -10562,7 +10562,7 @@ mod tests {
 
     #[test]
     fn count_instructions_require_the_full_x64_level() {
-        let alloc = test_alloc();
+        test_alloc();
         for (op, opcode) in [(Op::Clz, 0xbd), (Op::Ctz, 0xbc), (Op::Popcnt, 0xb8)] {
             for ty in [Ty::I8, Ty::I16, Ty::I32, Ty::I64, Ty::I128] {
                 let mut b = Builder::<Full>::new(64);
@@ -10590,7 +10590,7 @@ mod tests {
 
     #[test]
     fn blaze_result_returns_constant_carry_without_a_tag_move() {
-        let alloc = test_alloc();
+        test_alloc();
         for (tag, opcode) in [(0, 0xf8), (1, 0xf9)] {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::BlazeResult, Variadic::No, &[], &[Param::of(Ty::I1)]);
@@ -10607,7 +10607,7 @@ mod tests {
 
     #[test]
     fn blaze_result_captures_carry_at_call_and_restores_it_after_teardown() {
-        let alloc = test_alloc();
+        test_alloc();
         let pair = [Param::of(Ty::I8), Param::of(Ty::I1)];
         let unit = [Param::of(Ty::I1)];
         let forward = |rets: &[Param], bytes: u64| {
@@ -10662,7 +10662,7 @@ mod tests {
 
     #[test]
     fn blaze_result_preserves_carry_across_a_live_value_projection() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let word = Param::of(Ty::I64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[word]);
@@ -10692,7 +10692,7 @@ mod tests {
 
     #[test]
     fn blaze_result_single_use_branch_reads_cf_directly() {
-        let alloc = test_alloc();
+        test_alloc();
         let pair = [Param::of(Ty::I8), Param::of(Ty::I1)];
         let unit = [Param::of(Ty::I1)];
         for rets in [unit.as_slice(), pair.as_slice()] {
@@ -10723,7 +10723,7 @@ mod tests {
 
     #[test]
     fn enforces_arch_aware_tail_call_limits_sysv64_6_gpr_vs_win64_4_slots() {
-        let alloc = test_alloc();
+        test_alloc();
         let build_tail_candidate = |conv: Conv, n_args: usize| {
             let mut b = Builder::<Full>::new(64);
             let mut params = alloc::vec::Vec::with_capacity(n_args);
@@ -10773,7 +10773,7 @@ mod tests {
 
     #[test]
     fn emits_all_six_fp_int_conversions_and_core_fp_ops() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. All 6 conversions: Fpext, Fptrunc, SitoFp, UitoFp (32 + 64), FptoSi, FptoUi (saturating + IN_RANGE).
         let conv_cases: &[(Op, Ty, Ty, Flags, u8, u8)] = &[
@@ -10865,7 +10865,7 @@ mod tests {
 
     #[test]
     fn emits_overflow_project_saturating_bitrev_and_dense_sparse_switch() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. All 6 overflow ops + Op::Project(0/1) across 8/16/32/64-bit!
         for op in [
@@ -10998,7 +10998,7 @@ mod tests {
 
     #[test]
     fn emits_cmpxchg_and_all_11_atomic_rmw_ops_across_all_widths() {
-        let alloc = test_alloc();
+        test_alloc();
         for ty in [Ty::I8, Ty::I16, Ty::I32, Ty::I64] {
             // Op::Cmpxchg returning `{old, ok}` projected via Op::Project!
             let mut b = Builder::<Full>::new(64);
@@ -11053,7 +11053,7 @@ mod tests {
 
     #[test]
     fn emits_inline_and_external_memcpy_memset_memcmp() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // Inline small constant memcpy (24B) + memset (32B) + memcmp (4B): zero relocs!
         for (op, n) in [(Op::Memcpy, 24u128), (Op::Memset, 32u128)] {
@@ -11133,7 +11133,7 @@ mod tests {
 
     #[test]
     fn guarded_leaf_keeps_probes_and_variadic_saves_at_entry() {
-        let alloc = test_alloc();
+        test_alloc();
         for (conv, variadic, size, wrapped) in [
             (Conv::SysV64, Variadic::No, 8, true),
             (Conv::Win64, Variadic::No, 8, true),
@@ -11180,7 +11180,7 @@ mod tests {
 
     #[test]
     fn signed_byte_arguments_and_mixed_returns_are_extended_at_abi_boundaries() {
-        let alloc = test_alloc();
+        test_alloc();
         let byte = Param { ext: blaze_lir::func::Ext::Sext, ..Param::of(Ty::I8) };
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[byte, Param::of(Ty::F64)], &[Param::of(Ty::F64), byte]);
@@ -11205,7 +11205,7 @@ mod tests {
         use blaze_lir::builder::{AsmOperand, AsmPiece, RegKind};
         use blaze_lir::func::AsmOperandKind;
 
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::Win64, Variadic::No, &[], &[]);
         b.set_signature(sig);
@@ -11234,7 +11234,7 @@ mod tests {
 
     #[test]
     fn win64_to_sysv_preserves_the_extra_nonvolatile_registers() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::Win64, Variadic::No, &[], &[]);
         let target = b.sig(Conv::SysV64, Variadic::No, &[], &[]);
@@ -11254,7 +11254,7 @@ mod tests {
 
     #[test]
     fn emits_sysv64_stacked_args_fp_pair_return_and_sret() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Conv::SysV64 with 8 GPR args (>6 stacked incoming at [rbp + 16] and [rbp + 24]).
         {
@@ -11331,7 +11331,7 @@ mod tests {
 
     #[test]
     fn emits_win64_positional_args_shadow_space_sret_and_callee_saved_rdi_rsi_xmm6() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Positional args `(i64, f64, i64, f64, i64)` -> `rcx, xmm1, r8, xmm3, [rbp+48]`,
         //    plus outgoing Win64 call with mandatory 32-byte shadow space and `xmm6` + `rdi`/`rsi` live across call!
@@ -11412,7 +11412,7 @@ mod tests {
 
     #[test]
     fn emits_i128_arithmetic_shifts_cmp_casts_mem_and_sysv64_2gpr_abi() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. `add(a: i128, b: i128) -> i128`: `add` + `adc` (0x11) and SysV64 2-GPR `rdi:rsi`, `rdx:rcx` -> `rax:rdx`.
         {
@@ -11706,7 +11706,7 @@ mod tests {
 
     #[test]
     fn emits_sysv64_tls_addr_with_fs_zero_and_got_pc32_relocs() {
-        let alloc = test_alloc();
+        test_alloc();
 
         struct TlsNames {
             descriptor: Named<'static>,
@@ -11772,7 +11772,7 @@ mod tests {
 
     #[test]
     fn emits_sysv64_and_win64_byval_caller_and_callee() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. SysV64 callee taking a 24-byte `byval` + caller passing a 96-byte `byval` (loop copy!).
         {
@@ -11841,7 +11841,7 @@ mod tests {
 
     #[test]
     fn populates_emitted_frame_and_unwind_metadata_for_eh_frame_fdes() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Frameless leaf: `frame == 0` and `unwind_frame == None`.
         {
@@ -11900,7 +11900,7 @@ mod tests {
 
     #[test]
     fn x64_fast_mode_uses_rpo_layout_and_emits_valid_code() {
-        let alloc = test_alloc();
+        test_alloc();
 
         for conv in [Conv::SysV64, Conv::Win64] {
             let mut b = Builder::<Full>::new(64);
@@ -11997,7 +11997,7 @@ mod tests {
 
     #[test]
     fn ordinary_i1_memory_masks_the_loaded_byte_before_store() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);
@@ -12019,7 +12019,7 @@ mod tests {
 
     #[test]
     fn x64_opt_does_not_memsib_fuse_i128_or_vector_loads_and_stores() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. `i128` store & load via `ptr_add(base, shl(idx, 4))` (e.g. `core::array::try_from_fn`).
         //    x86-64 SIB only supports scales 1/2/4/8 (`scale_log2 <= 3`) and `i128` load/store
@@ -12083,7 +12083,7 @@ mod tests {
 
     #[test]
     fn x64_opt_emits_i128_overflow_bitrev_float_convs_and_frem() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. All 6 128-bit overflow ops (`{ i128, i1 }`) + `project(0)` + `project(1)`.
         for op in [
@@ -12166,7 +12166,7 @@ mod tests {
             }
         }
 
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         b.set_attrs(FnAttrs(FnAttrs::NAKED));
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
@@ -12219,7 +12219,7 @@ mod tests {
 
     #[test]
     fn emits_avx2_vpmovx_for_vector_zext_sext_and_trunc() {
-        let alloc = test_alloc();
+        test_alloc();
         // Covers `blaze_scope::items_record::enc::bits::unpack` (`Simd<u32, 4>::cast::<u64>()` -> `v4i32` Zext `v4i64`)
         // plus sibling 128->256 widening `Zext`/`Sext` (`vpmov[sz]x*`) and 256->128 narrowing `Trunc`.
         let widen_cases: &[(Scalar, Scalar, u32, Op, u8)] = &[
@@ -12312,7 +12312,7 @@ mod tests {
 
     #[test]
     fn emits_x64_vector_saturating_insert_fp_and_reduces() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Vector saturating add/sub (`UaddSat`/`SaddSat`/`UsubSat`/`SsubSat`) across i8/i16 (SSE2 & AVX2)
         //    plus i32 unsigned saturating add/sub (AVX2) and combined with `llvm.x86.avx2.pshuf.b`
@@ -12568,7 +12568,7 @@ mod tests {
 
     #[test]
     fn stack_restore_and_unused_dyn_alloca_are_emitted_by_exhaustive_side_effect_classifier() {
-        let alloc = test_alloc();
+        test_alloc();
         // Causal regression: `Op::StackRestore` returns `Ty::NONE` (`X64Loc::None`) and was
         // previously skipped silently because `has_side_effect` omitted `Op::StackRestore` / `Op::DynAlloca`.
         assert!(super::x64_op_properties(Op::StackRestore).1);
@@ -12617,7 +12617,7 @@ mod tests {
 
     #[test]
     fn linear_backedge_liveness_segtree_and_two_cursor_call_crossing_preserve_callee_saved_gprs() {
-        let alloc = test_alloc();
+        test_alloc();
         // Multi-loop function with a value defined before an outer loop and used inside an inner
         // loop across an external call — exercises the O(B) depth prefix sum, O(N + H log H)
         // backedge liveness segment tree, and O(1) amortized call-crossing cursors.

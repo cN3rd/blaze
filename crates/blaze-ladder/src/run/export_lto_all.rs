@@ -3967,7 +3967,7 @@ impl<'a> VtableData {
     }
 
     fn append(&mut self, source: &[VtableDatum]) {
-        let shared = *self.rows.allocator();
+        let _unused = *self.rows.allocator();
         for (symbol, bytes) in source {
             if self.symbols.insert(*symbol) {
                 self.rows.push((*symbol, (bytes.as_slice()).to_owned()));

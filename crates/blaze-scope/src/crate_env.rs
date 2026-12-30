@@ -619,7 +619,7 @@ impl<'a> UnitCrates<'a> {
     /// ([`crate::units::UnitCrate::shown_from`]) and its build script's joined record. Call it
     /// after `join_scripts`: a unit with a script and no record joined has `OUT_DIR` unknown.
     /// A toolchain crate's `CARGO_PKG_*` are unknown (it has no lock entry).
-    pub fn env_of(&'a self, at: usize, graph: &'a UnitGraph, alloc: &'a ScopeStorage<'a>) -> Result<CrateEnv<'a>, CrateEnvError<'a>> {
+    pub fn env_of(&'a self, at: usize, graph: &'a UnitGraph) -> Result<CrateEnv<'a>, CrateEnvError<'a>> {
         let c = self.crates.get(at).ok_or(CrateEnvError::NoCrate { at })?;
         let facts = match c.origin {
             Origin::Unit(id) => {

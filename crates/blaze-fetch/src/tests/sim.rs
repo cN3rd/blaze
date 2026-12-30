@@ -355,7 +355,7 @@ fn run(
                 }
                 Effect::Http { ask, url, most, deadline_ns, .. } => {
                     asked += 1;
-                    let index = usize::try_from(ask.unit).expect("unit index");
+                    usize::try_from(ask.unit).expect("unit index");
                     let (form, limit, advert) =
                         (url.as_str().starts_with(crate::fetch::CRATES), limits.crate_most, false);
                     if !form || most > limit || deadline_ns <= now {

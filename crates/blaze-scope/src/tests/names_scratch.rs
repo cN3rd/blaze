@@ -26,7 +26,7 @@ impl<'a> LoadNames<'a> for Borrowed<'_> {
 /// `NAMES SCRATCH: walks N, answers equal N, scratches 1, growth on the warm pass 0 (floor 0)`.
 #[test]
 fn a_walk_reuses_one_scratch() {
-    let erased = crate::resolve::ScopeStorage::default();
+    crate::resolve::ScopeStorage::default();
     let before = Side::solve(&BEFORE);
     let world = RecordNames::new(&before.keys, Borrowed(&before.bytes));
     let mut modules: Vec<ItemKey> = Vec::new();

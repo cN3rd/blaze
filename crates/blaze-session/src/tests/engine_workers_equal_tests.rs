@@ -85,7 +85,7 @@ fn answered(workers: u32, b: &str) -> Answered {
     let mut lines: std::vec::Vec<std::string::String> = said.lines().map(str::to_owned).collect();
     lines.pop();
     let rows = with_store(&io, |store, opts, _| {
-        let frame = opts.frame;
+        opts.frame;
         let name = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &name).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
         let (kept, root) = crate::engine_answer::load_answer(store, pointer.root).expect("the store reads").expect("its pages read");

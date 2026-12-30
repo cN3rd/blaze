@@ -1259,7 +1259,7 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
 
         // Pinning needs proof that this handle's blocks cannot be reset. Validate the
         // caller's heap once, with a zero-sized vector, and retain its typed allocator.
-        let proof = Vec::<()>::new();
+        let _unused = Vec::<()>::new();
         let running = std::vec::Vec::new();
         Ok(OneEach {
             runs, signals, now, suite: SuiteId(0), width: 0,

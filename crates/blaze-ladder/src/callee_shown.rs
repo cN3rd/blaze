@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn args_are_spelled_as_rust_writes_them() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut g = PortableTys::new();
         let (world, lock, arc) = (ItemKey(1), ItemKey(2), ItemKey(3));
         let w = crate::must_ok(g.intern(PNode::Adt(world, List::EMPTY)), "intern World");

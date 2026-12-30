@@ -21,7 +21,7 @@ pub(super) type List<T> = std::vec::Vec<T>;
 /// `explain`), handed to `f`, then committed: what `f` put and pinned is visible to the next.
 pub(super) fn with_store<R>(io: &TestWorld, f: impl for<'m, 'r, 's> FnOnce(&'s mut crate::store::CommandStore<'m, 'r>, &engine_check::Opts<'_>, &'m crate::store::CommandLent) -> R) -> R {
     let opts = super::engine_check_tests::opts(io, 2, false);
-    let frame = opts.frame;
+    opts.frame;
     let mut err = std::vec::Vec::new();
     let opened = match crate::store::open_for_command(opts.place.home_root(), opts.place.max_store_bytes, io.root(), opts.place.checkout, &mut err) {
         Ok(v) => v,

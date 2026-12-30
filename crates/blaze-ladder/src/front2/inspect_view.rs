@@ -224,7 +224,7 @@ pub(crate) fn collect_import_hints(
     let mut mods = Vec::new();
     let mut use_paths = Vec::new();
 
-    let frame = crate::front2::locals::LocalSources::default();
+    crate::front2::locals::LocalSources::default();
     let outline = outline_for_edition(source, edition);
 
     // Iterative stack over outline children (`None` = top-level, plus inline `mod` bodies).
@@ -292,7 +292,7 @@ pub(crate) fn inspect_file_view(
     opts: ViewOpts,
 ) -> Result<FileView, InspectError> {
 
-    let parse_frame = crate::front2::locals::LocalSources::default();
+    crate::front2::locals::LocalSources::default();
 
     let line_index = LineIndex::new(source);
     let total_lines = line_index.line_count(source);
@@ -1803,7 +1803,7 @@ mod tests {
 
     #[test]
     fn nested_use_tree_counts_each_group_offset_once() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut bindings = Vec::new();
         expand_use_tree("root::{a,  child::{item as alias, self}}", &mut bindings);
         let [a, item, child] = bindings.as_slice() else { panic!("expected three use bindings") };
@@ -1827,7 +1827,7 @@ mod tests {
 
     #[test]
     fn inspect_file_view_emits_outline_types_and_cross_file_inline_docs() {
-        let alloc = test_alloc();
+        test_alloc();
         let dep_src = "\
 /// A monotonic deadline on the driver's clock.
 pub struct Deadline {
@@ -1889,7 +1889,7 @@ pub fn step_once(limit: Deadline, now: u64) -> bool {
 
     #[test]
     fn inspect_file_view_combines_front2_type_hints_with_local_inline_docs() {
-        let alloc = test_alloc();
+        test_alloc();
         let src = "\
 /// Computes twice the input value.
 fn double(x: u32) -> _ {
@@ -1926,7 +1926,7 @@ fn bump(v: u32) -> u32 {
 
     #[test]
     fn collect_import_hints_expands_nested_use_trees_and_mods() {
-        let alloc = test_alloc();
+        test_alloc();
         let src = "\
 mod wait;
 #[path = \"custom/io_mod.rs\"]

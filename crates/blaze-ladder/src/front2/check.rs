@@ -542,7 +542,7 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
             Question::ImplsOf(trait_, shape) => {
                 let home = trait_home(r.names, r.keys, r.store, trait_, shape).map_err(|error| CheckFail::Head { owner, error })?;
                 let b = r.buckets.get_or_insert_with(|| Buckets::for_source_in(r.names, r.index));
-                let ba = b.alloc();
+                b.alloc();
                 b.admit_shared(r.names, r.keys, home, Ask::Trait(trait_, shape)).map_err(|e| match e {
                     AdmitError::Tables(error) => CheckFail::Tables { owner, error },
                     AdmitError::Question(error) => CheckFail::ImplQuestion { owner, error },
@@ -554,7 +554,7 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
             Question::Inherent(shape, _) => {
                 let home = inherent_home(r.names, r.keys, r.store, shape).map_err(|error| CheckFail::Head { owner, error })?;
                 let b = r.buckets.get_or_insert_with(|| Buckets::for_source_in(r.names, r.index));
-                let bucket_alloc = b.alloc();
+                b.alloc();
                 b.admit_shared(r.names, r.keys, home, Ask::Inherent(shape)).map_err(|e| match e {
                     AdmitError::Tables(error) => CheckFail::Tables { owner, error },
                     AdmitError::Question(error) => CheckFail::ImplQuestion { owner, error },
@@ -3709,7 +3709,7 @@ pub(super) fn trait_question<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(names: S,
     // Only impls written where the orphan rules allow (`trait_home`) are candidates.
     let home = trait_home(names, heads.keys(), heads.store(), trait_, shape).map_err(MakeFail::Head)?;
     // Over a bucket index: this question's buckets of the crates `home` admits.
-    let ba = b.alloc();
+    b.alloc();
     b.admit_shared(names, heads.keys(), home, ask).map_err(MakeFail::from)?;
     // And only impls of the crates the asking body sees (`Seen`): none of a crate downstream
     // of a checked body's, whose headers are then never made for it either.

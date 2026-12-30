@@ -541,7 +541,7 @@ fn cost_of_one_body() {
     let load: &'static Kept = Box::leak(Box::new(kept));
     let reader = || -> &'static Records<'static> {
         let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
-        let storage = Box::leak(Box::new(blaze_scope::resolve::ScopeStorage::default()));
+        Box::leak(Box::new(blaze_scope::resolve::ScopeStorage::default()));
         Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
     };
     say(&mut said, &format!("SOLVED {} crates in {} ms", crate_names.len(), start.elapsed().as_millis()));

@@ -651,7 +651,7 @@ struct Fixture {
 
 /// `text` solved once, its one crate's two records and its expansions written from the solve
 /// into `frame`.
-fn fixture(frame: &'static blaze_ladder::front2::locals::LocalSources, text: &str) -> Fixture {
+fn fixture(text: &str) -> Fixture {
     // `UserCrate` takes its files as std strings.
     let files = [(String::from(ROOT), String::from(text))];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
@@ -754,7 +754,7 @@ fn casts_to_inferred_targets_check_over_records() {
             text.push_str(row.items);
             text.push_str(MAIN);
         }
-        let f = fixture(frame, text.as_str());
+        let f = fixture(text.as_str());
         let main = fn_named(reader(frame, &f).records, "main");
         let names = reader(frame, &f);
         let mut store = MemoryStore::new();

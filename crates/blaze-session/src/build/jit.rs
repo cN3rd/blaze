@@ -1045,7 +1045,6 @@ pub(super) fn build_jit_program<'f>(
     let (frame, heap) = (standing.frame, std::alloc::Global);
     let bodies_checked = standing.bodies_checked;
     let bodies_skipped_unreachable = standing.bodies_skipped_unreachable;
-    let alloc = std::alloc::Global;
     let parallel_walk = compile_all || bundle_scope.is_some();
     let mut image = Vec::new();
     let output_path = output_flag.unwrap_or(picked.bin);

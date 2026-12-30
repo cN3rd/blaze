@@ -128,7 +128,7 @@ fn solved_as(crate_name: &'static str, text: &str) -> &'static Names<'static> {
         script: None,
     };
     let frame = crate::front2::locals::LocalSources::default();
-    let frame: &'static crate::front2::locals::LocalSources = &*std::boxed::Box::leak(std::boxed::Box::new(frame));
+    let _unused = &*std::boxed::Box::leak(std::boxed::Box::new(frame));
     let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let names = resolve_crates(&[input], Sysroot::default(), &sources, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     &*std::boxed::Box::leak(std::boxed::Box::new(names))

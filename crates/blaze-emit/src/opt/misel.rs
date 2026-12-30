@@ -14826,7 +14826,7 @@ mod tests {
     fn blaze_result_returns_carry_without_a_tag_register() {
         use crate::enc::{ZR, ands, cmp, sf};
 
-        let alloc = test_alloc();
+        test_alloc();
         for with_ok in [false, true] {
             for is_err in [false, true] {
                 let mut b = Builder::<Full>::new(64);
@@ -14866,7 +14866,7 @@ mod tests {
         use super::{MCond, MOp};
         use crate::enc::{self, Cond};
 
-        let alloc = test_alloc();
+        test_alloc();
         for branch in [false, true] {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I1)]);
@@ -14944,7 +14944,7 @@ mod tests {
         use crate::opt::direct_isel::{DirectFastIselSink, DirectIselError, DirectIselOpts, direct_op_admission};
         use crate::opt::tests::conversion_leaf;
 
-        let alloc = test_alloc();
+        test_alloc();
         let wide = must_some(Ty::vector(Scalar::I128, 1));
         let opts = MIseOpts { preserve_all_cold: true, ..default_opts() };
         for elem in [Scalar::F32, Scalar::F64] {
@@ -14981,7 +14981,7 @@ mod tests {
     #[test]
     fn numeric_minmax_quiets_both_inputs_before_combining() {
         use super::{FpAluOp, MOp, VecAluOp};
-        let alloc = test_alloc();
+        test_alloc();
         for (scalar, vector, snan) in [
             (Ty::F32, must_some(Ty::vector(Scalar::F32, 4)), 0x7f80_0001u128),
             (Ty::F64, must_some(Ty::vector(Scalar::F64, 2)), 0x7ff0_0000_0000_0001u128),
@@ -15100,7 +15100,7 @@ mod tests {
 
     #[test]
     fn misel_pipeline_runs_loop_branch_select_and_slot_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -15194,7 +15194,7 @@ mod tests {
 
     #[test]
     fn misel_pipeline_handles_high_pressure_spills_and_remat_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -15272,7 +15272,7 @@ mod tests {
 
     #[test]
     fn misel_differential_matches_lir_evaluator_across_64_random_programs() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
 
         let int_conds = [
@@ -15655,7 +15655,7 @@ mod tests {
 
     #[test]
     fn misel_emits_copysign_fence_and_executes_fp_pipeline() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // Both selectors use the same bit-preserving copysign emitter.
         {
@@ -15738,7 +15738,7 @@ mod tests {
     #[test]
     fn misel_extends_narrow_call_arguments_and_returns_at_the_abi_boundary() {
         use super::{Ext, MOp};
-        let alloc = test_alloc();
+        test_alloc();
         for ty in [Ty::I1, Ty::I8, Ty::I16, Ty::I32] {
             for ext in [Ext::Sext, Ext::Zext] {
                 let lane = Param { ext, ..Param::of(ty) };
@@ -15773,7 +15773,7 @@ mod tests {
 
     #[test]
     fn misel_sret_x8_incoming_and_outgoing_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Incoming `ParamKind::Sret` in `X8` + two `I64` args in `X0`, `X1`:
         // writes `{ a + b, a ^ b, a.saturating_sub(b) }` into the 24-byte struct at `X8`.
@@ -15890,7 +15890,7 @@ mod tests {
 
     #[test]
     fn misel_saturating_arith_all_widths_matches_eval_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         let ops = [Op::UsubSat, Op::UaddSat, Op::SaddSat, Op::SsubSat];
         let widths = [Ty::I8, Ty::I16, Ty::I32, Ty::I64];
 
@@ -15984,7 +15984,7 @@ mod tests {
 
     #[test]
     fn misel_overflow_and_project_all_widths_matches_eval_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         let ops = [
             Op::UaddOverflow,
             Op::UsubOverflow,
@@ -16076,7 +16076,7 @@ mod tests {
 
     #[test]
     fn misel_switch_linear_and_binary_with_edge_args_matches_eval_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 10-case switch (> 4 -> exercises iterative binary search AND linear leaves AND edge ParallelCopy!).
         let mut b = Builder::<Full>::new(64);
@@ -16176,7 +16176,7 @@ mod tests {
 
     #[test]
     fn misel_data_addr_func_addr_and_relro_convert_to_code_record() {
-        let alloc = test_alloc();
+        test_alloc();
         struct TestNames;
         impl Names for TestNames {
             fn name(&self, of: Outside) -> Option<Named<'_>> {
@@ -16238,7 +16238,7 @@ mod tests {
 
     #[test]
     fn misel_prefetch_intrinsic_and_trunc_zero_mov_alias_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. `blaze.prefetch.r1` emits `prfm pldl1keep` and runs cleanly on a real pointer.
         {
@@ -16329,7 +16329,7 @@ mod tests {
 
     #[test]
     fn misel_out_of_order_dominator_layout_avoids_undefined_vreg_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -16486,7 +16486,7 @@ mod tests {
 
     #[test]
     fn misel_i128_block_param_and_q128_mixed_select() {
-        let alloc = test_alloc();
+        test_alloc();
         let vec_ty = must_some_msg(Ty::vector(Scalar::I64, 2), "<2 x i64>");
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
@@ -16538,7 +16538,7 @@ mod tests {
 
     #[test]
     fn volatile_i128_pair_store_and_unused_load_keep_their_full_width() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I128)], &[]);
         b.set_signature(sig);
@@ -16575,7 +16575,7 @@ mod tests {
 
     #[test]
     fn misel_i128_q128_load_store_select_and_vec128_splat_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         let v16x8 = must_some_msg(Ty::vector(Scalar::I8, 16), "<16 x i8> valid");
         let v4x32 = must_some_msg(Ty::vector(Scalar::I32, 4), "<4 x i32> valid");
         let v2x64 = must_some_msg(Ty::vector(Scalar::I64, 2), "<2 x i64> valid");
@@ -16797,7 +16797,7 @@ mod tests {
     #[test]
     fn misel_i128_pair_bitcast_and_splat_preserve_both_halves() {
         const K: u128 = 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210;
-        let alloc = test_alloc();
+        test_alloc();
         let cases: [(Op, Ty); 3] = [
             (Op::Bitcast, must_some_msg(Ty::vector(Scalar::I64, 2), "<2 x i64>")),
             (Op::Bitcast, must_some_msg(Ty::vector(Scalar::I8, 16), "<16 x i8>")),
@@ -16838,7 +16838,7 @@ mod tests {
 
     #[test]
     fn misel_return_masks_preserve_x19_through_sp_and_only_live_results() {
-        let alloc = test_alloc();
+        test_alloc();
         let vector = must_some_msg(Ty::vector(Scalar::I64, 2), "<2 x i64>");
         let cases: [(Option<Ty>, u32, u32); 4] = [
             (None, 0, 0),
@@ -16876,7 +16876,7 @@ mod tests {
 
     #[test]
     fn misel_i128_freeze_chain_in_reverse_block_order() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I128)]);
         b.set_signature(sig);
@@ -16931,7 +16931,7 @@ mod tests {
 
     #[test]
     fn misel_vector_bitcast_to_i128_add_returns_both_halves() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I128)]);
         b.set_signature(sig);
@@ -16966,7 +16966,7 @@ mod tests {
 
     #[test]
     fn misel_shift_mask_elision_eliminates_and_mask_and_matches_eval_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. `Shl(x: i64, And(y: i64, 63))` emits ZERO `and #0x3f` and matches LIR eval.
         {
@@ -17147,7 +17147,7 @@ mod tests {
 
     #[test]
     fn misel_shared_and_sibling_icmp_selects_emit_single_cmp_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Two `Select`s sharing the same `Icmp` separated by non-flag-clobbering ALU emit ONE `Cmp`.
         {
@@ -17266,7 +17266,7 @@ mod tests {
 
     #[test]
     fn misel_br_of_icmp_across_load_fuses_to_cmp_bcond_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // Test BOTH direct `Br(Icmp(Ult, a, b))` AND inverted-wrapper `Br(Icmp(Eq, Icmp(Ult, a, b), 0))`
         // separated from the branch by an intervening `Load` (the `lz77_scan_fast_leaf` pattern).
@@ -17364,7 +17364,7 @@ mod tests {
 
     #[test]
     fn misel_internal_fast_12_gpr_args_zero_stack_loads_and_executes_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Build 12-GPR-arg `InternalFast` callee returning `sum_{k=0..12} p_k * (k + 1)`.
         let mut cb = Builder::<Full>::new(64);
@@ -17586,7 +17586,7 @@ mod tests {
 
     #[test]
     fn misel_multi_use_scaled_idx_load_store_folds_zero_add_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Multi-use `ScaledIdx` (`use_count == 2`: `Load(p)` + `Store(p)`):
         //    `p = ptr_add(base, idx << 2); old = load(p); store(p, new); return old`
@@ -17828,7 +17828,7 @@ mod tests {
 
     #[test]
     fn misel_and_mask_zero_branch_fuses_to_tst_imm_bcond_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         const MASK: u64 = 0x00ff_ffff_ffff_ffff;
 
         for cond in [IntCond::Ne, IntCond::Eq] {
@@ -17928,7 +17928,7 @@ mod tests {
 
     #[test]
     fn misel_call_indirect_executes_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -18003,7 +18003,7 @@ mod tests {
 
     #[test]
     fn misel_multi_return_4_gprs_compiles_and_matches_eval() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Callee returning 4 `Ty::I64` values in `X0..X3`: `(a + b, a - b, a ^ b, a * b)`.
         let mut cb = Builder::<Full>::new(64);
@@ -18154,7 +18154,7 @@ mod tests {
 
     #[test]
     fn misel_hfa_4_f64_and_4_f32_call_indirect_executes() {
-        let alloc = test_alloc();
+        test_alloc();
         let ret4_f64 = [Param::of(Ty::F64); 4];
         let ret4_f32 = [Param::of(Ty::F32); 4];
 
@@ -18276,7 +18276,7 @@ mod tests {
 
     #[test]
     fn misel_invoke_cleanup_resume_emits_valid_unwind_table() {
-        let alloc = test_alloc();
+        test_alloc();
         struct UnwindNames;
         impl Names for UnwindNames {
             fn name(&self, of: Outside) -> Option<Named<'_>> {
@@ -18400,7 +18400,7 @@ mod tests {
 
     #[test]
     fn misel_v128_neon_alu_add_sub_mul_xor_executes_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let v4i32 = must_some_msg(Ty::vector(Scalar::I32, 4), "<4 x i32> valid");
         let sig = b.sig(
@@ -18448,7 +18448,7 @@ mod tests {
 
     #[test]
     fn misel_byval_incoming_and_outgoing_copy_semantics_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut byval_param = Param::of(Ty::PTR);
         byval_param.kind = ParamKind::Byval;
         byval_param.facts = blaze_lir::builder::Facts {
@@ -18520,7 +18520,7 @@ mod tests {
 
     #[test]
     fn misel_i128_arith_cmp_shift_and_store_executes_on_apple_silicon() {
-        let alloc = test_alloc();
+        test_alloc();
         // Function `(a_ptr: ptr, b_ptr: ptr, out_ptr: ptr, shift: i32) -> i64`:
         // Loads 128-bit `a` and `b`, computes `sum = a + b`, `diff = a - b`, `prod = a * b`,
         // `shl_v = a << shift`, `shr_v = a >>_u shift`, `ashr_v = a >>_s shift`,
@@ -19393,7 +19393,7 @@ mod tests {
     fn misel_handles_memcmp_with_vec128_and_preserves_vec128_across_calls() {
         use blaze_lir::Scalar;
 
-        let alloc = test_alloc();
+        test_alloc();
         let machine = MAC_ARM64;
 
         // 1. `Op::Memcmp` + `<16 x i8>` in one function (`core::str::pattern::simd_contains` shape):
@@ -19546,14 +19546,14 @@ mod tests {
     fn opt_strips_dead_assume_tree_and_emits_neon_rev_and_masked_const_shifts() {
         use blaze_lir::Scalar;
 
-        let alloc = test_alloc();
+        test_alloc();
         let machine = MAC_ARM64;
 
         // 1. Dead `Op::Assume` proof tree (exact `core::simd::Mask::from_simd` pattern) must be
         //    stripped before machine lowering so zero dead NEON/cset instructions are emitted.
         {
             let v16 = must_some_msg(Ty::vector(Scalar::I8, 16), "v16i8");
-            let v2i64 = must_some_msg(Ty::vector(Scalar::I64, 2), "v2i64");
+            must_some_msg(Ty::vector(Scalar::I64, 2), "v2i64");
             let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
@@ -19675,7 +19675,7 @@ mod tests {
         use blaze_code::record::Symbol;
         use blaze_tier::{CallClobbers, RegSet};
 
-        let alloc = test_alloc();
+        test_alloc();
         const SYM_CLOB: Symbol = Symbol([0x11; 32]);
         const SYM_CLEAN: Symbol = Symbol([0x22; 32]);
 
@@ -19909,7 +19909,7 @@ mod tests {
 
     #[test]
     fn misel_lowers_fp_extract_reduce_fadd_vec_widen_narrow_masks_and_tail_call() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. Floating-point `Op::Extract` (`<4 x f32>` lanes 0..4) + `Op::ReduceFadd` + vector `Op::Fma`.
         let fp_func = {
@@ -20078,7 +20078,7 @@ mod tests {
         /// One generated function, both modes: accepted implies made; `accepted[corpus]` counts
         /// the accepted function-modes.
         fn one(view: blaze_lir::View<'_>, names: &dyn Names, accepted: &core::cell::Cell<[u32; 2]>, corpus: usize) -> Result<(), Broke> {
-            let alloc = test_alloc();
+            test_alloc();
             let verified = verify(view).map_err(|why| Broke::Harness(std::format!("the generator made LIR that does not verify: {why:?}")))?;
             let portable_linux = Machine { arch: Arch::Arm64, os: Os::Linux, features: 0 };
             for (machine, fast_mode) in [
@@ -20150,7 +20150,7 @@ mod tests {
     /// first two pads with the old refusal.
     #[test]
     fn i128_store_to_far_stack_slot_selects_verifies_and_runs() {
-        let alloc = test_alloc();
+        test_alloc();
         for pad in [40_000u32, 65_504, (1 << 20) + 48, (17 << 20) + 48] {
             let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
@@ -20237,7 +20237,7 @@ mod tests {
     fn frame_offset_forms_verify_encode_and_compute_the_offset() {
         use super::super::{FrameOffForm, frame_off_ops};
         use super::{MOp, MReg, PReg};
-        let alloc = test_alloc();
+        test_alloc();
         let cases: [(u32, FrameOffForm); 10] = [
             (0, FrameOffForm::Low(0)),
             (4095, FrameOffForm::Low(4095)),
@@ -20304,7 +20304,7 @@ mod tests {
     /// (no scheduler to shorten the live ranges) must spill; run against the evaluator.
     #[test]
     fn spills_past_a_17_mib_local_reach_their_slots() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -20359,7 +20359,7 @@ mod tests {
     /// second are stored and loaded. Both modes, run on hardware against the evaluator.
     #[test]
     fn frames_past_4k_32k_1m_and_16m_store_and_load_at_both_ends() {
-        let alloc = test_alloc();
+        test_alloc();
         for big in [4096u32 + 16, (32 << 10) + 16, (1 << 20) + 16, (17 << 20) + 16] {
             let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
@@ -20414,7 +20414,7 @@ mod tests {
     /// than failing `mra` with `UndefinedVReg`.
     #[test]
     fn unreachable_block_with_params_does_not_fail_mra() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -20446,7 +20446,7 @@ mod tests {
     #[test]
     #[cfg(feature = "sfi")]
     fn sfi_refuses_indirect_calls_unguarded_atomics_and_widened_stores() {
-        let alloc = test_alloc();
+        test_alloc();
         for (op, reason) in [
             (Op::CallIndirect, "SFI only permits hostcall trampolines for external control flow"),
             (Op::AtomicLoad, "SFI unguarded atomic accesses are not supported"),
@@ -20480,7 +20480,7 @@ mod tests {
 
     #[test]
     fn arm64_hw_crc32c_and_sha256_emit_real_crypto_instructions_and_match_vectors() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // 1. CRC32C: exercise all 4 Castagnoli widths (`crc32cx`, `crc32cw`, `crc32ch`, `crc32cb`)
         //    through `llvm.aarch64.crc32c*` intrinsics (available even without `Machine::CRC32`
@@ -20718,7 +20718,7 @@ mod tests {
     fn portable_a64_llsc_stxr_with_hoisted_imm_and_wide_mov_does_not_fail_mra() {
         use blaze_lir::AtomicRmw;
 
-        let alloc = test_alloc();
+        test_alloc();
         let portable_linux_a64 = Machine { arch: Arch::Arm64, os: Os::Linux, features: 0 };
 
         // Case A: Pass 0a (`cse_global_multi_inst_mov_imm`) hoists a multi-instruction 64-bit
@@ -20804,7 +20804,7 @@ mod tests {
 
     #[test]
     fn misel_lowers_sme2_widening_bf16_f16_and_multivec_epilogue_stubs() {
-        let alloc = test_alloc();
+        test_alloc();
         let collect_words = |code: &[u8]| -> Vec<u32> {
             assert_eq!(code.len() % 4, 0);
             let mut words = Vec::with_capacity(code.len() / 4);
@@ -20936,7 +20936,7 @@ mod tests {
 
     #[test]
     fn dynamic_stack_loop_has_no_fixed_sp_osr_cells() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -20966,7 +20966,7 @@ mod tests {
 
     #[test]
     fn misel_fast_jit_emits_osr_backedge_poll_and_loop_live_map_and_seals() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(
             Conv::C,
@@ -21060,7 +21060,7 @@ mod tests {
 
     #[test]
     fn osr_cell_overflow_leaves_space_for_a_smaller_header() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[]);
         b.set_signature(sig);
@@ -21130,7 +21130,7 @@ mod tests {
         use blaze_lir::{Block, Value};
         use super::{OSR_MAX_LIVE, to_idx, u32_of};
 
-        let alloc = test_alloc();
+        test_alloc();
         let mut order = Vec::new();
         let mut positions = Vec::new();
         let mut defs = Vec::new();
@@ -21244,7 +21244,7 @@ mod tests {
     #[test]
     fn osr_capacity_applies_after_local_definitions_kill_uses() {
         for external in [false, true] {
-            let alloc = test_alloc();
+            test_alloc();
             let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
@@ -21285,7 +21285,7 @@ mod tests {
     }
 
     fn sequential_osr_work(count: usize, dynamic: bool) -> u64 {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -21380,7 +21380,7 @@ mod tests {
             }
         }
 
-        let alloc = test_alloc();
+        test_alloc();
         let mut b: Builder<Full> = Builder::new(64);
         let fn_sig = b.sig(
             Conv::C,
@@ -21480,7 +21480,7 @@ mod tests {
         use blaze_lir::func::Conv;
         use blaze_lir::{BlockKind, Flags, IntCond, Op, Ty, verify};
 
-        let alloc = test_alloc();
+        test_alloc();
         let mut b: Builder<Full> = Builder::new(64);
         let fn_sig = b.sig(
             Conv::C,
@@ -21571,7 +21571,7 @@ mod tests {
     }
 
     fn check_neon_long(op: LongOp, size: u32, signed: bool, accumulate: bool) {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
         b.set_signature(sig);

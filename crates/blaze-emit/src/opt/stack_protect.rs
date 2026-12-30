@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn aarch64_tls_and_got_encodings() {
-        { let alloc = alloc(); check_aarch64_encodings() }
+        { alloc(); check_aarch64_encodings() }
     }
 
     fn check_aarch64_encodings() {
@@ -402,7 +402,7 @@ mod tests {
         use super::super::{OptRecordAbiOpts, emit_opt_record_with_stack_protector};
 
         let func = leaf(32);
-        let alloc = alloc();
+        alloc();
         let verified = must_ok(blaze_lir::VerifiedFunc::new(func));
         let opts = OptRecordAbiOpts::for_machine_fast(Machine { arch: Arch::X86_64, os: Os::Linux, features: 0 });
         assert_eq!(CanarySource::for_target(Arch::X86_64, false), Some(CanarySource::X86_64FsSegment { offset: 0x28 }));

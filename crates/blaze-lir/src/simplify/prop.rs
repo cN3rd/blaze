@@ -99,7 +99,6 @@ fn propagate_inner(
     plant: Plant,
     work: &mut u64,
 ) -> Result<Func, SimplifyError> {
-    let alloc = ::alloc::alloc::Global;
 
     // The meet reads one argument per parameter. Prove edge arities and
     // operand dominance before a fold can erase evidence of malformed IR.
@@ -1321,7 +1320,7 @@ fn fold_value_info_facts(
 
     {
         let allocator = alloc;
-        (|balloc| {
+        (|| {
             let vi = ValueInfo::analyze(*view);
             #[cfg(test)]
             {
@@ -1453,7 +1452,7 @@ fn fold_value_info_facts(
                 }
             }
             changed
-        })(&allocator)
+        })()
     }
 }
 

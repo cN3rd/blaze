@@ -271,7 +271,7 @@ pub(super) fn check_a64_conversion(op: Op, src: Ty, dst: Ty, flags: Flags) {
         && (src.lane() == Ty::I128 || dst.lane() == Ty::I128);
     let preflight = direct_op_admission(op, dst, 0, &[], |_| src, false);
     assert_eq!(preflight.is_ok(), !vector_helper, "{op:?} {src} -> {dst}");
-    let alloc = test_alloc();
+    test_alloc();
     let mut direct = DirectIselOpts::new(MAC_ARM64, CallMode::GotSlot);
     direct.verify_intermediate = true;
     let mut stream = Builder::with_sink(64, DirectFastIselSink::new(&NoNames, direct));
@@ -313,7 +313,7 @@ fn a64_selector_pair(
     use super::direct_isel::{DirectFastIselSink, DirectIselOpts};
     use super::CallMode;
 
-    let alloc = test_alloc();
+    test_alloc();
     let mut opts = DirectIselOpts::new(MAC_ARM64, CallMode::GotSlot);
     opts.verify_intermediate = true;
     let mut stream = Builder::with_sink(64, DirectFastIselSink::new(&NoNames, opts));
@@ -548,7 +548,7 @@ fn x64_emits_scalar_sse2_and_avx2_numeric_conversions() {
     use crate::lower_shared::{X64VecConvKind, X64VecConvPlan};
 
     let check = |op: Op, src: Ty, dst: Ty, flags: Flags| {
-        let alloc = test_alloc();
+        test_alloc();
         let mut b = Builder::<Full>::new(64);
         if src.is_vector() {
             // Pointer arguments keep the test independent of vector ABI restrictions.
@@ -759,7 +759,7 @@ mod split_cold_variant {
 }
 
 fn check_tail_sites(view: blaze_lir::View<'_>, sites: &[(blaze_lir::Value, bool)]) {
-    let alloc = test_alloc();
+    test_alloc();
     let arm = super::release_opts::detect_tail_calls(&view, true, crate::Os::MacOs);
     let x64 = super::release_opts::detect_tail_calls_x64(&view, true);
     for &(call, expected) in sites {
@@ -905,7 +905,7 @@ fn tail_escape_reaches_both_invoke_successors() {
 
 #[test]
 fn standalone_a64_discards_unresolved_traps_and_rejects_device_os() {
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
     b.set_signature(sig);
@@ -929,7 +929,7 @@ fn midopt_keeps_original_unreachable_sources_after_pruning_and_layout() {
     use blaze_code::record::{Held, Subject, TrapKind, TrapSource};
     use super::{EmitProfile, OptRecordAbiOpts, Plant, RecordTier, SelectorChoice, emit_opt_record_planted};
 
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     b.set_signature(sig);
@@ -1070,7 +1070,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
         }
     }
 
-    let alloc = test_alloc();
+    test_alloc();
     let mut origins = alloc::vec::Vec::new();
     let mut make = |caller: bool, base: u32| {
         let mut b = Builder::<Full>::new(64);
@@ -1146,7 +1146,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
 fn duplicated_traps_keep_their_source_across_a_synthetic_sink() {
     use super::{TrapColumns, TrapOrigin};
 
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[]);
     b.set_signature(sig);
@@ -1191,7 +1191,7 @@ fn duplicated_traps_keep_their_source_across_a_synthetic_sink() {
 fn x64_midopt_keeps_division_faults_separate_from_sourced_traps() {
     use blaze_code::record::{TrapKind, TrapSource};
 
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -1233,7 +1233,7 @@ fn x64_midopt_keeps_division_faults_separate_from_sourced_traps() {
 fn x64_opt_keeps_byte_multiply_loop_emittable() {
     use blaze_lir::vectorize::auto_vectorize_loops_with_width;
 
-    let alloc = test_alloc();
+    test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::X64_LEVEL };
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(
@@ -1294,7 +1294,7 @@ fn x64_opt_keeps_byte_multiply_loop_emittable() {
 
 #[test]
 fn x64_vector_candidate_checks_intrinsic_bodies() {
-    let alloc = test_alloc();
+    test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::X64_LEVEL };
     let bytes = must_some(Ty::vector(blaze_lir::Scalar::I8, 16));
     for (reduce, native) in [(Op::ReduceAdd, true), (Op::ReduceMul, false)] {
@@ -1331,7 +1331,7 @@ fn x64_vector_candidate_checks_intrinsic_bodies() {
 
 #[test]
 fn x64_legalization_preserves_native_add_and_block_argument_next_to_reduce_mul() {
-    let alloc = test_alloc();
+    test_alloc();
     for (lanes, features) in [(4, 0), (8, Machine::AVX2)] {
         let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features };
         let ty = must_some(Ty::vector(blaze_lir::Scalar::I32, lanes));
@@ -1366,7 +1366,7 @@ fn x64_legalization_preserves_native_add_and_block_argument_next_to_reduce_mul()
 
 #[test]
 fn x64_select_scalarizes_a_narrower_physical_mask() {
-    let alloc = test_alloc();
+    test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let narrow = must_some(Ty::vector(blaze_lir::Scalar::I32, 4));
     let wide = must_some(Ty::vector(blaze_lir::Scalar::I64, 4));
@@ -1393,7 +1393,7 @@ fn x64_select_scalarizes_a_narrower_physical_mask() {
 
 #[test]
 fn x64_spilled_unsigned_compare_and_select_keep_all_inputs() {
-    let alloc = test_alloc();
+    test_alloc();
     for (features, lanes) in [(0, 4), (Machine::AVX2, 8)] {
         let ty = must_some(Ty::vector(blaze_lir::Scalar::I32, lanes));
         let mut b = Builder::<Full>::new(64);
@@ -1441,7 +1441,7 @@ fn x64_spilled_unsigned_compare_and_select_keep_all_inputs() {
 
 #[test]
 fn x64_store_of_a_native_compare_mask_legalizes_before_selection() {
-    let alloc = test_alloc();
+    test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let ty = must_some(Ty::vector(blaze_lir::Scalar::I32, 8));
     let mut b = Builder::<Full>::new(64);
@@ -1466,7 +1466,7 @@ fn x64_store_of_a_native_compare_mask_legalizes_before_selection() {
 
 #[test]
 fn x64_seeded_sum_requires_reassociation_and_preserves_spills() {
-    let alloc = test_alloc();
+    test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let lanes = must_some(Ty::vector(blaze_lir::Scalar::F64, 4));
     for flags in [Flags::NONE, Flags::REASSOC] {
@@ -1528,7 +1528,7 @@ fn x64_seeded_sum_requires_reassociation_and_preserves_spills() {
 fn x64_splits_wide_add_and_keeps_quad_routine_binding() {
     use blaze_lir::legalize::{LegalizeError, SoftFloat};
 
-    let alloc = test_alloc();
+    test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let wide = must_some(Ty::vector(blaze_lir::Scalar::I32, 16));
     let half = must_some(Ty::vector(blaze_lir::Scalar::I32, 8));
@@ -1586,7 +1586,7 @@ fn x64_splits_wide_add_and_keeps_quad_routine_binding() {
 
 #[test]
 fn x64_compare_keeps_native_bitmask_and_passes_scalar_mask_parameters() {
-    let alloc = test_alloc();
+    test_alloc();
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::AVX2 };
     let ty = must_some_msg(Ty::vector(blaze_lir::Scalar::I32, 8), "v8i32");
     let mut b = Builder::<Full>::new(64);

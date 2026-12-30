@@ -1454,7 +1454,7 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
                             {
                                 let _timer = WalkPhaseTimer::start(|| clock.now_ns(), &mut make_ns);
                                 tile_worker::make(
-                                    tile, job.order, &mut **maker, &sealed, job.name.as_slice(), &mut scratch,
+                                    job.order, &mut **maker, &sealed, job.name.as_slice(), &mut scratch,
                                 )?;
                             }
                             lir_bytes = maker.take_captured_lir();
@@ -1480,7 +1480,7 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
                     }
                 } else {
                     let _timer = WalkPhaseTimer::start(|| clock.now_ns(), &mut make_ns);
-                    tile_worker::make(tile, job.order, &mut maker, &sealed, job.name.as_slice(), &mut scratch)?;
+                    tile_worker::make(job.order, &mut maker, &sealed, job.name.as_slice(), &mut scratch)?;
                 }
                 Ok(ExecOk::Made)
             })
@@ -2322,7 +2322,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
                 )?;
                 maker.prepare_local(job.enclosers.locals(), job.enclosers.enclosers());
                 let sealed = PoolGrant::wrap(job.proof);
-                let res = tile_worker::make(tile, job.order, maker, &sealed, job.name.as_slice(), &mut scratch)
+                let res = tile_worker::make(job.order, maker, &sealed, job.name.as_slice(), &mut scratch)
                     .map(|()| maker.take_poly_artifact());
                 let (live_bodies, store_tys) = maker.program().map_or((0, 0), |p| p.worker_epoch_load());
                 reset_needed |= WorkerEpochBudget::EXPORT_DEFAULT.check(live_bodies, store_tys) == EpochReset::Hard;

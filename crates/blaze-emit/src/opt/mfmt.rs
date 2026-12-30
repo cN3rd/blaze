@@ -1709,7 +1709,7 @@ mod tests {
 
     #[test]
     fn format_ssa_mfunc_with_vregs_vflags_pcopy_and_reloc() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = MFunc::new(MFuncOpts {
             os: Os::MacOs,
             is_ssa: true,
@@ -1827,7 +1827,7 @@ mod tests {
 
     #[test]
     fn format_post_ra_mfunc_with_sp_ldp_postidx_and_bcond() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = MFunc::new(MFuncOpts {
             os: Os::MacOs,
             is_ssa: false,

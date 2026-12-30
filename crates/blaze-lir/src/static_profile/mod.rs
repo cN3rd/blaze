@@ -1939,7 +1939,7 @@ mod tests {
         let counting = alloc::alloc::Global;
         let outcome = {
             let allocator = &counting;
-            (|alloc| {
+            (|| {
 
                 let a = draw_profile(tape);
                 let b = draw_profile(tape);
@@ -2063,7 +2063,7 @@ mod tests {
                 }
 
                 Ok(())
-            })(&allocator)
+            })()
         };
         ();
         outcome
@@ -2079,7 +2079,7 @@ mod tests {
         let counting = alloc::alloc::Global;
         {
             let allocator = &counting;
-            (|alloc| {
+            (|| {
                 let k_hot = body_key(1, 1);
                 let k_warm = body_key(2, 1);
                 let k_callee = body_key(3, 1);
@@ -2208,7 +2208,7 @@ mod tests {
                         .indirect_site(BodyId(k_hot.item_body_digest), 9)
                         .is_some_and(|e| e.total_count == 50)
                 );
-            })(&allocator)
+            })()
         };
         ();
     }
@@ -2309,7 +2309,7 @@ mod tests {
         let counting = alloc::alloc::Global;
         {
             let allocator = &counting;
-            (|alloc| {
+            (|| {
                 let empty = PortablePgo::empty();
                 {
                     let bytes = encoded(&empty, "enc empty");
@@ -2317,7 +2317,7 @@ mod tests {
                     assert!(verified.is_empty());
                 }
                 empty.free();
-            })(&allocator)
+            })()
         };
         ();
     }
@@ -2327,7 +2327,7 @@ mod tests {
         let counting = alloc::alloc::Global;
         {
             let allocator = &counting;
-            (|alloc| {
+            (|| {
                 let caller = body_key(1, 11);
                 let known = body_key(2, 22);
                 let unknown = body_key(3, 33);
@@ -2375,7 +2375,7 @@ mod tests {
                     assert_eq!(second.count, 0);
                     assert!(table.indirect_site(caller_id, 8).is_none());
                 }
-            })(&allocator)
+            })()
         };
         ();
     }
@@ -2385,7 +2385,7 @@ mod tests {
         let counting = alloc::alloc::Global;
         {
             let allocator = &counting;
-            (|alloc| {
+            (|| {
                 let sym_foo = [0x11; 32];
                 let sym_bar = [0x22; 32];
                 let sym_baz = [0x33; 32];
@@ -2576,7 +2576,7 @@ mod tests {
                     Some(300),
                     "stale-shape indirect site must decay 400 * 75% = 300"
                 );
-            })(&allocator)
+            })()
         };
         ();
     }
@@ -2589,7 +2589,7 @@ mod tests {
             let counting = alloc::alloc::Global;
             let res = {
                 let allocator = &counting;
-                (|alloc| {
+                (|| {
                     let exact_w = tape.range(10..5_000, "exact_w");
                     let stale_w = tape.range(10..50_000, "stale_w");
                     let shape_tag = u8::try_from(tape.range(1..200, "shape_tag")).expect("u8");
@@ -2683,7 +2683,7 @@ mod tests {
                     }
 
                     Ok(())
-                })(&allocator)
+                })()
             };
             ();
             res

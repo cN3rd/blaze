@@ -181,7 +181,6 @@ fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
     let tracked_params = entry_params.len().min(64);
 
     // Per-instruction dependency bitmasks (only allocated when entry has tracked params).
-    let scratch = alloc;
     let mut const_dep = if tracked_params > 0 {
         let buffer = ({
             {
@@ -559,7 +558,6 @@ fn is_acyclic_kahn(
     let alloc = &::alloc::alloc::Global;
 
     let blocks = view.blocks();
-    let scratch = alloc;
     let buffer = ({
         {
             let mut out = alloc::vec::Vec::new();

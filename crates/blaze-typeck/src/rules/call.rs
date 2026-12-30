@@ -72,13 +72,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 && !self.operator_settled_builtin(e, args)?
             {
                 self.check_item_call(e, item)?;
-                self.record_operator_effect(e, Some(item))?;
+                self.record_operator_effect()?;
             }
         }
         for i in 0..self.unresolved_operators.len() {
             let &(e, args) = self.unresolved_operators.get(i).ok_or_else(|| missing_row("operators", i))?;
             if !self.operator_settled_builtin(e, args)? {
-                self.record_operator_effect(e, None)?;
+                self.record_operator_effect()?;
             }
         }
         // mut_places has now selected Index vs IndexMut and Deref vs DerefMut.
@@ -129,11 +129,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             // logical signature and may only run in executable code.
             self.diag(DiagCode::NoMethod, At::Expr(e), About::name(name));
         }
-        self.record_operator_effect(e, method)
+        self.record_operator_effect()
     }
 
     // Selection runs after the expression walk, when the closure stack is empty.
-    fn record_operator_effect(&mut self, e: ExprId, method: Option<ItemKey>) -> Result<(), Stop> {
+    fn record_operator_effect(&mut self) -> Result<(), Stop> {
         Ok(())
     }
 
@@ -368,7 +368,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             } else {
                 self.check_call_mode(e, FnMode::Exec);
             }
-            self.record_callable_effect(e, callee, t, selected)?;
+            self.record_callable_effect()?;
             if let Some(mutbl) = method.borrow {
                 let borrowed = self.mk(TyView::Ref(mutbl, t))?;
                 self.adjust.push((callee, AdjustKind::Borrow { mutbl, two_phase: false, raw: false }, borrowed));
@@ -411,11 +411,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     ) -> Result<(), Stop> {
         self.reject_arg_labels(call, args)?;
         self.check_call_mode(call, FnMode::Exec);
-        self.record_callable_effect(call, callee, ty, None)
+        self.record_callable_effect()
     }
 
     fn record_callable_effect(
-        &mut self, call: ExprId, callee: ExprId, ty: Ty, method: Option<ItemKey>,
+        &mut self,
     ) -> Result<(), Stop> {
         Ok(())
     }

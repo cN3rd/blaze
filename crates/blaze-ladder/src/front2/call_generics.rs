@@ -338,7 +338,7 @@ mod tests {
         let mut tys = tc::PortableTys::new();
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];
-        { let alloc = a();
+        { a();
             make(tc::ItemKey(G), &[], &clauses, tys.view(), facts, None, &[])
         }
     }
@@ -377,7 +377,7 @@ mod tests {
         let u = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let r = crate::must_ok(tys.intern(tc::PNode::Ref(tc::Mutbl::Not, u)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: r, region: Region::Static }];
-        let b = crate::must_ok({ let alloc = a();
+        let b = crate::must_ok({ a();
             make(tc::ItemKey(G), &[], &clauses, tys.view(), &Facts { outlives: Ok(&[]) }, None, &[])
         }, "filed");
         assert_eq!(b.unread_below, u32::MAX);

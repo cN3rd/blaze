@@ -1103,7 +1103,7 @@ impl<S: Sink> Builder<S> {
             self.fail(BuildError::Full { table: "parameters of a signature" });
             return SigId(0);
         };
-        let owner = self.tables.sig_params.allocator().clone();
+        let _unused = self.tables.sig_params.allocator().clone();
         let mut recs = crate::scratch_vec(usize::from(n_params) + usize::from(n_rets));
         for param in params.iter().chain(rets) {
             let facts = self.facts(param.facts);
@@ -1602,7 +1602,7 @@ impl<S: Sink> Builder<S> {
             self.fail(BuildError::LateParam { block: Block(self.current) });
         }
         // A cloned handle (same allocator) keeps `self` free for `self.fail` below.
-        let owner = self.tables.allocator().clone();
+        let _unused = self.tables.allocator().clone();
         let mut words = Words::new();
         write(&mut words);
         if let Some(error) = words.error {
@@ -1649,7 +1649,7 @@ impl<S: Sink> Builder<S> {
             [] => Ty::NONE,
             [ret] => Ty(ret.ty),
             rets => {
-                let owner = self.tables.allocator().clone();
+                let _unused = self.tables.allocator().clone();
                 let mut tys = crate::scratch_vec(rets.len());
                 for ret in rets {
                     tys.push(Ty(ret.ty));

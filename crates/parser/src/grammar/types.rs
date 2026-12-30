@@ -275,7 +275,7 @@ fn record_type<S: Sink>(p: &mut Parser<'_, S>) {
 
 /// Whether the parser is at a record type (`#![blaze::records]`) where only a type can be,
 /// which [`TYPE_FIRST`] cannot say: a `{` starts a type only under the extension.
-pub(super) fn at_record_type<S: Sink>(p: &Parser<'_, S>) -> bool {
+pub(super) fn at_record_type() -> bool {
     false
 }
 

@@ -4540,7 +4540,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
             if prev.is_some_and(|id| id >= e) || args.len() != plan.source_order.len() {
                 return self.refuse(Form::Malformed, e);
             }
-            if args.len() < plan.param_to_source.len() && !self.can_omit_call_inputs(e) {
+            if args.len() < plan.param_to_source.len() && !self.can_omit_call_inputs() {
                 return self.refuse(Form::Malformed, e);
             }
             prev = Some(e);
@@ -4636,7 +4636,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         Some(plan.source_order.get(source)?.param_index)
     }
 
-    fn can_omit_call_inputs(&self, e: ExprId) -> bool {
+    fn can_omit_call_inputs(&self) -> bool {
         false
     }
 
@@ -4658,7 +4658,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         {
             return self.refuse(Form::Malformed, e);
         }
-        if supplied < formal && !self.can_omit_call_inputs(e) {
+        if supplied < formal && !self.can_omit_call_inputs() {
             return self.refuse(Form::Malformed, e);
         }
         Ok(true)
@@ -6853,7 +6853,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
                 let v = self.pop(e)?;
                 let p = self.as_place(v, e)?;
                 let bind = self.b.block();
-                let switch = self.switch_with_envs(p, &[bind, f], self.span(e));
+                self.switch_with_envs(p, &[bind, f], self.span(e));
 
                 self.start_with_envs(bind);
                 self.bind_pattern(pat, Val { at: At::Place(p), ty: v.ty })?;
@@ -9673,7 +9673,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         }
         let t = self.temp(ty, e)?;
         let tp = self.place_of(t);
-        let made = self.b.aggregate(tp, &ops, self.span(e));
+        self.b.aggregate(tp, &ops, self.span(e));
         if ps.iter().any(|&p| self.callable_envs.contains_key(&self.info(p).local)) {
             let node = self.node(ty.ty, e)?;
             let order = if let PNode::Record(schema, _) = node {
@@ -13484,7 +13484,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         }
         let join = self.b.block();
         let unreachable = self.b.block();
-        let switch = self.switch_with_envs(p, &binds, self.span(e));
+        self.switch_with_envs(p, &binds, self.span(e));
 
         let val = Val { at: At::Place(p), ty: v.ty };
         // Exec order per arm: start, scope, bindings, guard, body, arm end; then the join.
@@ -14608,7 +14608,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
                 let p = self.as_place(v, x)?;
                 self.extend_root(p, init)?;
                 let (bind, eb) = (self.b.block(), self.b.block());
-                let switch = self.switch_with_envs(p, &[bind, eb], self.span(x));
+                self.switch_with_envs(p, &[bind, eb], self.span(x));
 
                 self.start_with_envs(eb);
                 // Exec: the else block (it diverges), then the bindings in `bind`.

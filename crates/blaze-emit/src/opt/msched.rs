@@ -2962,7 +2962,7 @@ mod tests {
 
     #[test]
     fn msched_hoists_loop_carried_recurrence_ahead_of_unrelated_alu() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::MacOs);
         let b_entry = func.new_block(false);
         let b_loop = func.new_block(true);
@@ -3161,7 +3161,7 @@ mod tests {
 
     #[test]
     fn msched_preserves_macro_op_fusion_and_single_live_vflag() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::MacOs);
         let b_loop = func.new_block(true);
         let b_exit = func.new_block(false);
@@ -3268,7 +3268,7 @@ mod tests {
 
     #[test]
     fn live_bank_counts_follow_bitmap_across_blocks_and_duplicate_edits() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_ssa(Os::MacOs);
         let gpr = func.alloc_vreg(VRegClass::Gpr64);
         for _ in 1..64 {
@@ -3322,7 +3322,7 @@ mod tests {
 
     #[test]
     fn nested_loops_mark_only_the_two_updates_feeding_latch_copies() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_ssa(Os::MacOs);
         let outer = func.new_block(true);
         let inner = func.new_block(true);
@@ -3368,7 +3368,7 @@ mod tests {
     /// assertion fail (and the analysis would see no successors, so no loop at all).
     #[test]
     fn msched_builds_cfg_and_takes_loop_membership_from_preds_not_layout() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_ssa(Os::MacOs);
         let v = func.alloc_vreg(VRegClass::Gpr64);
         let b_h = func.new_block(true);
@@ -3405,7 +3405,7 @@ mod tests {
     #[test]
     fn msched_handles_1000_inst_block_linearly() {
         const INST_COUNT: usize = 1000;
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::Linux);
         let b0 = func.new_block(false);
 
@@ -3540,7 +3540,7 @@ mod tests {
 
     #[test]
     fn msched_boosts_ssa_parallel_copy_loop_carried_vreg() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_ssa(Os::MacOs);
         let v_state = func.alloc_vreg(VRegClass::Gpr64);
         let v_next = func.alloc_vreg(VRegClass::Gpr64);
@@ -3714,7 +3714,7 @@ mod tests {
 
     #[test]
     fn msched_ssa_pressure_mode_prefers_vreg_killing_inst_above_threshold() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_ssa(Os::MacOs);
 
         // Allocate 22 live-in GPR VRegs + base pointer + loop-carried state & counter (> 20 GPR threshold).
@@ -3907,7 +3907,7 @@ mod tests {
 
     #[test]
     fn msched_critical_ssa_pressure_kills_vregs_before_pressure_increasing_recurrence() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_ssa(Os::MacOs);
 
         // Allocate 20 live-in GPR VRegs + base pointer + counter + 2 loop-body-local inputs
@@ -4100,7 +4100,7 @@ mod tests {
 
     #[test]
     fn msched_beam_improves_or_matches_greedy_makespan_on_hot_loop() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::MacOs);
         let b_loop = func.new_block(true);
         let b_exit = func.new_block(false);
@@ -4344,7 +4344,7 @@ mod tests {
         assert!(cal.macro_fuse_cmp_br);
         assert!(cal.macro_fuse_adrp_add);
 
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::MacOs);
         let b0 = func.new_block(false);
         let b1 = func.new_block(false);
@@ -4496,7 +4496,7 @@ mod tests {
 
     #[test]
     fn msched_128_inst_window_hoists_recurrence_past_index_64() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::MacOs);
         let b_loop = func.new_block(true);
         let b_exit = func.new_block(false);
@@ -4663,7 +4663,7 @@ mod tests {
 
     #[test]
     fn msched_pre_ra_schedules_base_mem_op_before_ptr_step_add_imm() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_ssa(Os::MacOs);
         let v_ptr = func.alloc_vreg(VRegClass::Gpr64);
         let v_next = func.alloc_vreg(VRegClass::Gpr64);
@@ -4750,7 +4750,7 @@ mod tests {
 
     #[test]
     fn msched_pre_ra_defers_add_reg_ptr_step_until_unscheduled_store_issues() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_ssa(Os::MacOs);
         let v_ptr = func.alloc_vreg(VRegClass::Gpr64);
         let v_off = func.alloc_vreg(VRegClass::Gpr64);
@@ -4823,7 +4823,7 @@ mod tests {
         assert_eq!(ft.load_ports(), 3);
         assert_eq!(ft.store_ports(), 2);
 
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::MacOs);
         let b_loop = func.new_block(true);
         let b_exit = func.new_block(false);

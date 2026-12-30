@@ -925,7 +925,7 @@ fn retain_warm_delta(
             return Ok(false);
         }
         let added = [lent.index(&pins[..remaining]).map_err(OwnError::OptStore)?];
-        let alloc = *lent.alloc();
+        let _unused = *lent.alloc();
         let mut indexes = GuardedVec::with_capacity(raw.len() + 1);
         for &id in raw {
             indexes.push(CasKey(ContentId(id)));
@@ -4869,7 +4869,6 @@ fn drain_tiered_effects<'r, 'a, 'm, 't, F, P, D>(
     pool: &mut P,
     dock: &mut D,
     tier_table: &mut SymbolTierTable<'t>,
-    opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
     blzlir_cas_keys: &mut CapVec<CasKey>,
 ) -> Result<(), LoopError>
 where
@@ -5324,8 +5323,7 @@ where
                    blzlir_cas_keys: &mut CapVec<CasKey>| -> Result<(), LoopError> {
         drain_tiered_effects(
             turn, state, run_start, child, channel, bounds, needs, lazy, out, lent, isa, machine,
-            jit_config, pool, dock, tier_table, opt_cas_keys,
-            blzlir_cas_keys
+            jit_config, pool, dock, tier_table, blzlir_cas_keys
         )
     };
 
@@ -5688,8 +5686,7 @@ where
                                 let (_, up) = TierUpUp::decode(item)
                                     .map_err(|why| LoopError::Parent(ParentError::Wire(why)))?;
                                 let mut mark_executed = |symbol: WireSymbol,
-                                                         needs: &mut Needs<'a>,
-                                                         table: &SymbolTierTable<'t>| {
+                                                         needs: &mut Needs<'a>| {
                                     let promoted = needs.mark_executed(ExecutedSym(symbol)).map_err(LoopError::Parent)?;
                                     if promoted {
                                         lazy.note_executed_speculative();
@@ -5713,14 +5710,14 @@ where
                                                 continue;
                                             }
                                             if let Some(sym) = needs.slot_symbol(slot) {
-                                                mark_executed(sym, needs, tier_table)?;
+                                                mark_executed(sym, needs)?;
                                                 tier_table.record_heat(sym.0, calls);
                                             }
                                         }
                                     }
                                     TierUpUp::Request(req) => {
                                         let sym = req.symbol.0;
-                                        mark_executed(req.symbol, needs, tier_table)?;
+                                        mark_executed(req.symbol, needs)?;
                                         tier_table.record_heat(sym, TIER_UP_CALL_THRESHOLD);
                                         request_tier_up(
                                             sym, TierUpTrigger::Runtime(req.slot, pool.runtime_lowering()), msg_now_ns,
@@ -5732,7 +5729,7 @@ where
                                     }
                                     TierUpUp::OsrRequest { slot, symbol, header, loop_depth, urgency: _ } => {
                                         let sym = symbol.0;
-                                        mark_executed(symbol, needs, tier_table)?;
+                                        mark_executed(symbol, needs)?;
                                         tier_table.record_heat(sym, TIER_UP_CALL_THRESHOLD);
                                         state.sched
                                             .step(

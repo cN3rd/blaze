@@ -98,7 +98,6 @@ pub(crate) fn acquire_session_lease(
     pid: u32,
     nonce: u64,
     opened_ns: u64,
-    alloc: StoreAlloc,
 ) -> Result<SessionLease, CliError> {
     let leaf = std::format!("session-{pid}-{nonce:016x}.lease");
     let locks = blaze_dir.join(STORE_LOCKS_DIR);
@@ -444,7 +443,6 @@ impl BgGc {
     pub(crate) fn detached(
         home: Option<crate::store::HomeRoot<'_>>,
         max_store_bytes: Option<u64>,
-        alloc: StoreAlloc,
     ) -> BgGc {
         if cfg!(test) {
             return BgGc::None;

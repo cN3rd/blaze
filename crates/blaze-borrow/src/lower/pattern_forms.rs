@@ -272,7 +272,7 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
             blocks.push(self.b.block());
         }
         let join = self.b.block();
-        let s = self.b.switch(place, &blocks, self.pat_span(p));
+        self.b.switch(place, &blocks, self.pat_span(p));
         // Edge `i` is alternative `i` matched: the linearity check narrows by it (linear.rs).
         // The work list pops last first: alternative 1's start, its pattern, its goto, then
         // alternative 2's, .., then the join.

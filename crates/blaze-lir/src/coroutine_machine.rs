@@ -521,7 +521,7 @@ pub fn split_machine_with_plant(
     }
 
     // 4. Extract exact state-to-state transition graph via bounded iterative CFG walks.
-    let graph_arena = split.poll().allocator();
+    split.poll().allocator();
     let edges = extract_edges(&body, shape, &suspends)?;
     let graph = MachineGraphSummary {
         points: split.layout().points,

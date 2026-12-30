@@ -7053,11 +7053,11 @@ mod tests {
         }
 
         let (ref_ovf, _) = compile_via_func_sink(emit_overflow_mix);
-        let dir_ovf = compile_via_direct_sink(emit_overflow_mix);
+        let _dir_ovf = compile_via_direct_sink(emit_overflow_mix);
         let (ref_sr, _) = compile_via_func_sink(emit_sat_rot_mix);
-        let dir_sr = compile_via_direct_sink(emit_sat_rot_mix);
+        let _dir_sr = compile_via_direct_sink(emit_sat_rot_mix);
         let (ref_fm, _) = compile_via_func_sink(emit_fp_minmax);
-        let dir_fm = compile_via_direct_sink(emit_fp_minmax);
+        let _dir_fm = compile_via_direct_sink(emit_fp_minmax);
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         #[expect(unsafe_code, reason = "native ARM64 JIT verification of overflow, sat, rotate, float minmax")]

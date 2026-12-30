@@ -186,7 +186,7 @@ pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_>, io: &mut I, wait_mos
                 io.cancel(ask);
             }
             Effect::Local { unit } => {
-                let grant = machine.alloc();
+                machine.alloc();
                 let mut archive = Vec::new();
                 let found = match machine.unit(unit) {
                     Unit::Crate { name, version, .. } => {

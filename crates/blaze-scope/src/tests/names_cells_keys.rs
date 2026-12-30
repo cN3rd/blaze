@@ -51,7 +51,7 @@ impl CellSink for Twin<'_> {
 /// printing `NAMES KEYS: lookups N, distinct M, keys derived M (floor M, ratio 1.00)`.
 #[test]
 fn a_lookup_derives_no_key_and_a_distinct_read_one() {
-    let erased = crate::resolve::ScopeStorage::default();
+    crate::resolve::ScopeStorage::default();
     let before = Side::solve(&BEFORE);
     let world = RecordNames::new(&before.keys, Borrowed(&before.bytes));
     // ONE log over every walk: the repeats a task's many paths make through few scopes.
@@ -101,7 +101,7 @@ fn a_lookup_derives_no_key_and_a_distinct_read_one() {
 /// [`cell_key`]'s; the module and the namespace keep reads of one name apart.
 #[test]
 fn the_memo_keys_each_read_once_and_equal() {
-    let erased = crate::resolve::ScopeStorage::default();
+    crate::resolve::ScopeStorage::default();
     let mut memo = BindingKeys::new();
     let modules = [ItemKey(ContentId([1; 32])), ItemKey(ContentId([2; 32]))];
     let names = ["Vec", "Ve", "", "a\u{e9}b", "String", "x"];

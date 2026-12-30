@@ -668,7 +668,7 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
 fn emergency_foreground_fold_survives_crashes_at_every_cut() {
     use super::core::{Plain, ROOT_LIFE_NS};
 
-    let root = test_root();
+    test_root();
     {
         let ceiling =
             must_ok(u32::try_from(Plain::<&Global>::AUTO_TIER_MERGE_FG), "tier threshold fits u32");

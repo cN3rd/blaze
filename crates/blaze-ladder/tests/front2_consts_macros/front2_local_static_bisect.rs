@@ -125,7 +125,7 @@ fn local_static_bisect() {
                     }
                 };
                 let crates = inputs.crates();
-                let names_frame = blaze_ladder::front2::locals::LocalSources::default();
+                blaze_ladder::front2::locals::LocalSources::default();
                 let names = match inputs.resolve(&crates) {
                     Ok(n) => n,
                     Err(e) => {

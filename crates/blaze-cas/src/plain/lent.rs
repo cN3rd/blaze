@@ -1479,7 +1479,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
             kept_held,
             order,
         } = buffers;
-        let alloc = alloc.clone();
+        let _unused = alloc.clone();
         // The lengths were checked before publication. Borrow one linear chunk at a time.
         let mut index = 0;
         while let (Some(chunk), Some(&was_lent)) = (chunks.get_mut(index), lent.get(index)) {
@@ -1944,7 +1944,7 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
         if inner.uncommitted_bytes > 0 || inner.committed < inner.buffers.order.len() || !inner.puts.is_empty() {
             return 0;
         }
-        let alloc = inner.buffers.alloc.clone();
+        let _unused = inner.buffers.alloc.clone();
         let mut reclaimed = 0usize;
         let mut i = 0usize;
         while i < inner.buffers.kept_arenas.len() {

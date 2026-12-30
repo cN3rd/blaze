@@ -1965,10 +1965,10 @@ fn cells_of<'a>(
     let exports_id = exports_digest(exports);
     if !record.reads.iter().any(|(read, _)| read.kind == Kind::Surface) {
         let mut defines: SVec<(Cell, ContentId)> = sized(2 + usize::from(api_digest.is_some()))?;
-        EngineCheckError::push(&mut defines, (WHOLE, record.out), WHAT)?;
-        EngineCheckError::push(&mut defines, (EXPORTS, exports_id), WHAT)?;
+        EngineCheckError::push(&mut defines, (WHOLE, record.out))?;
+        EngineCheckError::push(&mut defines, (EXPORTS, exports_id))?;
         if let Some(id) = api_digest {
-            EngineCheckError::push(&mut defines, (API_SHARD, id), WHAT)?;
+            EngineCheckError::push(&mut defines, (API_SHARD, id))?;
         }
         return Ok((defines, exports_id));
     }
@@ -2001,11 +2001,11 @@ fn cells_of<'a>(
     let d189_cells = if d189.is_some() { 3usize } else { 0usize };
     // WHOLE, CELLS, EXPORTS, then one cell a row of `table`, Pillar #4 `InterfaceCell`s, and D189 cells.
     let mut defines: SVec<(Cell, ContentId)> = sized(3 + table.len() / row + iface_rows + d189_cells + usize::from(api_digest.is_some()))?;
-    EngineCheckError::push(&mut defines, (WHOLE, record.out), WHAT)?;
-    EngineCheckError::push(&mut defines, (CELLS, ContentId::of(CELLS_DOMAIN, table)), WHAT)?;
-    EngineCheckError::push(&mut defines, (EXPORTS, exports_id), WHAT)?;
+    EngineCheckError::push(&mut defines, (WHOLE, record.out))?;
+    EngineCheckError::push(&mut defines, (CELLS, ContentId::of(CELLS_DOMAIN, table)))?;
+    EngineCheckError::push(&mut defines, (EXPORTS, exports_id))?;
     if let Some(id) = api_digest {
-        EngineCheckError::push(&mut defines, (API_SHARD, id), WHAT)?;
+        EngineCheckError::push(&mut defines, (API_SHARD, id))?;
     }
     let mut last: Option<[u8; 16]> = None;
     for bytes in table.chunks_exact(row) {
@@ -2024,7 +2024,7 @@ fn cells_of<'a>(
         if key[1..] == [0u8; 15] {
             return Err(EngineCheckError::CellTable { task: name, what: "holds a key equal to one of the engine's own cells" });
         }
-        EngineCheckError::push(&mut defines, (Cell(key), blaze_scope::names_cells::expand_digest(digest)), WHAT)?;
+        EngineCheckError::push(&mut defines, (Cell(key), blaze_scope::names_cells::expand_digest(digest)))?;
     }
     if let Some(iface) = iface_bytes.as_ref() {
         for bytes in iface.chunks_exact(row) {
@@ -2035,21 +2035,19 @@ fn cells_of<'a>(
             if key[1..] == [0u8; 15] {
                 return Err(EngineCheckError::CellTable { task: name, what: "holds an interface cell equal to one of the engine's own cells" });
             }
-            EngineCheckError::push(&mut defines, (Cell(key), blaze_scope::names_cells::expand_digest(digest)), WHAT)?;
+            EngineCheckError::push(&mut defines, (Cell(key), blaze_scope::names_cells::expand_digest(digest)))?;
         }
     }
     if let Some(sidecar) = d189 {
         EngineCheckError::push(
             &mut defines,
             (d189_body_cell(blaze_scope::held_bodies_record::BodySection::HeldBodies), sidecar.held_bodies_digest),
-            WHAT,
         )?;
         EngineCheckError::push(
             &mut defines,
             (d189_body_cell(blaze_scope::held_bodies_record::BodySection::Tree), sidecar.tree_record_digest),
-            WHAT,
         )?;
-        EngineCheckError::push(&mut defines, (d189_effect_items_cell(), sidecar.effect_items_key), WHAT)?;
+        EngineCheckError::push(&mut defines, (d189_effect_items_cell(), sidecar.effect_items_key))?;
     }
     defines.sort_unstable_by_key(|(cell, _)| *cell);
     defines.dedup_by_key(|(cell, _)| *cell);

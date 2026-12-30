@@ -388,7 +388,7 @@ pub fn instrument_fuel(
     let FuelPolicy::Enabled(config) = policy else {
         return Ok(FuelReport::DISABLED);
     };
-    let alloc = *func.allocator();
+    let _unused = *func.allocator();
     let (rebuilt, report) = instrument_fuel_view(func.view(), config)?;
     *func = rebuilt;
     Ok(report)

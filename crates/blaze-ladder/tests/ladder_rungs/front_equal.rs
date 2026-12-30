@@ -410,7 +410,7 @@ fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str
 }
 
 /// Every `x0-*` twin rung, in name order, with its files, edition and overflow setting.
-fn each_twin(w: &World, mut each: impl FnMut(&str, &[SourceFile<'_>], &str, OverflowChecks) -> bool) {
+fn each_twin(mut each: impl FnMut(&str, &[SourceFile<'_>], &str, OverflowChecks) -> bool) {
     let front2 = rungs::ladder().join("front2");
     for rung in rungs::x::x_rungs(&front2) {
         if rungs::x::family(&rung) != "twin" {
@@ -880,7 +880,7 @@ fn plain(x: Plain) -> Plain { x }
 fn answer_alike() {
     let w = world();
     let mut total = Total::default();
-    each_twin(&w, |rung, files, edition, overflow| {
+    each_twin(|rung, files, edition, overflow| {
         total.add(&compare_one(&w, rung, files, edition, overflow, Plant::No));
         true
     });
@@ -903,7 +903,7 @@ fn answer_alike() {
 fn planted_abi_caught() {
     let w = world();
     let mut caught: Option<(ItemKey, Tally)> = None;
-    each_twin(&w, |rung, files, edition, overflow| {
+    each_twin(|rung, files, edition, overflow| {
         let o = compare_one(&w, rung, files, edition, overflow, Plant::FirstAbi);
         match o.planted {
             Some(key) => {

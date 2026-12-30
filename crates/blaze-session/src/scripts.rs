@@ -1194,7 +1194,7 @@ impl<'a> CommandProbes<'a> {
     pub(crate) fn sdk(&self) -> Result<blaze_apple_sdk::Sdk<'a>, blaze_apple_sdk::SdkRefused<'a>> { self.sdk }
 
     pub(crate) fn fs_root(&self) -> Result<PathBuf, ProbeSetupError> {
-        let shared = self.shared();
+        self.shared();
         match self.inner.fs_root.get_or_init(|| {
             let home = self.env.home_root().ok_or_else(|| ProbeSetupError::from_str(
                 ProbeErrorKind::NativeRunOpen, "BLAZE_HOME and HOME are not set: cannot open filesystem root"
@@ -1209,7 +1209,7 @@ impl<'a> CommandProbes<'a> {
     }
 
     pub(crate) fn native_run(&self, workers: u32) -> Result<Arc<SharedNativeRun>, ProbeSetupError> {
-        let shared = self.shared();
+        self.shared();
         let root = self.fs_root()?;
         match self.inner.native_run.get_or_init(|| open_native_run(self.env, self.sdk, workers, root, true)) {
             Ok(run) => Ok(Arc::clone(run)),
@@ -1220,7 +1220,7 @@ impl<'a> CommandProbes<'a> {
     pub(crate) fn native_run_for_script(&self, workers: u32, can_skip_clang_shelf: bool) -> Result<Arc<SharedNativeRun>, ProbeSetupError> {
         if let Some(Ok(run)) = self.inner.native_run.get() { return Ok(Arc::clone(run)); }
         if can_skip_clang_shelf && self.env.home_root().is_some_and(|hr| !clang_shelf_dir_present(&hr.store_dir(), crate::graph::TRIPLE)) {
-            let shared = self.shared();
+            self.shared();
             let root = self.fs_root()?;
             return match self.inner.safe_native_run.get_or_init(|| open_native_run(self.env, self.sdk, workers, root, false)) {
                 Ok(run) => Ok(Arc::clone(run)),
@@ -1248,7 +1248,7 @@ impl<'a> CommandProbes<'a> {
     }
 
     pub(crate) fn rustc_probes(&self, producers: Option<&blaze_ids::producer::Producers>) -> Result<Option<blaze_proc_macro::script_probes::ScriptProbes>, ProbeSetupError> {
-        let shared = self.shared();
+        self.shared();
         let slot = self.inner.rustc_probes.get_or_init(|| {
             let Some(home_root) = self.env.home_root() else { return Ok(None) };
             let default_producers;
@@ -1270,7 +1270,7 @@ impl<'a> CommandProbes<'a> {
     }
 
     pub(crate) fn spawn_setting(&self) -> Result<&'a SpawnSetting, ProbeSetupError> {
-        match self.inner.spawn_setting.get_or_init(|| open_spawn_setting(self.env)) {
+        match self.inner.spawn_setting.get_or_init(|| open_spawn_setting()) {
             Ok(setting) => Ok(setting),
             Err(why) => Err(why.duplicate()),
         }
@@ -1588,8 +1588,7 @@ fn open_native_run(
 }
 
 fn open_spawn_setting(
-    env: &FetchEnv<'_>,
-) -> Result<SpawnSetting, ProbeSetupError> {
+    ) -> Result<SpawnSetting, ProbeSetupError> {
     blaze_proc_macro::fact_pins::command_spawn_setting(crate::graph::TRIPLE).map_err(|error| {
         let mut msg = String::new();
         let _ = core::fmt::Write::write_fmt(
@@ -2517,7 +2516,7 @@ pub(crate) fn admit_reads_with_probes(
     status: Option<crate::engine_script_reads::StatusView>,
     cells: &mut crate::engine_script_reads::ReadList,
 ) -> Result<(), AdmitError> {
-    let result_alloc = *cells.allocator();
+    let _unused = *cells.allocator();
     if let Some(extra) = observed.get(READS_CAP) {
         let subject = extra.subject.strip_prefix("read-limit:").unwrap_or(&extra.subject);
         return Err(AdmitError::Unkept(NoCell::TooMany { reads: READS_CAP + 1, subject: Subject::from(subject) }));

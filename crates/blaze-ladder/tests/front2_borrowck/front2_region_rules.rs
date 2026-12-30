@@ -729,7 +729,7 @@ fn main() {}
     // Deep supertrait chain (> 64 states, e.g. 70 levels): traverses past 64 and resolves `'e`.
     use core::fmt::Write as _;
     use std::string::String as CapString;
-    let bump = &blaze_scope::resolve::ScopeStorage::default();
+    let _unused = &blaze_scope::resolve::ScopeStorage::default();
     let mut deep = CapString::new();
     crate::must_ok(deep.write_str("trait S0<'a>: 'a {}\n"), "supertrait root");
     for i in 1..=70 {

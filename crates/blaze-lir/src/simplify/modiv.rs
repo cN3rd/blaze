@@ -452,7 +452,7 @@ pub fn reduce_mod_ivs(
     candidates.sort_unstable();
     {
         let allocator = alloc;
-        (|balloc| {
+        (|| {
             let info = ValueInfo::analyze(view);
             let analysis = Analysis {
                 view,
@@ -515,7 +515,7 @@ pub fn reduce_mod_ivs(
                 }
             }
             Ok::<(), SimplifyError>(())
-        })(&allocator)
+        })()
     }?;
     if stats.rem_reduced == 0 {
         return Ok(unchanged());

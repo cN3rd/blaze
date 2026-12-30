@@ -3710,7 +3710,7 @@ pub fn auto_vectorize_loops_with_width(
     }
     {
         let allocator = alloc;
-        (|balloc| {
+        (|| {
             let mut vi: Option<ValueInfo<'_>> = None;
             let (vec_plan, scan_plan) = {
                 let inst_block = super::dce::scratch_owners(&view);
@@ -6193,7 +6193,7 @@ pub fn auto_vectorize_loops_with_width(
             )?;
             verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
             Ok(VectorizeOutput { func, stats: VectorizeStats { loops_vectorized: 1 } })
-        })(&allocator)
+        })()
     }
 }
 
@@ -6329,7 +6329,7 @@ pub fn vectorize_iv_div_loops(
     const U32_FAST_MAX: u64 = 1u64 << 30;
     let found: Option<(IvDivPlan<'_>, bool)> = {
         let allocator = alloc;
-        (|balloc| {
+        (|| {
             let mut vi: Option<ValueInfo<'_>> = None;
             let mut found: Option<IvDivPlan<'_>> = None;
             // Each accepted body has exactly one predecessor and is visited once.
@@ -6832,7 +6832,7 @@ pub fn vectorize_iv_div_loops(
                 return None;
             }
             Some((plan, can_use_4xi32))
-        })(&allocator)
+        })()
     };
 
     let Some((plan, can_use_4xi32)) = found else {

@@ -6506,7 +6506,6 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         &self,
         root_key: LibKey,
         root_lts: &[Slot],
-        s: &mut RegionSink,
         _r: Range,
     ) -> Result<Result<TraitDefaultBound, RegionRefusal>, Why> {
         let mut resolved_traits = CapVec::<(LibKey, usize, usize)>::new();
@@ -7031,7 +7030,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                         }
                                     }
                                 }
-                                match self.trait_object_default_bound(found.key, &sub_lt_slots, s, r)? {
+                                match self.trait_object_default_bound(found.key, &sub_lt_slots, r)? {
                                     Ok(TraitDefaultBound::Unique(SlotKind::Static)) => extra_has_static = true,
                                     Ok(TraitDefaultBound::Unique(k)) => match extra_unique {
                                         None => extra_unique = Some(k),
@@ -7081,7 +7080,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                     }
                                 }
                             }
-                            match self.trait_object_default_bound(found.key, &sub_lt_slots, s, r)? {
+                            match self.trait_object_default_bound(found.key, &sub_lt_slots, r)? {
                                 Ok(TraitDefaultBound::Unique(SlotKind::Static)) => extra_has_static = true,
                                 Ok(TraitDefaultBound::Unique(k)) => match extra_unique {
                                     None => extra_unique = Some(k),
@@ -7768,7 +7767,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DeclaredCount, r)));
         }
         let own_lts_slice = lt_pool.as_slice().get(..own_lt_len).unwrap_or(&[]);
-        let own = match self.trait_object_default_bound(found_key, own_lts_slice, s, r)? {
+        let own = match self.trait_object_default_bound(found_key, own_lts_slice, r)? {
             Ok(TraitDefaultBound::Unique(kind)) => Slot::quiet(kind),
             Ok(TraitDefaultBound::None) => Slot::quiet(SlotKind::ObjectDefault(r)),
             Ok(TraitDefaultBound::Ambiguous) => return Ok(Err(RegionRefusal::ObjectDefault { at: r })),
@@ -8350,7 +8349,7 @@ mod const_tests {
 
     #[test]
     fn array_expressions_and_evaluated_lengths_share_target_bounds() {
-        let alloc = crate::front2::tables::head_tests::a();
+        crate::front2::tables::head_tests::a();
         let mut tys = PortableTys::new();
         let usize_node = PNode::Uint(tc::UintTy::Usize);
         let usize_ty = crate::must_ok(tys.intern(usize_node), "usize");
@@ -8382,7 +8381,7 @@ mod const_tests {
         use crate::front2::tables::head_tests::{a, world_of};
         let (names, _, _) = world_of("#![no_std]\npub const N: u8 = 3;\npub const LEN: usize = 3;\n");
         let module = crate::must_some(NamesSource::root_module(names, 0), "app");
-        let alloc = a();
+        a();
         let mut tys = PortableTys::new();
         let usize_node = PNode::Uint(tc::UintTy::Usize);
         let u8_node = PNode::Uint(tc::UintTy::U8);

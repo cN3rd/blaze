@@ -2837,7 +2837,7 @@ mod par_tests {
 
     #[test]
     fn digest_cannot_certify_overlapping_payloads() {
-        let root = test_root();
+        test_root();
         with_test_segment(&[16, 16], 1, |entries, payloads, pads, index_at| {
             // A carry can put the second key first in the payload area.
             let mut rows = [entries[0], entries[1]];

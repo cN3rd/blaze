@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn copy_ground_sparse_copies_high_index_and_shared_subtrees() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut from = PortableTys::new();
         let empty = from.intern_list(&[]).ok().unwrap_or_else(|| unreachable!());
         for i in 0..2048u128 {
@@ -612,7 +612,7 @@ mod tests {
 
     #[test]
     fn needs_push_dedups_in_insertion_order() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut needs = Needs::new();
         let item = ConstNeed::Item(ItemKey(7));
         let promo_a = ConstNeed::Promoted { owner: ItemKey(1), borrow: ExprId(10) };

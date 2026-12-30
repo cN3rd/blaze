@@ -539,7 +539,7 @@ impl<'m> PlainPlace<'m> {
             return Ok(0);
         }
         let tag = ReservedTag::Drive.tag();
-        let alloc = *lent.alloc();
+        let _unused = *lent.alloc();
         let mut with_crc = { Vec::with_capacity(items.len()) };
         if items.len() >= 32 && par.workers() > 1 {
             let mut crcs = { Vec::with_capacity(items.len()) };
@@ -649,7 +649,7 @@ impl<'m> PlainPlace<'m> {
         if self.plant == PlacePlant::ForgetsPin {
             return Ok(Rooted::new(CasKey(blaze_ids::ContentId([0; 32]))));
         }
-        let alloc = *self.lent.alloc();
+        let _unused = *self.lent.alloc();
         let mut cas = { Vec::with_capacity(keys.len()) };
         cas.extend(keys.iter().map(|key| CasKey(key.0)));
         Ok(Rooted::new(self.lent.root_for(name, cas.as_slice(), ROOT_LIFE_NS)?))
@@ -665,7 +665,7 @@ impl<'m> PlainPlace<'m> {
         if self.plant == PlacePlant::ForgetsPin {
             return Ok(Rooted::new(CasKey(blaze_ids::ContentId([0; 32]))));
         }
-        let alloc = *self.lent.alloc();
+        let _unused = *self.lent.alloc();
         let mut cas = { Vec::with_capacity(keys.len()) };
         cas.extend(keys.iter().map(|key| CasKey(key.0)));
         let mut indexes = { Vec::with_capacity(owners.len().saturating_add(1)) };
@@ -699,7 +699,7 @@ impl<'m> PlainPlace<'m> {
     /// The index of the records `owner` was put with, filed beside it (blaze-cas
     /// `Plain::index_beside`): put with its owner, before any root names it.
     pub(crate) fn index_beside(&self, owner: Key, keys: &[Key]) -> Result<CasKey, PlaceError> {
-        let alloc = *self.lent.alloc();
+        let _unused = *self.lent.alloc();
         let mut cas = { Vec::with_capacity(keys.len()) };
         cas.extend(keys.iter().map(|key| CasKey(key.0)));
         Ok(self.lent.index_beside(CasKey(owner.0), cas.as_slice())?)

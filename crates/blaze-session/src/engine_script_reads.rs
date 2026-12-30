@@ -369,7 +369,7 @@ pub(crate) fn collect_reads<'s>(
     view: Option<StatusView>,
     cells: &mut ReadList,
 ) -> Result<(), NoCell> {
-    let alloc = *cells.allocator();
+    let _unused = *cells.allocator();
     for (at, (subject, digest)) in reads.enumerate() {
         check_count(at, subject)?;
         let (kind, path) = observed(subject, digest)?;
@@ -567,7 +567,7 @@ pub(crate) fn keep_rows_with<'r>(
     stamp_of: impl Fn(ReadKind, &str, ContentId) -> Option<Stamp>,
     out: &mut Rows,
 ) {
-    let alloc = *out.rows.allocator();
+    let _unused = *out.rows.allocator();
     let mut fresh_unique: std::collections::BTreeMap<(ReadKind, &'r str), ContentId, _> =
         std::collections::BTreeMap::new();
     for (kind, path, answer) in fresh_scripts {

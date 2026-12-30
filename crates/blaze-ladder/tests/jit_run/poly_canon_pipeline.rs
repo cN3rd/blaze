@@ -121,7 +121,7 @@ struct Fixture {
 }
 
 fn fixture(text: &str) -> Fixture {
-    let a = alloc();
+    alloc();
     let files = [(String::from(ROOT), String::from(text))];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "poly", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
@@ -143,7 +143,7 @@ fn fixture(text: &str) -> Fixture {
 }
 
 fn reader(f: &Fixture) -> NamesRecords<'static> {
-    let a = alloc();
+    alloc();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));

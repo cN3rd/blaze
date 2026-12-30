@@ -170,7 +170,7 @@ unsafe fn call_regs(exec: &Executable, regs: [u64; 4]) -> u64 {
 
 #[test]
 fn x64_add_runs_on_hardware() {
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -191,7 +191,7 @@ fn x64_add_runs_on_hardware() {
 
 #[test]
 fn x64_fast_tier_streams_parallel_phi_swaps() {
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64); 3], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -235,7 +235,7 @@ fn x64_fast_tier_streams_parallel_phi_swaps() {
 #[test]
 fn x64_fast_switch_selects_edge_arguments_and_exact_bulk_tails() {
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let params = [Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)];
     let sig = b.sig(Conv::SysV64, Variadic::No, &params, &[Param::of(Ty::I64)]);
@@ -276,7 +276,7 @@ fn x64_fast_switch_selects_edge_arguments_and_exact_bulk_tails() {
 #[test]
 fn x64_ptr_add_sign_extends_after_narrow_shifts() {
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I8)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -321,7 +321,7 @@ fn x64_ptr_add_sign_extends_after_narrow_shifts() {
 #[test]
 fn x64_tbl_idioms_require_byte_shuffle_and_a_single_table() {
     use blaze_lir::{IntCond, builder::MemAttrs};
-    let alloc = test_alloc();
+    test_alloc();
     for mask in [15u128, 63] {
         let mut b = Builder::<Full>::new(64);
         let params = [Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)];
@@ -382,7 +382,7 @@ fn x64_tbl_idioms_require_byte_shuffle_and_a_single_table() {
 #[test]
 fn x64_leaf_guard_returns_before_saving_registers() {
     use blaze_lir::{IntCond, builder::MemAttrs, func::SlotKind};
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -420,7 +420,7 @@ fn x64_leaf_guard_returns_before_saving_registers() {
 
 #[test]
 fn x64_float_predicates_match_lir_on_ordered_and_unordered_inputs() {
-    let alloc = test_alloc();
+    test_alloc();
     for ty in [Ty::F32, Ty::F64] {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(ty); 2], &[Param::of(Ty::I64)]);
@@ -495,7 +495,7 @@ fn x64_scalar_minmax_quiets_signaling_nans() {
         }
     }
 
-    let alloc = test_alloc();
+    test_alloc();
     for ty in [Ty::F32, Ty::F64] {
         for op in [Op::FminNum, Op::FmaxNum, Op::Fminimum, Op::Fmaximum] {
             let mut b = Builder::<Full>::new(64);
@@ -559,7 +559,7 @@ fn x64_unary_rounding_matches_ieee_at_ties_and_adjacent_values() {
         (Op::Ftrunc, f32::trunc, f64::trunc),
         (Op::Nearest, f32::round_ties_even, f64::round_ties_even),
     ];
-    let alloc = test_alloc();
+    test_alloc();
     for features in [0, Machine::AVX2] {
         let machine = Machine { features, ..LINUX_X64 };
         for ty in [Ty::F32, Ty::F64] {
@@ -616,7 +616,7 @@ fn x64_unary_rounding_matches_ieee_at_ties_and_adjacent_values() {
 #[test]
 fn x64_sysv_va_start_and_va_arg_cross_both_register_limits() {
     use blaze_lir::{IntCond, builder::MemAttrs, func::SlotKind};
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::Yes, &[Param::of(Ty::PTR), Param::of(Ty::F64)], &[]);
     b.set_signature(sig);
@@ -683,7 +683,7 @@ fn x64_sysv_va_start_and_va_arg_cross_both_register_limits() {
 /// the evaluator: two words copied through a stack slot, their xor plus the compare.
 #[test]
 fn x64_bulk_memory_calls_match_evaluator() {
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -736,7 +736,7 @@ fn x64_bulk_memory_calls_match_evaluator() {
 
 /// Runs `f(x, y) -> i64` on x86-64 and in the evaluator for each pair, asserting they agree.
 fn agrees_on(f: &blaze_lir::Func, what: &str, pairs: &[(u64, u64)], width: u32) {
-    let alloc = test_alloc();
+    test_alloc();
     let emitted = Optimizer::standalone()
         .emit(must_ok(verify(f.view())), &NoNames, LINUX_X64)
         .unwrap_or_else(|e| panic!("{what}: emit: {e:?}"));
@@ -778,7 +778,7 @@ fn edge_pairs(width: u32) -> alloc::vec::Vec<(u64, u64)> {
 /// would lose the top bit, so the value xor (flag ? a constant : 0).
 #[test]
 fn x64_overflow_ops_match_evaluator() {
-    let alloc = test_alloc();
+    test_alloc();
     let ops = [Op::UaddOverflow, Op::SaddOverflow, Op::UsubOverflow, Op::SsubOverflow, Op::UmulOverflow, Op::SmulOverflow];
     for (width, ty) in [(8u32, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let pairs = edge_pairs(width);
@@ -808,7 +808,7 @@ fn x64_overflow_ops_match_evaluator() {
 /// The saturating ops at each width against the evaluator, on edge values.
 #[test]
 fn x64_saturating_ops_match_evaluator() {
-    let alloc = test_alloc();
+    test_alloc();
     for (width, ty) in [(8u32, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let pairs = edge_pairs(width);
         for op in [Op::UaddSat, Op::SaddSat, Op::UsubSat, Op::SsubSat] {
@@ -831,7 +831,7 @@ fn x64_saturating_ops_match_evaluator() {
 /// Nine integer parameters: the last three come from the caller's stack (`[rbp + 16 + 8k]`).
 #[test]
 fn x64_stack_parameters_are_read() {
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let params = [Param::of(Ty::I64); 9];
     let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::I64)]);
@@ -882,7 +882,7 @@ fn rmw_model(kind: blaze_lir::AtomicRmw, old: u64, v: u64, width: u32) -> u64 {
 #[test]
 fn x64_atomics_match_model() {
     use blaze_lir::{AtomicRmw, Ordering};
-    let alloc = test_alloc();
+    test_alloc();
     let seq = Flags::NONE.with_ordering(Ordering::SeqCst);
     for (width, ty) in [(1u32, Ty::I1), (8, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let attrs = blaze_lir::builder::MemAttrs::aligned(3);
@@ -966,7 +966,7 @@ fn x64_atomics_match_model() {
 
 #[test]
 fn x64_opt_matches_evaluator_across_random_lir_programs() {
-    let alloc = test_alloc();
+    test_alloc();
     let compared = core::cell::Cell::new(0u32);
     let skipped = core::cell::Cell::new(0u32);
 
@@ -1027,7 +1027,7 @@ fn x64_opt_matches_evaluator_across_random_lir_programs() {
 #[test]
 fn x64_i128_ops_match_evaluator() {
     use blaze_lir::flags::IntCond;
-    let alloc = test_alloc();
+    test_alloc();
     enum Kind {
         Op(Op),
         Cmp(IntCond),
@@ -1115,7 +1115,7 @@ fn x64_i128_ops_match_evaluator() {
 
 #[test]
 fn x64_i128_switch_compares_both_words() {
-    let alloc = test_alloc();
+    test_alloc();
     let low = 0x0123_4567_89ab_cdef_u64;
     let high = 0xfedc_ba98_7654_3210_u64;
     let combined = (u128::from(high) << 64) | u128::from(low);
@@ -1204,7 +1204,7 @@ fn x64_i128_switch_compares_both_words() {
 fn x64_i128_load_store_across_disp32_limit() {
     use blaze_lir::builder::MemAttrs;
 
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
@@ -1241,7 +1241,7 @@ fn x64_i128_load_store_across_disp32_limit() {
 fn x64_shuffle_matches_rule() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     for (elem, lanes) in [(Scalar::I8, 16u32), (Scalar::I16, 8), (Scalar::I32, 4), (Scalar::I64, 2)] {
         let ty = must_some(Ty::vector(elem, lanes));
         let n = lanes;
@@ -1316,7 +1316,7 @@ fn x64_pshufd_uses_lir_element_indices() {
 fn x64_pshufd_encoding_and_byte_results() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     let ty = must_some(Ty::vector(Scalar::I8, 16));
     let lanes = |bases: [u32; 4]| -> [u32; 16] {
         core::array::from_fn(|i| bases[i / 4] + must_ok(u32::try_from(i % 4)))
@@ -1386,7 +1386,7 @@ fn x64_pshufd_encoding_and_byte_results() {
 fn x64_shuffle_to_64_bit_vector_stores_8_bytes() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     let v16 = must_some(Ty::vector(Scalar::I8, 16));
     let v8 = must_some(Ty::vector(Scalar::I8, 8));
     let mask = [0u32, 17, 2, 19, 4, 21, 30, 7];
@@ -1431,7 +1431,7 @@ fn x64_shuffle_to_64_bit_vector_stores_8_bytes() {
 fn x64_cpuid_asm_matches_core() {
     use blaze_lir::builder::{AsmOperand, AsmPiece, MemAttrs, RegKind};
     use blaze_lir::func::{AsmOperandKind, AsmRec};
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I32), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -1490,7 +1490,7 @@ fn x64_cpuid_asm_matches_core() {
 fn x64_asm_moves_inputs_and_outputs() {
     use blaze_lir::builder::{AsmOperand, AsmPiece, RegKind};
     use blaze_lir::func::{AsmOperandKind, AsmRec};
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -1547,7 +1547,7 @@ fn x64_asm_moves_inputs_and_outputs() {
 /// `bitrev` at 8, 16, 32 and 64 bits against the evaluator, on edge values.
 #[test]
 fn x64_bitrev_matches_evaluator() {
-    let alloc = test_alloc();
+    test_alloc();
     for (width, ty) in [(8u32, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
@@ -1571,7 +1571,7 @@ fn x64_bitrev_matches_evaluator() {
 fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     for (elem, bits) in [(Scalar::I8, 8u32), (Scalar::I16, 16), (Scalar::I32, 32)] {
         let full = must_some(Ty::vector(elem, 128 / bits));
         let half = must_some(Ty::vector(elem, 64 / bits));
@@ -1637,7 +1637,7 @@ fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
 fn x64_vectors_past_the_machine_are_taken_to_lanes() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     let v64 = must_some(Ty::vector(Scalar::I8, 64));
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
@@ -1673,7 +1673,7 @@ fn x64_vectors_past_the_machine_are_taken_to_lanes() {
 fn x64_bitmask_of_a_compare_has_each_lanes_bit() {
     use blaze_lir::builder::MemAttrs;
     use blaze_lir::{IntCond, Scalar};
-    let alloc = test_alloc();
+    test_alloc();
     for (elem, lanes) in [(Scalar::I8, 16u32), (Scalar::I16, 8), (Scalar::I32, 4), (Scalar::I64, 2), (Scalar::I8, 32)] {
         let ty = must_some(Ty::vector(elem, lanes));
         let out = if lanes > 16 { Ty::I32 } else { must_some(Ty::int(lanes.max(8).next_power_of_two())) };
@@ -1713,7 +1713,7 @@ fn x64_bitmask_of_a_compare_has_each_lanes_bit() {
 fn x64_64_bit_vector_add_is_taken_to_lanes() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     let v8 = must_some(Ty::vector(Scalar::I8, 8));
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
@@ -1752,7 +1752,7 @@ fn x64_64_bit_vector_add_is_taken_to_lanes() {
 fn x64_vector_bitcast_keeps_the_bits() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     let (v16, v4) = (must_some(Ty::vector(Scalar::I8, 16)), must_some(Ty::vector(Scalar::I32, 4)));
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
@@ -1794,7 +1794,7 @@ fn host_has_avx2() -> bool {
 fn x64_vector_shifts_not_neg_match_oracle() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     let machines = [LINUX_X64, LINUX_AVX2];
     let n_machines = if host_has_avx2() { 2 } else { 1 };
     let v4 = must_some(Ty::vector(Scalar::I32, 4));
@@ -1872,7 +1872,7 @@ fn x64_vector_shifts_not_neg_match_oracle() {
 #[test]
 fn x64_runs_i128_overflow_and_bitrev_oracle() {
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
 
     let edges: [u128; 12] = [
         0,
@@ -1991,7 +1991,7 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
 
-    let alloc = test_alloc();
+    test_alloc();
     let ref_crc32c = |mut crc: u32, mut data: u64, bits: u32| -> u32 {
         for _ in 0..bits {
             let bit = (crc ^ (data as u32)) & 1;
@@ -2124,7 +2124,7 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
     use blaze_lir::builder::{AsmOperand, AsmPiece, RegKind};
     use blaze_lir::func::{AsmOperandKind, AsmRec, FnAttrs};
 
-    let alloc = test_alloc();
+    test_alloc();
 
     // 1. Naked function: if `rdi == 0` return `0xdead`, else return `rdi + 16`.
     {
@@ -2228,7 +2228,7 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
 fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
-    let alloc = test_alloc();
+    test_alloc();
     let avx2_ok = host_has_avx2();
 
     // 1. `<16 x i8>` saturating add/sub on SSE2 and (when host supports) AVX2.
@@ -2430,7 +2430,7 @@ fn x64_conversion_lanes_and_aliased_spills_run_on_hardware() {
     use super::{tests::conversion_runs::probes, x86_64::emit_opt_x64};
     use crate::lower_shared::{X64VecConvKind as Kind, X64VecConvPlan as Plan};
 
-    let alloc = test_alloc();
+    test_alloc();
     for (machine, wide) in [(LINUX_X64, false), (LINUX_AVX2, true)] {
         if wide && !host_has_avx2() {
             return;

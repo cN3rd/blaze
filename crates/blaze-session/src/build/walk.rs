@@ -407,7 +407,7 @@ mod window_tests {
         let lent = open(Sim::simulated(17), config_for(1), std::alloc::Global)
             .expect("open shard store");
         let mut keys = {
-            let alloc = *lent.alloc();
+            let _unused = *lent.alloc();
             std::vec::Vec::new()
         };
         let world = InRamShardWorld::new(&[1, 1], 2).expect("world");
@@ -2266,7 +2266,7 @@ pub(super) fn walk_remaining_parallel<'n>(
     };
     let counts = index_instances(&mut ready)?;
     let mut shard_keys = {
-        let alloc = *lent.alloc();
+        let _unused = *lent.alloc();
         std::vec::Vec::new()
     };
     let flushing = if ready.is_empty() {
@@ -2283,7 +2283,7 @@ pub(super) fn walk_remaining_parallel<'n>(
             std::vec::Vec::new()
         },
         made_keys: {
-            let alloc = *lent.alloc();
+            let _unused = *lent.alloc();
             std::vec::Vec::new()
         },
         flushing,

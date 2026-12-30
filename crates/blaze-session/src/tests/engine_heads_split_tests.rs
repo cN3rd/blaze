@@ -198,14 +198,14 @@ fn merge(tape: &Tape, plant: MergePlant) -> Result<(), Broke> {
 /// Every completion order merges in split order.
 #[test]
 fn split_results_merge_in_split_order_whatever_finished_first() {
-    let heap = heap();
+    heap();
     sim_check(Config::cases(500), |tape| merge(tape, MergePlant::Rule));
 }
 
 /// CONTROL (rule 23): the results kept in arrival order are caught by the same oracle.
 #[test]
 fn the_merge_oracle_catches_arrival_order() {
-    let heap = heap();
+    heap();
     {
         let config = Config::cases(500);
         let run = |tape: &blaze_sim::Tape, plant| merge(tape, plant);

@@ -465,7 +465,7 @@ mod same_wave_given_conflict {
     ) -> Result<engine_check::Checked, crate::CliError> {
         crate::engine_scripts::with_runner(runner, || {
             let opts = super::super::engine_check_tests::opts(io, 1, false);
-            let frame = opts.frame;
+            opts.frame;
             let mut out = std::vec::Vec::new();
             let mut err = std::vec::Vec::new();
             let mut phases = super::super::engine_check_tests::boxed(Phases::new);

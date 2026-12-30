@@ -398,7 +398,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         out.push(PClause::Trait { trait_: self.heads.checker(key), args }, Src::Trait { on, bound: ty, binders });
         // What each `Name = T` and `Name: Bounds` is written as: its term's type and the
         // lifetimes written on its name, in the order `segment_args` gives them.
-        let alloc = out.alloc();
+        out.alloc();
         let read = match segs.last() {
             Some(last) => heads_regions::binding_terms(v, last).and_then(|t| heads_regions::nested_gats(v, last).map(|g| (t, g))),
             None => Ok((Vec::new(), Vec::new())),

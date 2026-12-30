@@ -216,7 +216,7 @@ impl Load<'static> for Kept {
 /// The three crates' records in world order, as `blaze check`'s body job gives them.
 fn records() -> &'static Records<'static> {
     let names = names();
-    let g = a();
+    a();
     let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new() };
     let mut crate_names: Vec<&'static str> = Vec::new();
     let mut keys: Vec<CrateItemKey> = Vec::new();
@@ -227,7 +227,7 @@ fn records() -> &'static Records<'static> {
         crate_names.push(c.name);
         keys.push(c.key);
     }
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
     Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
@@ -251,7 +251,7 @@ const CASES: [Case; 3] = [
 #[test]
 fn a_primitive_self_impl_outside_core_answers_its_goal() {
     let records = records();
-    let g = a();
+    a();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let mut world = ProjectWorld::from_records(records, frame, &[APP_AT, CORE_AT]).unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mul = world.front.index.lang("mul").must("the lang table has `mul`");

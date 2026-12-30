@@ -327,7 +327,7 @@ impl AbiClass<'_> {
                 }
             }
         }
-        let alloc = layouts.alloc();
+        layouts.alloc();
         let mut parts = { 
             <[_]>::to_vec(cx.ground.view().list(args).map_err(crate::BuildError::Erasure)?)
         };

@@ -263,7 +263,7 @@ pub(crate) fn keep_program(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     }
     // The index sorts and dedups (blaze-cas `Plain::index`); its cap is the store's refusal.
     let store = |why| RootError::Store { class: Program::WHAT, root, why };
-    let alloc = *lent.alloc();
+    let _unused = *lent.alloc();
     let mut indexes = { Vec::with_capacity(1 + today.tables.len()) };
     indexes.push(lent.index(&keys).map_err(store)?);
     // Include any beside-index filed alongside a run table (`BZRM` manifest -> `BZRC` shards)
@@ -291,7 +291,7 @@ pub(crate) fn keep_run_ids_anchor(
 ) -> Result<Rooted<RunIdsAnchor>, RootError> {
     let root = RootName::run_ids_anchor(&ptr);
     let store = |why| RootError::Store { class: RunIdsAnchor::WHAT, root, why };
-    let alloc = *lent.alloc();
+    let _unused = *lent.alloc();
     let mut indexes = { Vec::with_capacity(2) };
     indexes.push(lent.index(&[ptr, anchor, table]).map_err(store)?);
     let bkey = beside_key(table);
@@ -464,7 +464,7 @@ pub(crate) fn register_toolchain_targets(lent: &Lent<blaze_cas::storage::StoreIo
         let Some(root_indexes) = toolchain_keys(lent, root, base, TagReach::Indexes)? else {
             continue;
         };
-        let alloc = *lent.alloc();
+        let _unused = *lent.alloc();
         let mut indexes = Vec::new();
         let mut lists = Vec::new();
         for &raw in root_indexes {
@@ -541,7 +541,7 @@ pub(crate) fn keep_toolchain(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc
     }
     let store = |why| RootError::Store { class: Toolchain::WHAT, root, why };
     let missing_record = |key| RootError::MissingIndexRecord { class: Toolchain::WHAT, root, key };
-    let alloc = *lent.alloc();
+    let _unused = *lent.alloc();
     let mut indexes = Vec::new();
     let expected_base = lent.root_named(root.as_str());
     if let Some(key) = expected_base {

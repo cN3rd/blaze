@@ -203,7 +203,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let Some(name) = binop_method(op, assign) else { return Ok(()) };
         let args = self.mk_list(&[lhs, rhs])?;
         let Some(m) = self.reads.assoc_item(tr, Name::of(name))? else {
-            return self.defer_unknown_operator(e, args);
+            return self.defer_unknown_operator();
         };
         let first_row = self.projected.len();
         self.record_callee(e, m.item, args);
@@ -216,7 +216,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     // A trait can be available without a method signature. Wait for numeric
     // fallback before charging an unknown row, just as for a known method.
-    fn defer_unknown_operator(&mut self, e: ExprId, args: crate::ty::TyList) -> Result<(), Stop> {
+    fn defer_unknown_operator(&mut self) -> Result<(), Stop> {
         Ok(())
     }
 
@@ -258,7 +258,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     pub(crate) fn expr_binary(&mut self, f: Frame, e: ExprId, op: BinOp, lhs: ExprId, rhs: ExprId) -> Result<Flow, Stop> {
         if category(op) == Category::Shortcircuit {
-            return self.expr_lazy(f, op, lhs, rhs);
+            return self.expr_lazy(f, lhs, rhs);
         }
         self.binop(f, e, op, lhs, rhs, false)
     }
@@ -271,7 +271,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     /// `&&` and `||`: the right side may not run, so its divergence is dropped.
-    fn expr_lazy(&mut self, mut f: Frame, op: BinOp, lhs: ExprId, rhs: ExprId) -> Result<Flow, Stop> {
+    fn expr_lazy(&mut self, mut f: Frame, lhs: ExprId, rhs: ExprId) -> Result<Flow, Stop> {
         let b = self.common.bool_;
         match f.state {
             0 => {
@@ -564,7 +564,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     if let Some(m) = self.reads.assoc_item(tr, Name::of(name))? {
                         self.record_callee(e, m.item, args);
                     } else {
-                        self.defer_unknown_operator(e, args)?;
+                        self.defer_unknown_operator()?;
                     }
                     return Ok(Flow::Done(out));
                 }

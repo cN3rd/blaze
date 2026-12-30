@@ -98,7 +98,7 @@ fn on_demand(texts: &'static Texts, order: &[&[ItemKey]]) -> Demanded {
         Ok(Solved { groups: out, tree: solved[0].names.tree_record })
     };
     let mut solver = OneGroup { solve_crate, tree: None };
-    let mut into = Demanded::new(DemandedOpts {  });
+    let mut into = Demanded::new();
     for asked in order {
         demand(asked, &mut solver, &mut into).unwrap_or_else(|e| panic!("demand of {asked:?}: {e:?}"));
     }

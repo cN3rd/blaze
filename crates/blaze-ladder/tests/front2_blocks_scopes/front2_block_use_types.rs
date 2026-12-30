@@ -350,7 +350,7 @@ struct Fixture {
 }
 
 /// `text` solved once, its one crate's two records written from the solve into `frame`.
-fn fixture(frame: &'static blaze_ladder::front2::locals::LocalSources, text: &str) -> Fixture {
+fn fixture(text: &str) -> Fixture {
     // `UserCrate` takes its files as std strings.
     let files = [(String::from(ROOT), String::from(text))];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
@@ -425,7 +425,7 @@ fn written_types_through_block_imports_check_over_records() {
     let mut failed = 0usize;
     for row in ROWS {
         let text = std::fmt::format(format_args!("{HEAD}{}{MAIN}", row.items));
-        let f = fixture(frame, text.as_str());
+        let f = fixture(text.as_str());
         let main = fn_named(reader(frame, &f).records, "main");
         let names = reader(frame, &f);
         let mut store = MemoryStore::new();
@@ -474,7 +474,7 @@ fn f() -> i32 {
     0
 }
 ", MAIN].concat();
-    let fixture = fixture(frame, &text);
+    let fixture = fixture(&text);
     let names = reader(frame, &fixture);
     let main = fn_named(names.records, "main");
     let builder = builder();
@@ -495,7 +495,7 @@ fn a_local_fn_signature_naming_an_unimported_type_is_refused() {
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let b = builder();
     let text = std::fmt::format(format_args!("{HEAD}{}{MAIN}", NOT_IMPORTED));
-    let f = fixture(frame, text.as_str());
+    let f = fixture(text.as_str());
     let main = fn_named(reader(frame, &f).records, "main");
     let names = reader(frame, &f);
     let mut store = MemoryStore::new();

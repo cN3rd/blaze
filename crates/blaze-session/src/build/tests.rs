@@ -1121,7 +1121,6 @@ impl Bodies for EightBodyBank<'_> {
 
 #[test]
 fn cli_lto_runner_parallel_workers_match_sequential_lto() {
-    let shared = std::alloc::Global;
     let workers = must_some(NonZeroU32::new(4), "4 workers");
 
     {

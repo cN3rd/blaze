@@ -611,7 +611,7 @@ pub fn reorder_blocks_rpo(
     }
     crate::verify::verify_in(func.view()).map_err(SimplifyError::Verify)?;
     let old_inst_of_new = {
-        let out_arena = func.allocator();
+        func.allocator();
         let mut old_inst_of_new = crate::scratch_vec(len);
         for &old_b in order.iter() {
             for inst in view.block(Block(u32_of(old_b))) {

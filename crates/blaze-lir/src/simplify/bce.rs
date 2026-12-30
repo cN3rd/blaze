@@ -2991,7 +2991,7 @@ fn eliminate_impl(
 
     {
         let allocator = alloc;
-        (|balloc| -> Result<(), SimplifyError> {
+        (|| -> Result<(), SimplifyError> {
             let value_info = ValueInfo::analyze(view);
             let mut scopes = FactScopes {
                 active: ActiveFacts::new(len),
@@ -3171,7 +3171,7 @@ fn eliminate_impl(
                 *work = scopes.active.work_ops.get();
             }
             Ok(())
-        })(&allocator)
+        })()
     }?;
 
     // Jump Threading: detect branch-only merge blocks `m` whose terminating `Br` depends solely on

@@ -157,7 +157,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
             Inventory::Complete(unit) => unit,
             Inventory::Unavailable(reason) => return Err(Incomplete(reason)),
         };
-    let host_alloc = names.code_host_alloc().ok_or(Unit("code_id_of missing body host allocator"))?;
+    names.code_host_alloc().ok_or(Unit("code_id_of missing body host allocator"))?;
     let key = names.crate_key(krate).ok_or(Unit("code_id_of missing crate key"))?;
     let edition = names.edition_of(krate).ok_or(Unit("code_id_of missing crate edition"))?;
     let cfg = names.cfg_atoms(krate).ok_or(Unit("code_id_of unreadable crate cfg"))?;
@@ -937,7 +937,7 @@ use hashbrown::HashSet as Set;
 
         let ids = |last: &'static str| {
             let frame = crate::front2::locals::LocalSources::default();
-            let frame: &'static crate::front2::locals::LocalSources = &*std::boxed::Box::leak(std::boxed::Box::new(frame));
+            let _unused = &*std::boxed::Box::leak(std::boxed::Box::new(frame));
             let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
             let input = CrateInput {
                 name: "app",

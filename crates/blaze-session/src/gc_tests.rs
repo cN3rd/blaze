@@ -208,7 +208,6 @@ fn gc_session_lease_pins_live_store_and_aux_records_and_reclaims_after_release()
         std::process::id(),
         77,
         now - 16 * 86_400 * 1_000_000_000,
-        std::alloc::Global,
     ).expect("lease");
     assert!(root.path().join(lease.rel_path()).exists());
     assert_eq!(scan_session_leases(root.path(), None, &Alive, false).live_count, 1);

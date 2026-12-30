@@ -2561,8 +2561,7 @@ impl<'f> ScriptsStage<'f> {
 
     /// File the logical frontier's chosen task, independent of worker delivery order.
     fn finish<'s, 'a>(
-        &mut self, handles: &Handles<'s, 'f>,
-        names: &mut NamesStage<'f>, queue: &mut ScriptQueue<'s>, name: Name,
+        &mut self, names: &mut NamesStage<'f>, queue: &mut ScriptQueue<'s>, name: Name,
         buffer: &mut Buffer, times: &mut crate::engine_times::Times
     ) -> Result<EngineTask, CliError>
     where 'f: 's,
@@ -3513,7 +3512,7 @@ impl<'s, 'f: 's> Pipeline<'s, 'f> {
             );
             let feeds = !is_script_phase && names.feeds_names(name);
             if is_script_phase {
-                scripts.finish(handles, names, &mut self.scripts, name, buffer, times)?;
+                scripts.finish(names, &mut self.scripts, name, buffer, times)?;
                 self.names_readiness.note_script_finished();
             } else {
                 self.names.finish(name, names, buffer, times)?;

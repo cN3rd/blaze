@@ -225,7 +225,7 @@ mod tests {
     /// tuple self is no fn).
     #[test]
     fn an_instance_past_its_ground_table_is_malformed_not_another_shape() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut held = PortableTys::new();
         let unit = crate::must_ok(held.intern(PNode::Tuple(List::EMPTY)), "unit");
         let args = crate::must_ok(held.intern_list(&[unit, unit]), "args");

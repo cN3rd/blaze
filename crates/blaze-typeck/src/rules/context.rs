@@ -354,11 +354,6 @@ impl ContextEnv {
                 kind: ContextDiagKind::TooManyContextParams { count: using_params.len(), limit: MAX_CONTEXT_PARAMS },
             });
         }
-        let allocation = |cause: crate::AllocationCause| ContextDiagnostic {
-            at: decl_expr,
-            callee: Some(owner),
-            kind: ContextDiagKind::Allocation(cause.into()),
-        };
         let mut raw_params = alloc::vec::Vec::<ContextParam>::new();
         for &req in using_params {
             raw_params.push(req.to_context_param());
@@ -574,11 +569,6 @@ pub fn resolve_call_contexts(
 
     // 2. Canonicalize `callee_using` into a sorted, deduplicated `ContextClause` and compute its
     //    deterministic zero-TLS ABI lowering plan.
-    let allocation = |cause: crate::AllocationCause| ContextDiagnostic {
-        at: call_expr,
-        callee: Some(callee),
-        kind: ContextDiagKind::Allocation(cause.into()),
-    };
     let mut raw_params = alloc::vec::Vec::<ContextParam>::new();
     for &req in callee_using {
         raw_params.push(req.to_context_param());

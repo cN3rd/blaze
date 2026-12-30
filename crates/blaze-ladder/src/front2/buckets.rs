@@ -1201,7 +1201,7 @@ fn file_rows_with_aliases<'n, S: NamesSource<'n>>(
 ) -> FileCounts {
     let alloc = std::alloc::Global;
 
-    let alloc = aliases.as_ref().map_or(alloc, |cache| std::alloc::Global);
+    let _unused = aliases.as_ref().map_or(alloc, |_cache| std::alloc::Global);
     file_rows_in(names, krate, rows, aliases, each)
 }
 

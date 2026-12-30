@@ -209,7 +209,7 @@ impl SplitColdVariantPlan {
         let tag_offset = i32::try_from(tag_offset).map_err(|_| malformed())?;
         let mut types = CapVec::new();
         ({  layouts.field_types(result, cx, &mut types) }).map_err(crate::shims::layout_error)?;
-        let owner = layouts.alloc();
+        layouts.alloc();
         let mut arms = { 
             CapVec::with_capacity(adt.variants.len())
         };

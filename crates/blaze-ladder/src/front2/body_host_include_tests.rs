@@ -243,7 +243,7 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         let kept = encode(bump, &solved, original);
         let log = Log::new(&["pkg", "app"]);
         let crates = [pkg.key, app.key];
-        let scope_storage = ScopeStorage::default();
+        let _scope_storage = ScopeStorage::default();
         let reader_storage = crate::front2::source::RecordsStorage::default();
         let records_owner = Records::new(&crates, &kept, &log, &reader_storage);
         let records = &records_owner;
@@ -299,7 +299,7 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         // though every item row still has its text.
         let missing = Kept { original: Original { last: None, ..original }, ..kept.clone() };
         let missing_log = Log::new(&["pkg", "app"]);
-        let missing_storage = ScopeStorage::default();
+        ScopeStorage::default();
         let reader_storage = crate::front2::source::RecordsStorage::default();
         let incomplete_owner = Records::new(&crates, &missing, &missing_log, &reader_storage);
         let incomplete = &incomplete_owner;
@@ -332,7 +332,7 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
 /// the macro-made body is `Missing`, asked relative to the calling file.
 #[test]
 fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
-    let scope_storage = ScopeStorage::default();
+    let _scope_storage = ScopeStorage::default();
     use blaze_build_script::outputs::{FileLimits, Outputs, OutputsRef};
 
     let bump = &ScopeStorage::default();

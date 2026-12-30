@@ -2065,7 +2065,7 @@ mod tests {
 
     #[test]
     fn mencode_records_exact_note_offsets_across_multiword_movimm_and_align16() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::MacOs);
         let b0 = func.new_block(false);
         let b1 = func.new_block(true); // forces 16-byte alignment padding!
@@ -2152,7 +2152,7 @@ mod tests {
 
     #[test]
     fn mencode_relaxes_tbz_beyond_32kb_range() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::MacOs);
         let b0 = func.new_block(false);
         let b_sled = func.new_block(false);
@@ -2346,7 +2346,7 @@ mod tests {
 
     #[test]
     fn mencode_align16_pads_after_uncond_term_but_skips_fallthrough() {
-        let alloc = test_alloc();
+        test_alloc();
 
         // Case 4a (`block_align16 = true`, no backward branch, after unconditional terminator):
         // Unconditional-`B` predecessor (even across an intervening empty block) pads `align16`
@@ -2646,7 +2646,7 @@ mod tests {
 
     #[test]
     fn mencode_arm64_hw_crc32_and_sha256_exact_words_and_format() {
-        let alloc = test_alloc();
+        test_alloc();
         let mut func = new_post_ra(Os::MacOs);
         let b0 = func.new_block(false);
         func.begin_block(b0);

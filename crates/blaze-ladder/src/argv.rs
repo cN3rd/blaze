@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn the_c_form_holds_the_same_strings_and_ends_in_null() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let rest = ["one", "", "three"];
         let argv = Argv::new("ladder", &rest).unwrap_or_else(|e| panic!("ARGV: {e}"));
         let c = argv.c();
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn a_nul_in_an_argument_is_refused_by_index() {
         // The test's one allocator, made at its top: a frame, its memory from the OS.
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let rest = ["fine", "cut\0short"];
         match Argv::new("ladder", &rest) {
             Err(error) => {

@@ -58,7 +58,7 @@ fn flow_census() {
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let mut world = ProjectWorld::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let report = {
-        flow_census_shared::census(&names, &mut world, krate, cname, cap, frame, start)
+        flow_census_shared::census(&names, &mut world, krate, cname, cap, start)
     };
     flow_census_shared::finish(&report, out_path.as_deref());
 }

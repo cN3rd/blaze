@@ -278,7 +278,7 @@ fn joins_planned(name: &str, planned: impl Fn(&str) -> bool, planned_family: imp
 /// Gives every root of one fate group ([`fate_head`]) the group's latest expiry, so no member
 /// expires while another lives: a member renewed in place keeps its first expiry (no flip
 /// within [`TOUCH_NS`]), up to a day before the head's. Monotone: only lengthens.
-fn share_fate_expiry<A: Allocator>(roots: &mut [Root], alloc: &A) {
+fn share_fate_expiry(roots: &mut [Root]) {
     {
         let mut updates = CapVec::with_capacity(roots.len());
         {
@@ -6915,7 +6915,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         let trust_corrupt = self.plant() == Plant::TrustsCorruptSidecar;
         let late = !self.session_pinned && now_ns.saturating_sub(self.opened_ns) > GRACE_NS;
         let scratch = self.alloc.clone();
-        let handle = scratch.clone();
+        let _handle = scratch.clone();
         {
             let mut to_check_parked = CapVec::<u64>::new();
             let mut to_map_rows = CapVec::<(usize, u64, bool)>::new();
@@ -7030,7 +7030,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             return Ok(false);
         }
         let scratch = self.alloc.clone();
-        let handle = scratch.clone();
+        let _handle = scratch.clone();
         {
             let mut keys = CapVec::<(Namespace, [u8; 32])>::new();
             keys.try_reserve_exact(est).map_err(|_| StoreError::Other {
@@ -7266,7 +7266,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         let r1_cap =
             pending_cap.saturating_add(roots_cap).saturating_add(self.replaced_index_hints.len());
         let scratch = self.alloc.clone();
-        let handle = scratch.clone();
+        let _handle = scratch.clone();
         {
             let mut sets = CapVec::<Key>::with_capacity(pending_cap);
             let mut prior_roots = CapVec::<usize>::with_capacity(roots_cap);
@@ -9923,7 +9923,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         let arena = &self.alloc;
         let scratch = arena.clone();
         {
-            let alloc = scratch;
             let mut live = CapVec::<(&str, usize)>::with_capacity(order.len());
             for &(idx, _, _) in order.iter() {
                 if let Some(root) = roots.get(idx) {
@@ -12671,7 +12670,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         let dropped = &self.dropped;
         let unchecked = &self.unchecked;
         let storage = flip.files.alloc.clone();
-        let scratch = storage.clone();
+        let _unused = storage.clone();
         let stage_carry_probe = |m: &Manifest, pending: &mut CapVec<Segment>| {
             pending.clear();
             if can_probe {
@@ -13309,7 +13308,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         let folded_base_roots_conflict = folded.as_ref().is_some_and(|s| {
                             !skip_roots_check
                                 && !s.candidates.is_empty()
-                                && matches!(s.mode, SliceMode::Pruned { plan_now_ns } if roots_may_have_gained_reach(own_roots, &m.roots, plan_now_ns, now_ns, &self.alloc))
+                                && matches!(s.mode, SliceMode::Pruned { plan_now_ns } if roots_may_have_gained_reach(own_roots, &m.roots, plan_now_ns, now_ns))
                         });
                         // Marked before the slice below: a slice of this process that would drop
                         // a record this commit's roots reuse aborts as another's would. `self.touches`
@@ -13446,7 +13445,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         rows.compact(m);
                         if let Some(slice) = folded.as_mut() {
                             if !split_fates {
-                                share_fate_expiry(&mut m.roots, &self.alloc);
+                                share_fate_expiry(&mut m.roots);
                             }
                             let folded_revived_conflict = if let (true, SliceMode::Pruned { plan_now_ns }) = (
                                 !skip_roots_check && !slice.candidates.is_empty(), slice.mode,
@@ -13553,7 +13552,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 Change::Compact { seg, candidates, orphans, evict, mode, stats, .. } => {
                     let roots_conflict = !skip_roots_check
                         && !candidates.is_empty()
-                        && matches!(mode, SliceMode::Pruned { plan_now_ns } if roots_may_have_gained_reach(own_roots, &m.roots, *plan_now_ns, now_ns, &self.alloc));
+                        && matches!(mode, SliceMode::Pruned { plan_now_ns } if roots_may_have_gained_reach(own_roots, &m.roots, *plan_now_ns, now_ns));
                     let lossless = matches!(mode, SliceMode::Lossless);
                     aborted = apply_slice(&mut m, &mut delta, seg, candidates, orphans, evict.as_ref(), roots_conflict, lossless, stats);
                 }
@@ -13563,7 +13562,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             // together, at the group's latest expiry ([`share_fate_expiry`]).
             if !payloads_only {
                 if self.plant() != Plant::FateSplit {
-                    share_fate_expiry(&mut m.roots, &self.alloc);
+                    share_fate_expiry(&mut m.roots);
                 }
                 delta.retain_roots(&mut m, |it| it.live_at(now_ns));
                 let count = m.roots.len() + projection.as_ref().map_or(0, |view| view.hidden_roots);
@@ -17125,7 +17124,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Projection<A> {
     }
 
     fn detach(&mut self, name: &str) {
-        let alloc = self.detached.allocator().clone();
+        let _unused = self.detached.allocator().clone();
         self.detached.insert(String::from(name));
     }
 
@@ -17372,12 +17371,11 @@ fn write_hex_u64(id: u64, dst: &mut [u8; 16]) {
 /// Whether `cur_roots` contains any root live at `flip_now_ns` that was NOT already live with the
 /// exact same `(name, key)` in `own_roots` at `plan_now_ns` (meaning `cur_roots` may reference
 /// records that a pruning slice planned from `own_roots` judged dead and omitted).
-fn roots_may_have_gained_reach<A: Allocator>(
+fn roots_may_have_gained_reach(
     own_roots: &[Root],
     cur_roots: &[Root],
     plan_now_ns: u64,
     flip_now_ns: u64,
-    alloc: &A,
 ) -> bool {
     {
         let mut own_live = CapVec::with_capacity(own_roots.len());

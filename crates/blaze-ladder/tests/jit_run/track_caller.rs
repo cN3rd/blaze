@@ -112,7 +112,7 @@ fn run_status(text: &str) -> u8 {
 /// both initial compilation and cached verification on a second walk, and asserting that
 /// `BodyIds::crate_fact` is NEVER queried for `REIFY_SHIM_ITEM`.
 fn walk_lazy_twice(text: &str) {
-    let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+    let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
     use blaze_emit::{Isa, Os};
     use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
     use blaze_ids::Hasher;

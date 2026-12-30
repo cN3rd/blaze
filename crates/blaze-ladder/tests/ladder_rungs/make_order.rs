@@ -269,7 +269,7 @@ const LANG_CRATES: [usize; 1] = [0];
 
 impl Program for Alone {
     fn reader(&self) -> NamesRecords<'static> {
-        let a = alloc();
+        alloc();
         let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
         let log: &'static blaze_ladder::front2::source::Log<'static> = Box::leak(Box::new(blaze_ladder::front2::source::Log::new(self.crate_names)));
         let load: &'static Kept = Box::leak(Box::new(self.kept.clone()));
@@ -340,7 +340,7 @@ fn alone(files: &[(String, String)]) -> Alone {
     use blaze_ladder::crates::{Inputs, Toolchain};
     use blaze_scope::resolve::aligned;
     use blaze_scope::{items_record, names_record};
-    let a = alloc();
+    alloc();
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "make_order", dir: DIR, root: ROOT, files, edition, panic: blaze_build::Panic::Abort };
     let tc = Toolchain::none();

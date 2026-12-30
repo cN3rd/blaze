@@ -697,7 +697,7 @@ pub fn open_command_c_probes_at_root(
     }
     #[cfg(target_os = "linux")]
     {
-        let pin = match toolchain::clang_pin(CLANG_JSON, host) {
+        match toolchain::clang_pin(CLANG_JSON, host) {
             Ok(pin) => pin,
             Err(e) => {
                 let msg = (format_args!("{e}")).to_string();

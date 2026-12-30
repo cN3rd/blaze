@@ -31,7 +31,7 @@ const PAT_TOP_FIRST: TokenSet = PATTERN_FIRST.union(TokenSet::new(&[PIPE]));
 
 /// Whether the parser is at a record pattern `{ a, b: x, .. }` (`#![blaze::records]`), which
 /// [`PATTERN_FIRST`] cannot say: a `{` starts a pattern only under the extension.
-pub(super) fn at_record_pat<S: Sink>(p: &Parser<'_, S>) -> bool {
+pub(super) fn at_record_pat() -> bool {
     false
 }
 
@@ -713,7 +713,7 @@ fn tuple_pat<S: Sink>(p: &mut Parser<'_, S>) -> CompletedMarker {
 
     while !p.at(EOF) && !p.at(R_PAREN) {
         has_pat = true;
-        if !p.at_ts(PAT_TOP_FIRST) && !at_record_pat(p) {
+        if !p.at_ts(PAT_TOP_FIRST) && !at_record_pat() {
             p.error("expected a pattern");
             break;
         }
@@ -747,7 +747,7 @@ fn pat_list<S: Sink>(p: &mut Parser<'_, S>, ket: SyntaxKind) {
     while !p.at(EOF) && !p.at(ket) {
         p.with_typed_pats(true, pattern_top_guard);
         if !p.eat(COMMA) {
-            if p.at_ts(PAT_TOP_FIRST) || at_record_pat(p) {
+            if p.at_ts(PAT_TOP_FIRST) || at_record_pat() {
                 // alloc: error path only, the message names the token found
                 p.error(format!("expected {:?}, got {:?}", COMMA, p.current()));
             } else {

@@ -89,7 +89,7 @@ struct Run {
 
 /// `order`'s cells, each asked twice through one source and one owned recorder, under `plant`.
 fn asked_in(names: Src, sized: Option<blaze_ids::id::ItemKey>, frame: &'static crate::front2::locals::LocalSources, order: &[Want], plant: FailPlant) -> Result<Run, Broke> {
-    let g = a();
+    a();
     let rec = OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Each });
     let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });
     let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: Some(&rec) });
@@ -170,7 +170,7 @@ fn case(tape: &Tape, plant: FailPlant) -> Result<(), Broke> {
     tape.shuffle(&mut order[..], "the order the cells are asked in");
     let keyed = asked_in(names, sized, frame, &reference, plant)?;
     let shuffled = asked_in(names, sized, frame, &order, plant)?;
-    let g = a();
+    a();
     for ((_, name, want), (_, _, got)) in keyed.lines.iter().zip(shuffled.lines.iter()) {
         if want != got {
             let mut asked = String::new();

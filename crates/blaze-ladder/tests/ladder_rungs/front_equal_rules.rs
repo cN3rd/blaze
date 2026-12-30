@@ -699,7 +699,7 @@ fn a_stored_caller_site_uses_the_current_file_before_building_a_body() {
 
         // Use the original names and items bytes over the changed file, exactly as a
         // first-call store hit does. No program has been made over these records.
-        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
         let c = names.krate(0);
         let scope_storage = ScopeStorage::default();
         let mut kept = keep(names, &scope_storage);

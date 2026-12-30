@@ -109,7 +109,7 @@ impl Load<'static> for Kept {
 
 /// Both crates' records, `app` first, as `blaze check`'s body job gives them.
 fn records(names: &'static Names<'static>) -> &'static Records<'static> {
-    let g = a();
+    a();
     let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new() };
     let mut crate_names: Vec<&'static str> = Vec::new();
     let mut keys: Vec<CrateItemKey> = Vec::new();
@@ -121,7 +121,7 @@ fn records(names: &'static Names<'static>) -> &'static Records<'static> {
         crate_names.push(c.name);
         keys.push(c.key);
     }
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
     Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
@@ -160,7 +160,7 @@ fn an_alias_through_a_module_s_extern_crate_checks_over_records() {
     let records = records(names);
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let mut world = ProjectWorld::from_records(records, frame, &[0, 1]).unwrap_or_else(|e| panic!("app's world did not start: {e}"));
-    let g = a();
+    a();
     let bodies: Vec<_> = world.bodies().iter().map(|(b, _)| *b).collect();
     assert!(!bodies.is_empty(), "`f` is a body");
     for body in bodies.iter() {

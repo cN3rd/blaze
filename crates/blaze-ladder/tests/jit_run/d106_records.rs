@@ -191,7 +191,7 @@ fn fixture(text: &str) -> Fixture {
 /// As [`fixture`], over the crate's `files` (each by its path under [`DIR`], [`ROOT`] among
 /// them), its crates made under `panic`.
 fn fixture_of(files: &[(String, String)], panic: blaze_build::Panic) -> Fixture {
-    let a = alloc();
+    alloc();
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
     let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files, edition, panic };
     let tc = Toolchain::none();
@@ -214,7 +214,7 @@ fn fixture_of(files: &[(String, String)], panic: blaze_build::Panic) -> Fixture 
 /// A FRESH reader of `f`'s records, as one `blaze run` process makes it: its frame, log, loader
 /// and itself live for the test (leaked: a `Records` borrows itself for its whole life).
 fn reader(f: &Fixture) -> NamesRecords<'static> {
-    let a = alloc();
+    alloc();
     let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));

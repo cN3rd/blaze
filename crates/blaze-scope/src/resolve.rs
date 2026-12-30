@@ -4213,7 +4213,7 @@ fn root_plan<'a>(
     notes: &mut Vec<NamesNote<'a>>,
     bump: &'a ScopeStorage<'a>,
 ) -> Result<RootPlan<'a>, NamesError<'a>> {
-    let unit = graph.get(id).ok_or(NamesError::NotResolved { krate })?;
+    graph.get(id).ok_or(NamesError::NotResolved { krate })?;
     let externs = graph.try_externs(id, attrs).ok_or(NamesError::NotResolved { krate })?;
     notes.extend(externs.dropped.iter().map(|d| NamesNote::ExternDropped { krate, name: d.name, why: d.why }));
     let root_of = |c: CrateId| built.at(c.index()).map(|f| (f.key(), f.root()));
@@ -4556,7 +4556,7 @@ struct ShardedLog<T> {
 }
 
 impl<'a, T> ShardedLog<T> {
-    fn new_in(lock_name: &'static str) -> Self {
+    fn new_in() -> Self {
         let mut shards = Vec::with_capacity(SHARDS);
         for _ in 0..SHARDS {
             shards.push(CachePadded::new(Mutex::new(Vec::new())));
@@ -4889,10 +4889,10 @@ impl<'a, 'r> Run<'a, 'r> {
             expansions: ShardedReadMap::new(),
             made: ShardedReadMap::new(),
             made_keys: Mutex::new(Vec::new()),
-            notes: ShardedLog::new_in("names.run.notes"),
+            notes: ShardedLog::new_in(),
             block_places: ShardedReadMap::new(),
             body_sites: Mutex::new(Vec::new()),
-            held: ShardedLog::new_in("names.run.held"),
+            held: ShardedLog::new_in(),
             shadowed_init: CachePadded::new(AtomicBool::new(false)),
             shadowed_macros: CachePadded::new(RwLock::new(ShadowedMacros::new())),
         }
@@ -5245,7 +5245,6 @@ impl<'a> ExpansionFile<'a> {
         module: Option<&'h str>,
         env: Option<&crate::crate_env::CrateEnv<'_>>,
         cache: &'h core::cell::OnceCell<Option<String>>,
-        bump: &'a ScopeStorage<'a>,
     ) -> Result<HostPlace<'h>, HostError> {
         let refused = HostError { ask: HostAsk::Place, why: HostWhy::Refused };
         match what {
@@ -5315,7 +5314,7 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for ParHost<'_, '_, 'a, S> {
     }
 
     fn place(&self, what: PlaceOf) -> Result<HostPlace<'_>, HostError> {
-        self.file.place(what, self.module_path, self.crate_env, &self.shown, self.bump)
+        self.file.place(what, self.module_path, self.crate_env, &self.shown)
     }
 
     fn run_proc_macro<'b>(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
@@ -6324,7 +6323,7 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for Host<'_, 'a, S> {
     /// expansion, asked again before a kept one is reused (`Reads::hold`): the record holds
     /// no position, only what the call read. A refusal is the call's error, named.
     fn place(&self, what: PlaceOf) -> Result<HostPlace<'_>, HostError> {
-        self.file.place(what, self.module_path, self.sources.crate_env(self.krate), &self.shown, self.bump)
+        self.file.place(what, self.module_path, self.sources.crate_env(self.krate), &self.shown)
     }
 
     /// The sources' runner, then decision D111 for a member's macro: each file its run read
@@ -9235,7 +9234,7 @@ fn file_place_tracks_the_included_file_across_git_packages() -> Result<(), blaze
         let source = file_of(path, "", outline("", Edition::E2021), package, bump);
         let file = ExpansionFile::new(&source, 0);
         let cache = core::cell::OnceCell::new();
-        assert_eq!(file.place(PlaceOf::File, None, Some(&env), &cache, bump), Ok(HostPlace::Text(expected)));
+        assert_eq!(file.place(PlaceOf::File, None, Some(&env), &cache), Ok(HostPlace::Text(expected)));
     }
     Ok(())
 }

@@ -143,7 +143,7 @@ fn solved(bump: &'static blaze_scope::resolve::ScopeStorage<'static>) -> (CrateI
 fn an_expansion_asked_five_hundred_times_is_opened_once() {
     // The test's memory: one frame, handed down (leaked, as the records tests' are, so the
     // records may be `&'static`).
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let bump: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (key, one) = solved(bump);
     let (call, text) = (one.call, one.text);

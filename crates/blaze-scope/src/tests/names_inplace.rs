@@ -232,7 +232,6 @@ fn a_names_record_agrees_with_fresh_solve() {
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
     let roots: Vec<ItemKey> = (0..all.len()).map(|i| fresh.root(i)).collect();
 
-    let c = g;
     let read = RecordNames::new(&keys, Loaded(records.clone()));
     for k in 0..keys.len() {
         let record = read.try_record(k).unwrap_or_else(|e| panic!("open crate {k}'s names record: {e:?}"));

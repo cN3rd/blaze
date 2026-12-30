@@ -590,7 +590,7 @@ pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroo
             modules: &[],
         }));
         by_prefix.insert(c.key.prefix(), k);
-        demanded.push(Demanded::new(DemandedOpts {  }));
+        demanded.push(Demanded::new());
         none.push(None);
     }
     let mut is_root = Vec::with_capacity(crates.len());

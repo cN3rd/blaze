@@ -3429,7 +3429,7 @@ mod tests {
 
     #[test]
     fn declaration_marks_and_module_origins_survive_the_names_record() {
-        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
         struct Source;
         impl<'a> SourceTexts<'a> for Source {
             fn read(&self, _: usize, path: &str) -> Option<&'a str> {
@@ -3438,7 +3438,7 @@ mod tests {
                 )
             }
         }
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let keys = [CrateItemKey(ContentId::of("front2 declaration marks", b"lib"))];
         let inputs = [CrateInput {
@@ -3487,8 +3487,8 @@ mod tests {
 
     #[test]
     fn trait_headers_memoize_nested_scans_including_absence() {
-        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-        let frame = crate::front2::locals::LocalSources::default();
+        let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        crate::front2::locals::LocalSources::default();
         let load = FastLoad {
             names_bytes: &[], proofs: &[], items_bytes: &[], proc_macros: &[], use_fast: false,
             names_calls: Cell::new(0), items_calls: Cell::new(0),
@@ -3509,7 +3509,7 @@ mod tests {
 
     #[test]
     fn solver_snapshot_once_per_member_generation() {
-        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
         use crate::front2::buckets::{ImplShelf, ImplShelfOpts, TableSet, finish_impl_tables};
         use std::sync::OnceLock;
 
@@ -3527,7 +3527,7 @@ mod tests {
                 names_calls: Cell::new(0), items_calls: Cell::new(0),
             };
             for stretch in 0..3 {
-                let frame = crate::front2::locals::LocalSources::default();
+                crate::front2::locals::LocalSources::default();
                 let view = &TableSet::lent(&shelf);
                 let log = &(Log::new(&["lib"]));
                 let reader_storage = crate::front2::source::RecordsStorage::default();
@@ -3557,7 +3557,7 @@ mod tests {
 
     #[test]
     fn changed_unpinned_file_retains_the_first_stale_read_for_head_diagnostics() {
-        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
         struct Changed<'n>(&'n [u8]);
         impl<'n> Load<'n> for Changed<'n> {
             fn names(&self, _: usize) -> Option<&'n [u8]> { None }
@@ -3569,7 +3569,7 @@ mod tests {
             fn expansion(&self, _: usize, _: ItemKey) -> Option<LoadedExpansion<'n>> { None }
         }
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let inputs = [CrateInput {
             name: "lib",
@@ -3614,8 +3614,8 @@ mod tests {
 
     #[test]
     fn names_verified_and_proc_macro_fast_paths_skip_recheck_and_items_open() {
-        let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-        let frame = crate::front2::locals::LocalSources::default();
+        let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
+        crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let plain = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let pm = Implicit { proc_macro: true, ..plain };
@@ -3665,7 +3665,7 @@ mod tests {
         let root0 = solved.crates()[0].root;
         // Fast path: `names_verified` and `proc_macro` provided.
         let fast_pm = {
-            let fast_frame = crate::front2::locals::LocalSources::default();
+            crate::front2::locals::LocalSources::default();
             let swapped = [keys[1], keys[0]];
             let fast_load = FastLoad { names_bytes: &names_bytes, proofs: &proofs, items_bytes: &items_bytes, proc_macros: &proc_macros, use_fast: true, names_calls: Cell::new(0), items_calls: Cell::new(0) };
             let fast_log = &(Log::new(&crate_names));
@@ -3700,7 +3700,7 @@ mod tests {
 
         // Fallback path: default `None` for both hooks matches byte-for-byte.
         {
-            let slow_frame = crate::front2::locals::LocalSources::default();
+            crate::front2::locals::LocalSources::default();
             let slow_load = FastLoad { names_bytes: &names_bytes, proofs: &proofs, items_bytes: &items_bytes, proc_macros: &proc_macros, use_fast: false, names_calls: Cell::new(0), items_calls: Cell::new(0) };
             let slow_log = &(Log::new(&crate_names));
             let reader_storage = crate::front2::source::RecordsStorage::default();

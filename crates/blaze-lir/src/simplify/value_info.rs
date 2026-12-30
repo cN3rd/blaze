@@ -4197,7 +4197,6 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
 impl<'id> ValueInfo<'id> {
     /// Runs unified abstract interpretation over `view` in branded allocator `alloc`.
     pub fn analyze(view: View<'_>) -> ValueInfo<'id> {
-    let alloc = &::alloc::alloc::Global;
 
         let len = view.len();
         let blocks = view.blocks();
@@ -4927,7 +4926,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info = ValueInfo::analyze(func.view());
 
                 assert!(info.is_nonzero(hit, a.index()));
@@ -4944,7 +4943,7 @@ mod tests {
                 // On `miss`, `a` is NOT proven nonzero.
                 assert!(!info.is_nonzero(miss, a.index()));
                 assert_eq!(info.eval_icmp(miss, IntCond::Eq, a.index(), zero.index()), None);
-            })(&allocator)
+            })()
         };
 
         // Negative control: bit 21 (`0x20_0000`) is strictly below bound `0x40_0000`, so `a == 0`
@@ -4975,11 +4974,11 @@ mod tests {
         let func_n = must_ok(bn.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info_n = ValueInfo::analyze(func_n.view());
                 assert!(!info_n.is_nonzero(hn, an.index()));
                 assert_eq!(info_n.eval_icmp(hn, IntCond::Eq, an.index(), zn.index()), None);
-            })(&allocator)
+            })()
         };
 
         // `Lshr(Xor(a, b), 22) == 0` and `And(Xor(a, b), 0xffc0_0000) == 0` forms also propagate bits.
@@ -5010,12 +5009,12 @@ mod tests {
         let func_l = must_ok(bl.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info_l = ValueInfo::analyze(func_l.view());
                 assert!(info_l.is_nonzero(hl, al.index()));
                 assert_ne!(info_l.known_bits(hl, al.index()).ones & 0x40_0000, 0);
                 assert!(!info_l.is_nonzero(ml, al.index()));
-            })(&allocator)
+            })()
         };
     }
 
@@ -5059,7 +5058,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info = ValueInfo::analyze(func.view());
                 assert!(info.is_nonzero(hit, prev_entry.index()));
                 assert_ne!(info.known_bits(hit, prev_entry.index()).ones & 0x40_0000, 0);
@@ -5071,7 +5070,7 @@ mod tests {
                     info.eval_icmp(hit, IntCond::Ne, prev_entry.index(), zero.index()),
                     Some(true)
                 );
-            })(&allocator)
+            })()
         };
 
         // Negative 2-pred merge: one edge satisfies XOR-range, the other passes `0`.
@@ -5104,11 +5103,11 @@ mod tests {
         let func_n = must_ok(bn.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info_n = ValueInfo::analyze(func_n.view());
                 assert!(!info_n.is_nonzero(hn, merged.index()));
                 assert_eq!(info_n.eval_icmp(hn, IntCond::Eq, merged.index(), zn.index()), None);
-            })(&allocator)
+            })()
         };
     }
 
@@ -5142,7 +5141,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info = ValueInfo::analyze(func.view());
 
                 assert_eq!(info.max_u64(guarded, offset.index()), Some(7));
@@ -5157,7 +5156,7 @@ mod tests {
                 // On `unguarded`, `!(offset < 8)` implies `offset >= 8` (nonzero).
                 assert!(info.is_nonzero(unguarded, offset.index()));
                 assert_eq!(info.range(unguarded, offset.index()).lo, 8);
-            })(&allocator)
+            })()
         };
     }
 
@@ -5183,12 +5182,12 @@ mod tests {
         let func = must_ok(b.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info = ValueInfo::analyze(func.view());
                 assert_eq!(info.range(in_range, x.index()), ConstRange { lo: 4, hi: 9 });
                 assert!(info.is_nonzero(in_range, x.index()));
                 assert_eq!(info.max_u64(in_range, x.index()), Some(9));
-            })(&allocator)
+            })()
         };
     }
 
@@ -5231,7 +5230,7 @@ mod tests {
         let func = must_ok(b.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info = ValueInfo::analyze(func.view());
 
                 assert!(info.is_bool_01(header, was_rep.index()));
@@ -5242,7 +5241,7 @@ mod tests {
                 // Counter `i` must have widened soundly (not stuck at `[0, 3]`).
                 assert!(!info.is_bool_01(header, i.index()));
                 assert_eq!(info.range(header, i.index()), ConstRange::full(width_mask(64)));
-            })(&allocator)
+            })()
         };
 
         // Negative control: incoming `2` on back-edge breaks `{0, 1}` invariant.
@@ -5277,12 +5276,12 @@ mod tests {
         let func_n = must_ok(bn.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info_n = ValueInfo::analyze(func_n.view());
                 assert!(!info_n.is_bool_01(hn, rep_bad.index()));
                 assert!(!info_n.is_bool_01_global(rep_bad.index()));
                 assert_eq!(info_n.range(hn, rep_bad.index()), ConstRange { lo: 0, hi: 2 });
-            })(&allocator)
+            })()
         };
     }
 
@@ -5501,11 +5500,11 @@ mod tests {
         let f = must_ok(b.finish_checked());
         {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let info = ValueInfo::analyze(f.view());
                 assert!(info.dominates(Block(0), Block(0)));
                 assert_eq!(info.max_u64(Block(0), c.index()), Some(5));
-            })(&allocator)
+            })()
         };
     }
 
@@ -5678,7 +5677,7 @@ mod tests {
             let func = must_ok(b.finish_checked());
             {
                 let allocator = alloc::alloc::Global;
-                (|balloc| {
+                (|| {
                     let info = ValueInfo::analyze(func.view());
                     assert_eq!(info.fact_at(entry, flag.index()).is_constant(), None, "{op:?}");
                     for block in [left, right] {
@@ -5693,7 +5692,7 @@ mod tests {
                             "{op:?}"
                         );
                     }
-                })(&allocator)
+                })()
             };
         }
     }
@@ -5866,7 +5865,7 @@ mod tests {
         let (f_sw64, _, _, _, _, _) = build_switch_cfg(64);
         let work_sw64 = {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let vi_sw64 = ValueInfo::analyze(f_sw64.view());
                 let mut q_sw64 = 0u64;
                 for blk in 0..f_sw64.view().blocks() {
@@ -5876,13 +5875,13 @@ mod tests {
                     }
                 }
                 vi_sw64.analyze_work().saturating_add(q_sw64)
-            })(&allocator)
+            })()
         };
 
         let (f_sw256, entry_sw, cases_sw, scrut_sw, d5_sw, _) = build_switch_cfg(256);
         let work_sw256 = {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let vi_sw256 = ValueInfo::analyze(f_sw256.view());
                 let mut q_sw256 = 0u64;
                 for blk in 0..f_sw256.view().blocks() {
@@ -5904,7 +5903,7 @@ mod tests {
                 assert_eq!(vi_sw256.fact_at(case255, scrut_sw.index()).is_constant(), Some(255));
                 assert_eq!(vi_sw256.fact_at(case255, d5_sw.index()).is_constant(), Some(13 * 255));
                 work_sw256
-            })(&allocator)
+            })()
         };
 
         // Hard linear-time assertions (quadratic 4x scale would be ~16x; linear is ~4x).
@@ -5922,7 +5921,7 @@ mod tests {
         let (f_d64, _, _, _, _, _, _) = build_deep_diamond_cfg(64);
         let work_d64 = {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let vi_d64 = ValueInfo::analyze(f_d64.view());
                 let mut q_d64 = 0u64;
                 for blk in 0..f_d64.view().blocks() {
@@ -5932,13 +5931,13 @@ mod tests {
                     }
                 }
                 vi_d64.analyze_work().saturating_add(q_d64)
-            })(&allocator)
+            })()
         };
 
         let (f_d256, h0, l0, h256, x_d, c100_d, g3_d) = build_deep_diamond_cfg(256);
         let work_d256 = {
             let allocator = alloc::alloc::Global;
-            (|balloc| {
+            (|| {
                 let vi_d256 = ValueInfo::analyze(f_d256.view());
                 let mut q_d256 = 0u64;
                 for blk in 0..f_d256.view().blocks() {
@@ -5960,7 +5959,7 @@ mod tests {
                 // `g3 = 5 * (x + 1)` with `x in [0, 99]` => `g3 in [5, 500]`.
                 assert_eq!(vi_d256.max_u64(h256, g3_d.index()), Some(500));
                 work_d256
-            })(&allocator)
+            })()
         };
 
         // Hard linear-time assertions for deep diamond CFG.

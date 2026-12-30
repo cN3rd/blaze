@@ -240,14 +240,14 @@ fn two_commands(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 /// Expected: passes over every interleaving, crash and change of features the tape draws.
 #[test]
 fn a_closed_dependency_head_is_frozen_once_a_machine_and_found_by_key() {
-    let heap = heap();
+    heap();
     sim_check(Config::cases(500), |tape| two_commands(tape, Plant::Rule));
 }
 
 /// CONTROL: a put taken as stored before its commit leaves a reader unanswered.
 #[test]
 fn the_oracle_catches_a_head_taken_as_stored_before_its_commit() {
-    let heap = heap();
+    heap();
     {
         let config = Config::cases(2000);
         let run = |tape: &blaze_sim::Tape, plant| two_commands(tape, plant);
@@ -267,7 +267,7 @@ fn the_oracle_catches_a_head_taken_as_stored_before_its_commit() {
 /// CONTROL: a key that omits the features hands a reader another configuration's head.
 #[test]
 fn the_oracle_catches_a_key_that_omits_the_features() {
-    let heap = heap();
+    heap();
     {
         let config = Config::cases(2000);
         let run = |tape: &blaze_sim::Tape, plant| two_commands(tape, plant);

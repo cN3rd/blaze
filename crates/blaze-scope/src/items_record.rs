@@ -4874,7 +4874,7 @@ extern "system" { pub fn host_call(); }
     #[test]
     fn sans_io_intervals_match_prefix_lexing_at_every_boundary() {
         use super::{enclosing_block_has_sans_io, sans_io::{DEPTH_LIMIT, SansIoFileIndex}};
-        let erased = crate::resolve::ScopeStorage::default();
+        crate::resolve::ScopeStorage::default();
         let chars = r###"
         // sans_io
         /* { /* nested } */ } */
@@ -4980,7 +4980,7 @@ extern "system" { pub fn host_call(); }
     /// Prints nothing.
     #[test]
     fn file_digests_in_a_batch_are_each_files() {
-        let heap = crate::tests::retained();
+        crate::tests::retained();
         blaze_sim::check(Config::cases(200), |tape| {
             // Every size class blake3 treats apart, and a byte either side of 1, 2, 4, 8 and 16
             // chunks (and on them), where the tree changes shape.
@@ -5286,7 +5286,7 @@ extern "system" { pub fn host_call(); }
         // produce zero abandoned bump bytes and zero reallocation on subsequent `put` lookups.
         {
             const N: usize = 1_000;
-            let erased = crate::resolve::ScopeStorage::default();
+            crate::resolve::ScopeStorage::default();
             let prefix = "long_distinct_string_".repeat(12);
             assert!(prefix.len() > 240);
             let owned_strs: StdVec<alloc::string::String> = (0..N).map(|i| std::format!("{prefix}{i}")).collect();
@@ -5384,7 +5384,7 @@ extern "system" { pub fn host_call(); }
         // O(unique) bump bytes (never proportional to 50,000 occurrences) and abandon 0 bytes.
         {
             const UNIQUE: [&str; 6] = ["zeta", "alpha", "build", "set_id", "clone", "default"];
-            let erased = crate::resolve::ScopeStorage::default();
+            crate::resolve::ScopeStorage::default();
             let mut strings = super::Strings::new();
             for i in 0..50_000usize {
                 strings.plan(UNIQUE[i % UNIQUE.len()]).expect("plan");

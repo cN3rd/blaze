@@ -877,7 +877,7 @@ impl Home {
         opened_ns: u64,
         alloc: StoreAlloc,
     ) -> Result<(), CliError> {
-        let lease = crate::gc::acquire_session_lease(&self.dir, pid, nonce, opened_ns, alloc)?;
+        let lease = crate::gc::acquire_session_lease(&self.dir, pid, nonce, opened_ns)?;
         let mut slot = self.session_lease.borrow_mut();
         if let Some(mut old) = slot.replace(lease) {
             old.release();
@@ -1101,8 +1101,8 @@ impl<'m, 'r> CommandStore<'m, 'r, ToolchainCrates> {
         Ok(CommandStore {
             place: PlainPlace::new(lent, public_writer || TRUSTED_BUILDER),
             sharing: ToolchainCrates::new(),
-            toolchain: { let alloc = store_alloc; Vec::new() },
-            toolchain_records: { let alloc = store_alloc; Vec::new() },
+            toolchain: {  Vec::new() },
+            toolchain_records: {  Vec::new() },
             mapped_all: false,
             open_ns,
             _command: core::marker::PhantomData,
@@ -1140,7 +1140,7 @@ pub(crate) fn open_for_command(
     let began = std::time::Instant::now();
     let mut home = Home::of(home_root)?;
     let env_secret = home.load_env_secret()?;
-    home.bg_gc = crate::gc::BgGc::detached(home_root, max_store_bytes, std::alloc::Global);
+    home.bg_gc = crate::gc::BgGc::detached(home_root, max_store_bytes);
     let boot = boot_or_said(err)?;
     let nonce = nonce().map_err(CliError::Fs)?;
     // A trusted builder's store may name the public namespace ([`TRUSTED_BUILDER`]); a
@@ -1389,7 +1389,7 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
             Err(PlaceError::Lent(lent @ blaze_cas::plain::LentError::TwoValues { .. })) => {
                 let held = self.place.get(key)?;
                 // A refusal alone joins the parts, to name the first differing byte.
-                let alloc = *self.place.lent().alloc();
+                let _unused = *self.place.lent().alloc();
                 let mut bytes = Vec::new();
                 for part in parts {
                     bytes.extend_from_slice(part);
@@ -1474,7 +1474,7 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
     /// for every checkout on `toolchain` (store/roots.rs `keep_toolchain`), renewed by every
     /// command that answers with them.
     pub(crate) fn keep_toolchain(&mut self, toolchain: blaze_toolchain::ToolchainId, records: &[Key]) -> Result<(), CliError> {
-        let alloc = *self.place.lent().alloc();
+        let _unused = *self.place.lent().alloc();
         let mut made = { Vec::with_capacity(records.len() + self.toolchain_records.len()) };
         made.extend(records.iter().map(|key| blaze_cas::Key(key.0)));
         // The records of the toolchain alone this command read or put (`keep_with_toolchain`):
@@ -1631,7 +1631,7 @@ impl<'m, S: Sharing> Store<'m> for CommandStore<'m, '_, S> {
             return Ok(());
         }
         let par = CxPar::new();
-        let alloc = *self.place.lent().alloc();
+        let _unused = *self.place.lent().alloc();
         let mut batch = { Vec::with_capacity(items.len()) };
         for &(key, tag, bytes, crc) in items {
             batch.push((blaze_cas::Key(key.0), tag, bytes, crc));

@@ -453,7 +453,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> BlockRows<A> {
     fn submit_op(&mut self, op: Op) {
         let owner = &self.alloc;
         {
-            let alloc = owner.clone();
+            let _unused = owner.clone();
             let _ = self.op_by_tag.insert(op.own, self.ops.len());
             self.ops.push(op);
         }

@@ -225,7 +225,7 @@ fn kept_with_app(app: &'static str) -> &'static Kept {
     let crates = [input("app", "/app/lib.rs", &[("core", CORE_AT)]), input("core", "/core/lib.rs", &[])];
     let sysroot = Sysroot { core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))), ..Sysroot::default() };
     let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(&crates, sysroot, &Texts(app), &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"))));
-    let g = a();
+    a();
     let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), keys: Vec::new(), crate_names: Vec::new() };
     for c in names.crates().iter() {
         kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
@@ -240,15 +240,15 @@ fn kept_with_app(app: &'static str) -> &'static Kept {
 
 /// One worker's reader over the shared bytes (`Records` opens lazily: never shared).
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
-    let g = a();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    a();
+    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
     Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
 
 /// Every crate's impl tables (lane BK's E3), written from the reader's rows.
 fn impl_tables(records: &'static Records<'static>) -> &'static TableSet<'static> {
-    let g = a();
+    a();
     let mut tables = TableSet::new();
     for krate in [APP_AT, CORE_AT] {
         let mut rows = Vec::new();
@@ -305,7 +305,7 @@ impl<'a> Make<'a> for MapMake {
 
 /// One body task over `records`.
 fn run(records: &'static Records<'static>, impls: Option<&'static TableSet<'static>>, key: ItemKey, frame: &BodyFrame<'static>, make: &dyn Make<'static>) -> BodyOut {
-    let g = a();
+    a();
     let unused = Recorder::new(RecorderOpts {  });
     let tables = Tables::new(TablesOpts { records, impls, lang_crates: LANG, reads: &unused });
     check_body(tables, &task_of(key), frame, make).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))

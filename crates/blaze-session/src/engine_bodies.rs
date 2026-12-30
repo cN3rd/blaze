@@ -1969,7 +1969,6 @@ impl MemberTookBuf {
                     costs,
                     asked,
                 },
-                "the bodies found in their crates' records (engine_bodies.rs `groups`)",
             )?;
         }
         Ok(())
@@ -6975,7 +6974,6 @@ impl<'f> BodiesStage<'f> {
         moved: &[Name],
         outlined: &[Outlined],
         plant: crate::engine_ready_edit::CommitPlant,
-        frame: &'f RequestStorage,
     ) -> Result<Vec<Name>, CliError> {
         use crate::engine_members_record as rec;
         let mut seeds: Vec<Name> = Vec::new();
@@ -7148,7 +7146,7 @@ impl<'f> BodiesStage<'f> {
     /// The plan's notes into the request's lines (engine_body_plan.rs `Outside::lines`): a file
     /// no unit holds, said once, with no engine row; kept from `last` where no body of the file
     /// was entered. Its scratch is `frame`'s.
-    pub(crate) fn plan_lines<'a>(&self, outlined: &[Outlined], unread: &[Name], last: Option<&crate::engine_lines::Last<'a>>, lines: &mut crate::engine_lines::Lines<'a>, frame: &RequestStorage) {
+    pub(crate) fn plan_lines<'a>(&self, outlined: &[Outlined], unread: &[Name], last: Option<&crate::engine_lines::Last<'a>>, lines: &mut crate::engine_lines::Lines<'a>) {
         self.outside.lines(self.ran.iter().map(|one| one.file), outlined, unread, last, lines);
         // The bodies a macro wrote that no task checks: named once a request, never silent.
         // Decided by this request's phase when it read the members' records; else the last
@@ -7706,7 +7704,7 @@ impl<'f> BodiesStage<'f> {
                     let worker_checkout = checkout.clone();
                     running.push(scope.spawn(move || {
                         let _checkout = worker_checkout.enter();
-                        run_worker_stealing(shared, runs_slice, queues, clock, worker_count, worker_out, );
+                        run_worker_stealing(shared, runs_slice, queues, clock, worker_out, );
                     }));
                 }
                 for handle in running.into_iter() {
@@ -10122,7 +10120,6 @@ fn run_worker_stealing<'s, 'f, R: ?Sized + CellDigests>(
     runs: &[&[One<'f>]],
     queues: &RunQueues,
     clock: &Clock,
-    workers: usize,
     worker: &mut WorkerOut<'f>,
 ) {
     #[cfg(test)]
@@ -10787,7 +10784,6 @@ where
     's: 'n,
     'f: 'n,
 {
-    let alloc = std::alloc::Global;
 
     #[cfg(test)]
     crate::engine_check::stack_probe::at("run_stretch");
@@ -14571,7 +14567,7 @@ use super::{
     /// `NOT checked: types` (`exit_code: 3`) despite zero findings.
     #[test]
     fn merge_ran_replaces_stale_failed_entry_on_reentry_and_restores_whole() {
-        let frame = super::RequestStorage::default();
+        super::RequestStorage::default();
         let body_a = Name::new(Kind::BodyCheck, ContentId([1u8; 32]));
         let body_b = Name::new(Kind::BodyCheck, ContentId([2u8; 32]));
         let note = Box::new(BodyNote {

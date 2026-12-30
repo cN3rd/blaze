@@ -565,7 +565,6 @@ impl<'r> ProcMacros<'r> {
         let mut mark = self.runtime.parts().start();
         let mut kept = KeptAll::default();
         // Group once instead of scanning all packages again for every table.
-        let no_room = |base, cause| RecordError::NoRoom { base, cause };
         let mut slots = Vec::new();
         for slot in self.slots.iter() {
             slots.push(slot);

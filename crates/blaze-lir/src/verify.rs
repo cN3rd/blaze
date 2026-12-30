@@ -1031,7 +1031,6 @@ fn semantics(view: &View<'_>) -> Result {
     if !cfg.dom_settled {
         return Err(func("incomplete dominator analysis"));
     }
-    let arena = alloc;
     // A return edge defines a value at its destination. Include parallel edges
     // and unreachable predecessors too, unlike the deduplicated CFG.
     #[derive(Clone, Copy)]
@@ -1151,7 +1150,6 @@ pub(crate) fn verify_gpu_function(
     }
     let is_fragment = own_conv == Some(Conv::GpuFragment);
     let is_device_helper = own_conv == Some(Conv::GpuDevice);
-    let arena = alloc;
     let mut val_level =
         guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.len())) });
     let mut required = guard_vec(Vec::new());
@@ -1461,7 +1459,6 @@ fn verify_gpu_convergence(
 ) -> Result {
     let alloc = &::alloc::alloc::Global;
 
-    let arena = alloc;
     let mut first =
         guard_vec({ Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) });
     let mut uses = guard_vec(Vec::new());
@@ -2309,7 +2306,6 @@ fn types(
         Op::Jump | Op::Unreachable | Op::Trap => Ok(()),
         Op::Br => need(t(o.value()) == Ty::I1, "a branch on a value that is not i1"),
         Op::Switch => {
-            let arena = alloc;
             let mut seen = guard_vec(Vec::new());
             check_literal(view, o, op, ty, |value| seen.push(value))?;
             seen.sort_unstable();

@@ -186,7 +186,7 @@ fn owned(recorder: &OwnedRecorder, w: Want) -> Reads {
 /// The names reads a PLAIN recorder took from freezing `w` alone: the set every owner's list
 /// of that run must add up to.
 fn plain(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::locals::LocalSources, w: Want) -> Reads {
-    let g = a();
+    a();
     let rec = Recorder::new(RecorderOpts {  });
     let evals = Recorder::new(RecorderOpts {  });
     let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });

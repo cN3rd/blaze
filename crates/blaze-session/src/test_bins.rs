@@ -2762,8 +2762,6 @@ fn place_self_describing_stub<'a>(
     config: &[u8],
     cached_template: &mut Option<LauncherTemplate>,
 ) -> Result<(), BinStubError> {
-    let tables = std::alloc::Global;
-    let alloc = std::alloc::Global;
 
     let template = match cached_template.as_mut() {
         Some(t) => t,

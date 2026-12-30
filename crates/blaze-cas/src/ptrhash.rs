@@ -102,7 +102,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
         };
         let (buckets, slots, remap_width) = sizes(n)?;
         let len = HEADER + buckets + (slots - keys.len()) * remap_width;
-        let owner = alloc.clone();
+        let _unused = alloc.clone();
         let (bytes, hashes, seed) = {
             let mut bytes = scratch(len, 0u8)?;
             bytes.get_mut(..4)?.copy_from_slice(&n.to_le_bytes());

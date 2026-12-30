@@ -228,7 +228,6 @@ pub(crate) fn build_ready(
         subst,
         adts,
     )?;
-    let scratch = alloc::alloc::Global;
     let local_identities = local_identities;
     let local_exprs = local_exprs;
     let upvar_identities = upvar_identities;

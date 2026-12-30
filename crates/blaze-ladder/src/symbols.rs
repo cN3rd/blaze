@@ -881,7 +881,7 @@ mod tests {
     /// tree (form 1) holds 2^41 - 1 nodes, past [`NAME_MOST_NODES`] 130 thousand times.
     #[test]
     fn a_doubling_chain_is_linear_and_its_tree_is_past_the_cap() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut a = PortableTys::new();
         let mut b = PortableTys::new();
         let mut lens = [0; 3];
@@ -917,7 +917,7 @@ mod tests {
     /// a closure nested in a closure of the same owner arguments adds one node, not a copy.
     #[test]
     fn a_closure_at_three_types_names_each_once() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut g = PortableTys::new();
         let u8_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "u8");
         let u16_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U16)), "u16");
@@ -955,7 +955,7 @@ mod tests {
     /// count past the bytes, are typed refusals, never a read past the end.
     #[test]
     fn a_name_round_trips_and_a_bad_reference_is_refused() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut g = PortableTys::new();
         let t = doubling(&mut g, 30, 0);
         let u8_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "u8");

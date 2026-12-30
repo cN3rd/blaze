@@ -1714,7 +1714,7 @@ impl<'t, 'c> Machine<'t, 'c> {
         self.on_enter(kind);
     }
 
-    pub(crate) fn token(&mut self, kind: SyntaxKind, range: Range, word: Option<u32>) {
+    pub(crate) fn token(&mut self, kind: SyntaxKind, range: Range) {
         if range.get(self.text()).is_none() {
             self.parse_error();
             return;
@@ -6314,9 +6314,9 @@ mod verification_tests {
             &mut cfg, None,
         );
         machine.enter(FN);
-        machine.token(FN_KW, Range::new(0, 2), None);
-        machine.token(ASYNC_KW, Range::new(3, 8), None);
-        machine.token(GEN_KW, Range::new(9, 12), None);
+        machine.token(FN_KW, Range::new(0, 2));
+        machine.token(ASYNC_KW, Range::new(3, 8));
+        machine.token(GEN_KW, Range::new(9, 12));
         let frame = *machine.buffers.frames.last().ok_or("missing FN frame")?;
         assert_eq!(machine.fn_header_flags(&frame), Some(0));
         machine.enter(BLOCK_EXPR);

@@ -407,7 +407,7 @@ fn apply(m: &mut Machine<'_, '_>, step: OutlineStep<'_>, at: &mut Toks<'_, '_>) 
             };
             let range = at.take(u32::from(n_input_tokens))?;
             range.get(m.text())?;
-            m.token(kind, range, word);
+            m.token(kind, range);
         }
         // `x.0.1`: one float token, split into the inner field's name, the inner field's
         // exit, the dot and, past a second field, the outer field's name and exit.
@@ -433,13 +433,13 @@ fn float_split(m: &mut Machine<'_, '_>, whole: Range, ends_in_dot: bool) -> Opti
     let dot_start = whole.start.checked_add(left)?;
     let dot = Range::new(dot_start, dot_start.checked_add(1)?);
     m.enter(SyntaxKind::NAME_REF);
-    m.token(SyntaxKind::INT_NUMBER, Range::new(whole.start, dot.start), None);
+    m.token(SyntaxKind::INT_NUMBER, Range::new(whole.start, dot.start));
     m.exit();
     m.exit();
-    m.token(SyntaxKind::DOT, dot, None);
+    m.token(SyntaxKind::DOT, dot);
     if !ends_in_dot {
         m.enter(SyntaxKind::NAME_REF);
-        m.token(SyntaxKind::INT_NUMBER, Range::new(dot.end, whole.end), None);
+        m.token(SyntaxKind::INT_NUMBER, Range::new(dot.end, whole.end));
         m.exit();
         m.exit();
     }
@@ -520,7 +520,7 @@ impl<'z> ZirFeed<'z> {
                             let word = tokens.raw.get(tokens.at).copied();
                             let range = tokens.take(u32::from(width))?;
                             range.get(m.text())?;
-                            m.token(kind, range, word);
+                            m.token(kind, range);
                         }
                         OpaqueEvent::RawRun(len) => {
                             for _ in 0..len {
@@ -528,7 +528,7 @@ impl<'z> ZirFeed<'z> {
                                 if !valid_word(raw) { return None; }
                                 let range = tokens.take(1)?;
                                 range.get(m.text())?;
-                                m.token(parser::word_kind(raw), range, Some(raw));
+                                m.token(parser::word_kind(raw), range);
                             }
                         }
                         OpaqueEvent::Exit => m.exit(),
@@ -590,7 +590,7 @@ impl<'z> ZirFeed<'z> {
             let range = tokens.take(width)?;
             range.get(m.text())?;
             if data & FLOAT_SPLIT == 0 {
-                m.token(kind, range, tokens.raw.first().copied());
+                m.token(kind, range);
             } else {
                 let ends_in_dot = data & ENDS_IN_DOT != 0;
                 for _ in 0..if ends_in_dot { 1 } else { 2 } {

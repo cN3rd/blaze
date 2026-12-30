@@ -2098,7 +2098,7 @@ impl StageBLowerCx for LowerCx<'_, '_, '_> {
         let id = self.layout_id(ty)?;
         let layout = *self.layouts.get(id);
         let pass = if abi.c_abi {
-            let alloc = *self.refs.allocator();
+            let _unused = *self.refs.allocator();
             crate::cabi::pass_of(&mut self.layouts, layout.ty, &mut self.layout_cx, abi.conv, None)
         } else {
             layout.rust_pass(self.layout_cx.ground.view())

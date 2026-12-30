@@ -905,7 +905,6 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> Machine<'w, 'l, 'g, 't, 'wk,
             return Err(malformed("checked body columns have different lengths"));
         }
         let params = u32::try_from(typed.body.params.len()).ok().ok_or(malformed("too many parameters"))?;
-        let alloc = alloc::alloc::Global;
         let addressed = { crate::machine::filled(false, typed.body.pats.len()) }?;
         let mut addressed = addressed;
         // Grounding can move the table. Keep one snapshot across all restarts.

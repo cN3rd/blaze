@@ -854,17 +854,17 @@ impl<'a> Recorder<'a> {
         scratch: &'a mut BodyReadScratch,
     ) -> Recorder<'a> {
         scratch.reset();
-        Self::from_scratch(opts, BindingCache::Shared(shared), Scratch::Worker(scratch))
+        Self::from_scratch(BindingCache::Shared(shared), Scratch::Worker(scratch))
     }
 
     fn new_with_cache(opts: RecorderOpts, binding_keys: BindingCache<'a>) -> Recorder<'a> {
         let scratch = {
             Box::new(BodyReadScratch::new())
         };
-        Self::from_scratch(opts, binding_keys, Scratch::Owned(scratch))
+        Self::from_scratch(binding_keys, Scratch::Owned(scratch))
     }
 
-    fn from_scratch(opts: RecorderOpts, binding_keys: BindingCache<'a>, scratch: Scratch<'a>) -> Recorder<'a> {
+    fn from_scratch(binding_keys: BindingCache<'a>, scratch: Scratch<'a>) -> Recorder<'a> {
         Recorder {
             reads: RefCell::new(Vec::new()),
             scratch: RefCell::new(scratch),

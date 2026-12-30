@@ -720,7 +720,7 @@ impl<'n> LitTable<'n> {
     ) -> Result<(), ConstFail> {
         let types = checked.types.view();
         let mut negated = None;
-        let retained = *self.exprs.0.allocator();
+        let _unused = *self.exprs.0.allocator();
         let missing = || ConstFail::Literal { item };
         let mut check = |range: &Range, ty: tc::PTy, expr: Option<ExprId>, negative: bool| {
             let ty = *types.get(ty).ok_or_else(missing)?;

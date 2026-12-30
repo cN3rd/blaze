@@ -1947,7 +1947,6 @@ fn parse_cargo_toml(
         });
     }
     let mut cur = TomlCursor::new(file, text);
-    let free_path = |s: CapVec<CapString>| drop(s);
     let mut section = CapVec::new();
     let mut entries = CapVec::<TomlEntry>::new();
 

@@ -60,7 +60,7 @@ fn one_crate(io: &TestWorld, good: &str) {
 /// through the answer's record map and the store, as a later command finds it.
 fn stored_facts(io: &TestWorld) -> std::vec::Vec<(Name, std::vec::Vec<u8>)> {
     with_store(io, |store, opts, _| {
-        let frame = opts.frame;
+        opts.frame;
         let name = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = match crate::engine_answer::load_pointer(store, &name) {
             Ok(Some(Ok(p))) => p,

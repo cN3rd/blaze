@@ -71,7 +71,7 @@ fn at(result: Result<Out, IntrinsicError>, message: &str) -> Value {
 /// A fn of no parameters returning a `u64`: the 8-byte vectors `xs` and `ys` written lane by
 /// lane into two temporaries, then `body` given their addresses.
 fn run(env: &mut Env, xs: [u8; 8], ys: [u8; 8], body: impl FnOnce(&mut Env, &mut Builder<Full>, Value, Value) -> Value) -> u128 {
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -253,7 +253,7 @@ fn wide_512bit_simd_chunks_into_four_native_128bit_vectors() {
     let a_idx64 = env.g.array(u32_, 64);
     let idx64 = env.g.adt(env.vector, &[a_idx64]);
 
-    let alloc = test_alloc();
+    test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I32)]);
     b.set_signature(sig);

@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn referenced_finds_coroutines_behind_ptrs_refs_and_fndefs_while_held_skips_them() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut ground = PortableTys::new();
         let owner = ItemKey(42);
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn held_reports_unchecked_closure_owner_instead_of_unsupported() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut ground = PortableTys::new();
         let owner = ItemKey(99);
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
@@ -544,7 +544,7 @@ mod tests {
             }
         }
 
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let mut ground = PortableTys::new();
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
         let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(101), empty)), "intern coroutine fixture type");

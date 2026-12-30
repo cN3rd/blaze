@@ -164,7 +164,7 @@ fn same<T: PartialEq + core::fmt::Debug>(fresh: T, record: T, what: &str) -> Res
 
 /// Every question of part 1's table that the items record answers, asked of both.
 fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateNames<'static>]) -> Result<(), Broke> {
-    let g = crate::tests::retained();
+    crate::tests::retained();
     for (k, n) in all.iter().enumerate() {
         let c = n.name;
         let r = rec(read.checked_record(k), c)?.ok_or_else(|| Broke::Harness(format!("crate `{c}` has no items record")))?;
@@ -341,7 +341,7 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateName
 /// A file changed under the record: any item of it must be refused as stale, never answered
 /// with its old range of the new text.
 fn stale(tape: &Tape, records: &[&'static [u8]], all: &[&'static CrateNames<'static>], keys: &[CrateItemKey]) -> Result<(), Broke> {
-    let bump = crate::tests::retained();
+    crate::tests::retained();
     let k = tape.index(all.len(), "changed crate");
     let n = all[k];
     let file = tape.index(n.files.len(), "changed file");

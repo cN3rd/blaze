@@ -304,7 +304,7 @@ fn kept(dep: &'static str) -> &'static Kept {
         input("core", "/core/lib.rs", &[]),
     ];
     let sysroot = Sysroot { core: Some(CrateId(crate::must_ok(u32::try_from(CORE_AT), "crate index"))), ..Sysroot::default() };
-    let g = a();
+    a();
     let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(&crates, sysroot, &Texts { dep }, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"))));
     let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), keys: Vec::new(), crate_names: Vec::new(), cells: HashMap::new() };
@@ -328,8 +328,8 @@ fn kept(dep: &'static str) -> &'static Kept {
 
 /// One worker's reader over the shared bytes.
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
-    let g = a();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    a();
+    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
     Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
 }
@@ -369,7 +369,7 @@ fn body_frame() -> BodyFrame<'static> {
 /// One body task: a task error (the find's refusal) fails the test by the body's path.
 fn run(records: &'static Records<'static>, path: &[&str]) -> BodyOut {
     let key = item(records, APP_AT, Namespace::Values, path);
-    let g = a();
+    a();
     let unused = Recorder::new(RecorderOpts {  });
     let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
     check_body(tables, &task_of(key), &body_frame(), &MapMake { edited: Vec::new() }).unwrap_or_else(|e| panic!("the body task of `{}`: {e}", path.join("::")))

@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn personality_of_fast_path_finds_skips_proc_macro_and_catches_duplicates() {
-        let frame = crate::front2::locals::LocalSources::default();
+        crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
 
         let files: &[(&str, &str)] = &[

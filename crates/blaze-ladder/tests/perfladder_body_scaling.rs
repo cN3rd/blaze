@@ -145,7 +145,7 @@ fn check_group_reuse(n: usize) {
 
         let view = TableSet::lent(&shelf);
         let log = Log::new(&["demo"]);
-        let reader_storage = ScopeStorage::default();
+        ScopeStorage::default();
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
         let records = Records::new(&keys, &load, &log, &reader_storage);
         records.share_solver_snapshot(&view, &snapshot);

@@ -222,7 +222,7 @@ fn try_engine_view(
     io: &TestWorld, opts: engine_check::Opts<'_>, view: View,
 ) -> Result<(std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked), CliError> {
     let fresh = opts.fresh;
-    let frame = opts.frame;
+    opts.frame;
     let mut phases = boxed(Phases::new);
     let render_storage = crate::print::RenderStorage::default();
     let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, "/ws", &render_storage);
