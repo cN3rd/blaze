@@ -649,7 +649,7 @@ fn control_a_runner_that_acts_on_the_exit_first_loses_a_result() {
     };
 }
 
-/// No zygote is started on a host with no test sandbox; each test prints its `NOT RUN` line with
+/// No zygote is started on a host without the test launcher; each test prints its `NOT RUN` line with
 /// the reason, and the command fails. With the host check removed from `Runner::begin_suite`,
 /// the simulated zygote starts and the first assertion fails.
 #[test]
@@ -659,10 +659,10 @@ fn on_unsupported_host_every_run_is_refused_for_want_of_a_sandbox() {
     {  scripts.resize(3, Script::Pass); }
     let mut runner = Runner::new(SimZygote::new(&tape, scripts, None), &config(2).plan, Host::Other);
     let driven = drive(&mut runner, 2, 3).expect("the request ends");
-    assert_eq!(runner.zygotes().starts, 0, "no zygote starts without a sandbox");
+    assert_eq!(runner.zygotes().starts, 0, "no zygote starts without the launcher");
     assert!(driven.stopped.is_none(), "{:?}", driven.stopped);
     for row in 0..3 {
-        assert!(driven.text.contains(&format!("NOT RUN m::t{row}: cannot be run yet: no test sandbox is built for this host yet")), "{}", driven.text);
+        assert!(driven.text.contains(&format!("NOT RUN m::t{row}: cannot be run yet: the test launcher FD protocol is not available on this host")), "{}", driven.text);
     }
     assert!(driven.status.is_some_and(|status| status.not_run == 3 && !status.passed()), "{:?}", driven.status.map(|status| status.not_run));
 }

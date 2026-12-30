@@ -505,7 +505,7 @@ fn two_members(io: &TestWorld, edge: bool) {
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "a/src/lib.rs", "#[cfg(test)]\nmod tests;\n\npub fn f() -> u8 {\n    1\n}\n");
     write(io, "a/src/tests.rs", "#[test]\nfn one() {\n    let _wrong: u8 = true;\n}\n");
-    let deps = if edge { "\n[dependencies]\na = { path = \"../a\" }\n" } else { "" };
+    let deps = if edge { "\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\na = { path = \"../a\" }\n" } else { "" };
     write(io, "b/Cargo.toml", &format!("[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{deps}"));
     write(io, "b/src/lib.rs", "pub fn h() -> u8 {\n    2\n}\n");
 }

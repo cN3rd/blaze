@@ -342,7 +342,7 @@ type FileBytes = (ContentId, std::vec::Vec<(u16, u32, u32, usize, usize)>, std::
 /// `lint_text`), with `prior` as its last record: its record's bytes, the units it relinted and
 /// what it did.
 fn lint_with(text: &str, (items, units, whole): &(std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart>, blaze_drive::Name), prior: Option<&crate::engine_lints::Prior>, rules: &RuleSet) -> (FileBytes, usize, LintCounts, crate::engine_lints::FileLinted) {
-    let under = crate::engine_lints::Under { tool: ContentId([7; 32]), rules: rules.id(), edition: 4 };
+    let under = crate::engine_lints::Under { tool: ContentId([7; 32]), rules: rules.id(), edition: blaze_surface::Edition::E2024.byte() };
     let mut counts = LintCounts::default();
     let made = crate::engine_lints::lint_text(text, PATH, items, *whole, units, prior, &under, rules, &mut counts).unwrap();
     let record = &made.record;
@@ -379,7 +379,7 @@ fn a_unit_kept_by_its_key_is_the_bytes_a_relint_makes() {
     assert!(kept == fresh, "kept by key equals a fresh lint in bytes (rule 26)");
     assert_eq!(kept.1.len(), 2, "the two findings, `f30`'s and the hatch's, copied from the memo: the oracle has something to compare");
     // The cause removed: under another tool the memo keeps nothing.
-    let other = crate::engine_lints::Under { tool: ContentId([8; 32]), rules: rules.id(), edition: 4 };
+    let other = crate::engine_lints::Under { tool: ContentId([8; 32]), rules: rules.id(), edition: blaze_surface::Edition::E2024.byte() };
     let mut counts = LintCounts::default();
     let moved = crate::engine_lints::lint_text(&after, PATH, &after_outline.0, after_outline.2, &after_outline.1, Some(&prior), &other, &rules, &mut counts).ok().expect("the file linted");
     assert_eq!(moved.relinted.len(), 303, "another tool: the memo keeps no unit");

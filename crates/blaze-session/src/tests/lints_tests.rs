@@ -15,7 +15,7 @@ use super::engine_check_tests::TestWorld;
 const LINTED: &str = "[workspace]\nmembers = [\"app\"]\nexclude = [\"dep\"]\nresolver = \"2\"\n\n[workspace.metadata.blaze]\nlints = \"suggest\"\n";
 /// The same root with no step named: `Step::Rust`, no rule.
 const UNLINTED: &str = "[workspace]\nmembers = [\"app\"]\nexclude = [\"dep\"]\nresolver = \"2\"\n";
-const APP: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n";
+const APP: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.blaze]\nunused_dependency = \"allow\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n";
 const DEP: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 const RECURSIVE: &str = "pub fn down(n: u8) -> u8 {\n    if n == 0 { 0 } else { down(n - 1) }\n}\n";
 const OTHER: &str = "pub fn up(n: u8) -> u8 {\n    n\n}\n";

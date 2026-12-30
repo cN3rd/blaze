@@ -1986,7 +1986,7 @@ mod tests {
         // Keep the envelope and schema intact but invalidate the root range.
         let at = core::mem::offset_of!(blaze_format::Header, root);
         copy.payload[at..at + 8].copy_from_slice(&u64::MAX.to_le_bytes());
-        assert!(blaze_format::header(&copy.payload).is_ok());
+        assert!(matches!(blaze_format::header(&copy.payload), Err(blaze_format::FormatError::OutOfBounds { at: u64::MAX })));
         assert!(matches!(copy.file_items(), Ok(Err(_))));
         copy.payload[at..at + 8].copy_from_slice(&encoded[at..at + 8]);
         assert!(matches!(copy.file_items(), Ok(Ok(view)) if view.file() == digest));
