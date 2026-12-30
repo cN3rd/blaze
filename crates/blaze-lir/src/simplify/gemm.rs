@@ -160,75 +160,6 @@ fn same_val_or_const(view: &View<'_>, a: u32, b: u32) -> bool {
     }
 }
 
-/// Pure, non-trapping, side-effect-free operation permitted inside a recognized GEMM loop nest.
-#[inline]
-pub(crate) fn is_pure_op(op: Op) -> bool {
-    matches!(
-        op,
-        Op::Iconst
-            | Op::IconstWide
-            | Op::Fconst
-            | Op::FconstWide
-            | Op::Vconst
-            | Op::Null
-            | Op::Add
-            | Op::Sub
-            | Op::Mul
-            | Op::Neg
-            | Op::And
-            | Op::Or
-            | Op::Xor
-            | Op::Not
-            | Op::Shl
-            | Op::Lshr
-            | Op::Ashr
-            | Op::Rotl
-            | Op::Rotr
-            | Op::Umulhi
-            | Op::Smulhi
-            | Op::UaddSat
-            | Op::SaddSat
-            | Op::UsubSat
-            | Op::SsubSat
-            | Op::Umin
-            | Op::Umax
-            | Op::Smin
-            | Op::Smax
-            | Op::Clz
-            | Op::Ctz
-            | Op::Popcnt
-            | Op::Bswap
-            | Op::Bitrev
-            | Op::Icmp
-            | Op::Fcmp
-            | Op::Select
-            | Op::Zext
-            | Op::Sext
-            | Op::Trunc
-            | Op::Fpext
-            | Op::Fptrunc
-            | Op::FptoUi
-            | Op::FptoSi
-            | Op::UitoFp
-            | Op::SitoFp
-            | Op::Bitcast
-            | Op::Fadd
-            | Op::Fsub
-            | Op::Fmul
-            | Op::FminNum
-            | Op::FmaxNum
-            | Op::Fminimum
-            | Op::Fmaximum
-            | Op::Fneg
-            | Op::Fabs
-            | Op::Fma
-            | Op::Fmuladd
-            | Op::Freeze
-            | Op::PtrAdd
-            | Op::SlotAddr
-    )
-}
-
 // ---------------------------------------------------------------------------
 // Low-level LIR emission helpers
 // ---------------------------------------------------------------------------
@@ -2176,7 +2107,7 @@ fn detect_gemm_nest<'a>(
                         stores.push(to_u32(inst))
                     };
                 }
-            } else if !matches!(op, Op::Param | Op::Jump | Op::Br) && !is_pure_op(op) {
+            } else if !matches!(op, Op::Param | Op::Jump | Op::Br) && !op.properties().gemm_pure {
                 return None;
             }
         }
@@ -3446,7 +3377,7 @@ fn detect_epilogue_loop<'a>(
                         stores.push(to_u32(inst))
                     };
                 }
-            } else if !matches!(op, Op::Param | Op::Jump | Op::Br) && !is_pure_op(op) {
+            } else if !matches!(op, Op::Param | Op::Jump | Op::Br) && !op.properties().gemm_pure {
                 return None;
             }
         }

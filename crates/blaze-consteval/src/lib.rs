@@ -36,7 +36,8 @@ mod lit;
 mod machine;
 pub mod mem;
 mod record;
-mod soft;
+#[cfg(test)]
+mod soft_tests;
 
 /// A world, bodies and a store written by hand, for the tests and `examples/cost.rs`.
 #[cfg(any(test, feature = "testing"))]

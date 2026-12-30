@@ -276,18 +276,9 @@ fn needs_frame(view: View<'_>, inst: usize) -> bool {
         | Op::RayQuery => false,
     }
 }
-
-pub(crate) fn constant(op: Op) -> bool {
-    matches!(op, Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null)
-}
-
-pub(crate) fn remat(op: Op) -> bool {
-    constant(op) || matches!(op, Op::DataAddr | Op::FuncAddr | Op::SlotAddr)
-}
-
 fn trivial(v: View<'_>, i: usize, depth: u8) -> bool {
     let op = v.op(i);
-    if remat(op) || i < v.sig(SigId(v.head.sig)).params.len() {
+    if op.properties().rematerializable || i < v.sig(SigId(v.head.sig)).params.len() {
         return true;
     }
     if depth == 0 {
@@ -309,7 +300,7 @@ fn trivial(v: View<'_>, i: usize, depth: u8) -> bool {
             v.op(x) == Op::Icmp
                 || (v.op(x) == Op::Zext && matches!(v.ty(v.operands(x).value()), Ty::I1 | Ty::I8))
         };
-        return (constant(v.op(a)) && flag(b)) || (constant(v.op(b)) && flag(a));
+        return (v.op(a).properties().constant && flag(b)) || (v.op(b).properties().constant && flag(a));
     }
     false
 }
@@ -322,9 +313,9 @@ fn root(v: View<'_>, mut i: usize) -> usize {
         } else if matches!(v.op(i), Op::PtrAdd | Op::Add | Op::Sub) {
             let a = o.value().index();
             let b = o.value().index();
-            if constant(v.op(b)) {
+            if v.op(b).properties().constant {
                 i = a;
-            } else if constant(v.op(a)) {
+            } else if v.op(a).properties().constant {
                 i = b;
             } else {
                 break;
@@ -419,7 +410,7 @@ fn trivial_exit(
                     && (trivial(v, x, 4)
                         || (v.op(x) == Op::Load
                             && root(v, v.operands(x).value().index()) < own.len()));
-                if !copy && !constant(v.op(x)) {
+                if !copy && !v.op(x).properties().constant {
                     return Some(false);
                 }
                 stored = true;
@@ -641,7 +632,7 @@ fn layout(
                 }
                 let k = index.get_mut(x)?;
                 if *k == NONE {
-                    if remat(v.op(x)) {
+                    if v.op(x).properties().rematerializable {
                         rematerialize.push(x);
                         *k = 64;
                     } else {
@@ -1105,7 +1096,7 @@ fn slow_half(
             }
         }
         for i in v.params(block).end..v.block(block).end {
-            if remat(v.op(i)) && *values.get(i).ok_or(INVALID_LAYOUT)? != NONE {
+            if v.op(i).properties().rematerializable && *values.get(i).ok_or(INVALID_LAYOUT)? != NONE {
                 continue;
             }
             if spills {

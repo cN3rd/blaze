@@ -32,7 +32,7 @@ use crate::{
     },
     op::{Field, Layout, Op, Word, walk},
     simplify::dce::{EmptyReturn, empty_return},
-    summary::{FnSummary, carried, forbids_splice},
+    summary::{FnSummary, carried},
     ty::Ty,
     verify,
 };
@@ -515,7 +515,7 @@ fn summary_of_with_base(
         summary.inline_attr = crate::func::FnAttrs(view.head.attrs).inline();
         summary.has_return = view.ops.contains(&Op::Return.to_byte());
         summary.has_forbidden_ops = view.head.attrs & crate::func::FnAttrs::NAKED != 0
-            || (0..view.len()).any(|at| forbids_splice(view.op(at)));
+            || (0..view.len()).any(|at| view.op(at).properties().forbids_splice);
         // With references, closed_with must inspect the current operands
         // after pruning children, even if the previous body was closed.
         summary.is_closed = view.refs.is_empty();

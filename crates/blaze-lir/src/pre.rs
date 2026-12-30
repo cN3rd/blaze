@@ -171,72 +171,7 @@ fn set_at<T>(slice: &mut [T], idx: usize, val: T) {
 /// - Calls, intrinsics, asm, pointer/provenance ops (`PtrAdd`, `Expose`, `SlotAddr`, ...),
 /// - Non-deterministic / undef ops (`Uninit`, `Freeze`, `Assume`).
 #[inline]
-pub const fn is_lcm_pure_op(op: Op) -> bool {
-    matches!(
-        op,
-        // Pure integer binary ops (no trap on any bit pattern under Flags::NONE)
-        Op::Add
-            | Op::Sub
-            | Op::Mul
-            | Op::And
-            | Op::Or
-            | Op::Xor
-            | Op::Shl
-            | Op::Lshr
-            | Op::Ashr
-            | Op::Rotl
-            | Op::Rotr
-            | Op::Umulhi
-            | Op::Smulhi
-            | Op::UaddSat
-            | Op::SaddSat
-            | Op::UsubSat
-            | Op::SsubSat
-            | Op::Umin
-            | Op::Umax
-            | Op::Smin
-            | Op::Smax
-            // Pure integer unary & conversion ops
-            | Op::Neg
-            | Op::Not
-            | Op::Clz
-            | Op::Ctz
-            | Op::Popcnt
-            | Op::Bswap
-            | Op::Bitrev
-            | Op::Zext
-            | Op::Sext
-            | Op::Trunc
-            | Op::Bitcast
-            // Pure float arithmetic & conversions (IEEE-754 deterministic, non-trapping)
-            | Op::Fadd
-            | Op::Fsub
-            | Op::Fmul
-            | Op::FminNum
-            | Op::FmaxNum
-            | Op::Fminimum
-            | Op::Fmaximum
-            | Op::Fcopysign
-            | Op::Fneg
-            | Op::Fabs
-            | Op::Sqrt
-            | Op::Floor
-            | Op::Ceil
-            | Op::Ftrunc
-            | Op::Nearest
-            | Op::Fround
-            | Op::Fpext
-            | Op::Fptrunc
-            | Op::FptoUi
-            | Op::FptoSi
-            | Op::UitoFp
-            | Op::SitoFp
-            // Pure comparisons and ternary select
-            | Op::Icmp
-            | Op::Fcmp
-            | Op::Select
-    )
-}
+pub const fn is_lcm_pure_op(op: Op) -> bool { op.properties().lcm_pure }
 
 #[inline]
 const fn is_commutative_binary(op: Op) -> bool {
@@ -1126,7 +1061,7 @@ fn pre_round(
         let block = Block(b_u32);
         let term = view.terminator(block);
         let barrier =
-            (view.params(block).end..term).find(|&i| !crate::simplify::dce::removable(view.op(i)));
+            (view.params(block).end..term).find(|&i| !view.op(i).properties().removable);
         set_at(&mut through_body, b, barrier.is_none());
         set_at(&mut through_term, b, matches!(view.op(term), Op::Jump | Op::Br | Op::Switch));
         for e in 0..num_exprs {

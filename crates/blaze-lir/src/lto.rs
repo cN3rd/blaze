@@ -2912,7 +2912,7 @@ fn is_tail_trailing_allowed(view: &View<'_>, inst: usize) -> bool {
     if op.info().flags.meanings_only(view.flags(inst)).0 != 0 {
         return false;
     }
-    crate::simplify::dce::removable(op) || matches!(op, Op::FromExposed | Op::TlsAddr | Op::Swizzle)
+    op.properties().removable || matches!(op, Op::FromExposed | Op::TlsAddr | Op::Swizzle)
 }
 
 /// Sound escape check for local `StackSlot`s: returns `true` if any `Op::SlotAddr` (or pointer

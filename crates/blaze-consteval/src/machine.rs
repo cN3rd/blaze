@@ -38,7 +38,7 @@ use crate::layout::{self, IntRepr, Layout, LayoutCx, PtrBytes, TargetLayout};
 use crate::mem::PTR;
 use crate::mem::{AllocId, INT_META, Memory, NO_ALLOC, Origin, Pointer, Scalar};
 use crate::record::{ConstFn, ConstRecord, ConstTypeId, ConstVtable, DataAlloc, DataRecord, DataReloc, DataTarget, RecordKey, TypeIdTarget, frt_hash};
-use crate::soft::Format;
+use crate::arith::Format;
 use crate::{ConstWorld, Intrinsic, Limits, host_count, host_index};
 
 #[inline]

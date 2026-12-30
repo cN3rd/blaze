@@ -152,69 +152,6 @@ fn match_bool_not(view: &View<'_>, val: u32) -> Option<u32> {
     }
 }
 
-/// Pure, deterministic operations safe to speculate with defined strict operands and
-/// promise flags dropped to `Flags::NONE`.
-#[inline]
-pub(crate) const fn is_stream_pure_op(op: Op) -> bool {
-    matches!(
-        op,
-        Op::Iconst
-            | Op::IconstWide
-            | Op::Fconst
-            | Op::FconstWide
-            | Op::Null
-            | Op::Add
-            | Op::Sub
-            | Op::Mul
-            | Op::Neg
-            | Op::And
-            | Op::Or
-            | Op::Xor
-            | Op::Not
-            | Op::Shl
-            | Op::Lshr
-            | Op::Ashr
-            | Op::Rotl
-            | Op::Rotr
-            | Op::Umulhi
-            | Op::Smulhi
-            | Op::UaddSat
-            | Op::SaddSat
-            | Op::UsubSat
-            | Op::SsubSat
-            | Op::Umin
-            | Op::Umax
-            | Op::Smin
-            | Op::Smax
-            | Op::Clz
-            | Op::Ctz
-            | Op::Popcnt
-            | Op::Bswap
-            | Op::Bitrev
-            | Op::Zext
-            | Op::Sext
-            | Op::Trunc
-            | Op::Bitcast
-            | Op::Icmp
-            | Op::Fcmp
-            | Op::Select
-            | Op::Fadd
-            | Op::Fsub
-            | Op::Fmul
-            | Op::Fneg
-            | Op::Fabs
-            | Op::FminNum
-            | Op::FmaxNum
-            | Op::Fminimum
-            | Op::Fmaximum
-            | Op::Fcopysign
-            | Op::Fpext
-            | Op::Fptrunc
-            | Op::UitoFp
-            | Op::SitoFp
-    )
-}
-
 #[derive(Clone, Copy)]
 enum TagRewrite {
     None,
@@ -547,7 +484,7 @@ struct DiamondPlan {
 /// These operations produce a defined result on every execution that reaches the
 /// next instruction. Some (such as division) cannot themselves be speculated.
 fn strict_op(op: Op) -> bool {
-    (is_stream_pure_op(op) && op != Op::Select)
+    (op.properties().stream_pure && op != Op::Select)
         || matches!(
             op,
             Op::Udiv
@@ -717,7 +654,7 @@ fn check_pure_arm(
         return None;
     }
     for inst in range.start..term {
-        if !is_stream_pure_op(view.op(inst)) || at(used_outside_block, inst) {
+        if !view.op(inst).properties().stream_pure || at(used_outside_block, inst) {
             return None;
         }
         let known = |v: u32| at(defined, to_idx(v)) || at(observed, to_idx(v)) == expected_pred;

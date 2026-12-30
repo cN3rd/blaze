@@ -50,59 +50,7 @@ pub struct SchedOutput {
 }
 
 #[inline]
-pub(crate) fn is_schedulable_pure(op: Op, flags: Flags) -> bool {
-    if op.info().flags.meanings_only(flags).0 != 0 {
-        return false;
-    }
-    matches!(
-        op,
-        Op::Iconst
-            | Op::IconstWide
-            | Op::Fconst
-            | Op::FconstWide
-            | Op::Splat
-            | Op::Add
-            | Op::Sub
-            | Op::Mul
-            | Op::Umulhi
-            | Op::Smulhi
-            | Op::Neg
-            | Op::And
-            | Op::Or
-            | Op::Xor
-            | Op::Not
-            | Op::Shl
-            | Op::Lshr
-            | Op::Ashr
-            | Op::Rotl
-            | Op::Rotr
-            | Op::Umin
-            | Op::Umax
-            | Op::Smin
-            | Op::Smax
-            | Op::Clz
-            | Op::Ctz
-            | Op::Popcnt
-            | Op::Bswap
-            | Op::Bitrev
-            | Op::Icmp
-            | Op::Fcmp
-            | Op::Select
-            | Op::Zext
-            | Op::Sext
-            | Op::Trunc
-            | Op::Bitcast
-            | Op::Fadd
-            | Op::Fsub
-            | Op::Fmul
-            | Op::Fma
-            | Op::Fmuladd
-            | Op::Fneg
-            | Op::Fabs
-            | Op::PtrAdd
-            | Op::Load
-    )
-}
+fn is_schedulable_pure(op: Op, flags: Flags) -> bool { op.properties().schedulable && op.info().flags.meanings_only(flags).0 == 0 }
 
 /// High-pressure threshold for intra-segment live values.
 /// Leaves headroom for outer-loop live-through values so total live GPRs stay <= 25 on AArch64.
@@ -212,32 +160,14 @@ fn counts_for_pressure(ty: Ty) -> bool {
 }
 
 #[inline]
-fn is_zero_pressure_op(op: Op) -> bool {
-    matches!(
-        op,
-        Op::Iconst
-            | Op::IconstWide
-            | Op::Fconst
-            | Op::FconstWide
-            | Op::SlotAddr
-            | Op::FuncAddr
-            | Op::DataAddr
-            | Op::Null
-            | Op::Uninit
-            | Op::Icmp
-            | Op::Fcmp
-    )
-}
-
-#[inline]
 fn counts_for_live_pressure(ty: Ty, op: Op) -> bool {
-    counts_for_pressure(ty) && !is_zero_pressure_op(op)
+    counts_for_pressure(ty) && !op.properties().zero_pressure
 }
 
 #[inline]
 fn is_gpr_live_pressure(view: &View<'_>, vi: usize) -> bool {
     let ty = Ty(at_u16(view.tys, vi));
-    ty.is_scalar() && (ty.is_int() || ty.is_ptr()) && !is_zero_pressure_op(view.op(vi))
+    ty.is_scalar() && (ty.is_int() || ty.is_ptr()) && !view.op(vi).properties().zero_pressure
 }
 
 /// Per-block backward CFG liveness over non-constant scalar GPR values (`live_out[b]`).

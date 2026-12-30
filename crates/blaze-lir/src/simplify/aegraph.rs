@@ -249,7 +249,7 @@ fn is_trap_free_div_rem(op: Op, cb: Option<u128>, mask: u128) -> bool {
     } else if matches!(op, Op::Udiv | Op::Urem) {
         cb.is_some_and(|d| d != 0)
     } else {
-        super::dce::removable(op)
+        op.properties().removable
     }
 }
 
@@ -4807,7 +4807,7 @@ fn elaborate(
                 } else if matches!(op, Op::FptoUi | Op::FptoSi) {
                     flags != Flags::NONE
                 } else {
-                    !super::dce::removable(op)
+                    !op.properties().removable
                 };
             if is_root {
                 if let Some(slot) = pinned.get_mut(inst) {

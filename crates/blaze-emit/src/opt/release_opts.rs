@@ -17,8 +17,19 @@ use super::{
     x86_64::{X64Abi, next_x64_arg},
 };
 
-fn frame_address(op: Op) -> bool {
-    matches!(op, Op::SlotAddr | Op::FrameAddress | Op::StackPointer | Op::StackSave | Op::DynAlloca)
+
+
+#[cfg(test)]
+#[test]
+fn frame_property_known_ops() {
+    use blaze_lir::FrameEscape;
+    assert!(Op::SlotAddr.properties().frame_address);
+    assert_eq!(Op::Load.properties().frame_escape, FrameEscape::None);
+    assert_eq!(Op::Store.properties().frame_escape, FrameEscape::First);
+    assert_eq!(Op::PtrAdd.properties().frame_escape, FrameEscape::Second);
+    assert_eq!(Op::Memcpy.properties().frame_escape, FrameEscape::Third);
+    assert_eq!(Op::Memset.properties().frame_escape, FrameEscape::SecondAndThird);
+    assert_eq!(Op::Call.properties().frame_escape, FrameEscape::All);
 }
 
 /// Extend a set of blocks to all their successors, including unwind, asm labels and switch cases.
@@ -75,7 +86,7 @@ fn frame_escape_blocks(view: &View<'_>) -> alloc::vec::Vec<bool> {
             }
             for inst in view.block(Block(u32_of(b))) {
                 let op = view.op(inst);
-                if frame_address(op) {
+                if op.properties().frame_address {
                     *taint.get_mut(inst)? = true;
                     work.push(inst);
                 } else if matches!(op, Op::PtrAdd | Op::PtrWithAddr | Op::Freeze) {
@@ -140,50 +151,23 @@ fn frame_escape_blocks(view: &View<'_>) -> alloc::vec::Vec<bool> {
 
 fn escapes_frame(view: &View<'_>, inst: usize, taint: &[bool]) -> bool {
     let mut args = view.operands(inst);
-    match view.op(inst) {
-        Op::Param | Op::SlotAddr | Op::SlotLive | Op::SlotDead | Op::FrameAddress | Op::StackPointer
-        | Op::StackSave | Op::Load | Op::AtomicLoad | Op::MaskedLoad | Op::Freeze | Op::Icmp | Op::Assume
-        | Op::Jump => false,
-        // Storing the pointer itself escapes, even into another local slot. Merely
-        // accessing memory through it does not. Branch arguments propagate above.
-        Op::Store | Op::AtomicStore | Op::MaskedStore | Op::Select | Op::Br | Op::Switch => {
-            taint.get(args.value().index()).copied().unwrap_or(true)
-        }
-        Op::PtrAdd | Op::PtrWithAddr => {
+    match view.op(inst).properties().frame_escape {
+        blaze_lir::FrameEscape::None => false,
+        blaze_lir::FrameEscape::First => taint.get(args.value().index()).copied().unwrap_or(true),
+        blaze_lir::FrameEscape::Second => {
             args.value();
             taint.get(args.value().index()).copied().unwrap_or(true)
         }
-        Op::Memcpy | Op::Memmove | Op::Memcmp => {
+        blaze_lir::FrameEscape::Third => {
             args.value();
             args.value();
             taint.get(args.value().index()).copied().unwrap_or(true)
         }
-        Op::Memset => {
+        blaze_lir::FrameEscape::SecondAndThird => {
             args.value();
             taint.get(args.value().index()).copied().unwrap_or(true) || taint.get(args.value().index()).copied().unwrap_or(true)
         }
-        // Conservatively treat all remaining uses as escapes, including exposure,
-        // casts, calls (also indirect callees), invokes, atomics, asm and returns.
-        Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null | Op::Uninit
-        | Op::Add | Op::Sub | Op::Mul | Op::Neg | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::And
-        | Op::Or | Op::Xor | Op::Not | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr | Op::Umulhi
-        | Op::Smulhi | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat | Op::Umin | Op::Umax | Op::Smin
-        | Op::Smax | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-        | Op::UmulOverflow | Op::SmulOverflow | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev
-        | Op::Fcmp | Op::Zext | Op::Sext | Op::Trunc | Op::Fpext | Op::Fptrunc | Op::FptoUi | Op::FptoSi
-        | Op::UitoFp | Op::SitoFp | Op::Bitcast | Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem
-        | Op::FminNum | Op::FmaxNum | Op::Fminimum | Op::Fmaximum | Op::Fcopysign | Op::Fneg | Op::Fabs
-        | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest | Op::Fround | Op::Fma | Op::Fmuladd
-        | Op::PtrAddr | Op::Expose | Op::FromExposed | Op::FuncAddr | Op::DataAddr | Op::TlsAddr
-        | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::Splat | Op::Extract | Op::Insert | Op::Shuffle
-        | Op::Swizzle | Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor
-        | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul
-        | Op::ReduceFmin | Op::ReduceFmax | Op::Bitmask | Op::Gather | Op::Scatter | Op::Call
-        | Op::CallIndirect | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::ReturnAddress | Op::Return
-        | Op::Unreachable | Op::Trap | Op::Resume | Op::Invoke | Op::InvokeIndirect | Op::TailCall
-        | Op::TailCallIndirect | Op::AsmBr | Op::Suspend | Op::Cancelled | Op::AddrSpaceCast | Op::GpuBarrier
-        | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv | Op::TexSample | Op::RayQuery
-        | Op::StackRestore | Op::DynAlloca => {
+        blaze_lir::FrameEscape::All => {
             let mut escapes = false;
             view.each_value(inst, |v| escapes |= taint.get(idx(v)).copied().unwrap_or(true));
             escapes
@@ -288,7 +272,7 @@ fn tail_call_sites(
     for inst in 0..len {
         let op = view.op(inst);
         is_tail.push(matches!(op, Op::TailCall | Op::TailCallIndirect));
-        may_escape |= frame_address(op) || matches!(op, Op::TargetIntrinsic | Op::Asm | Op::AsmBr);
+        may_escape |= op.properties().frame_address || matches!(op, Op::TargetIntrinsic | Op::Asm | Op::AsmBr);
     }
     let func_sig = view.sig(SigId(view.head.sig));
     let Some(abi) = target.register_abi(view, func_sig) else {

@@ -20,7 +20,7 @@ use super::{
     dce::{
         EmitVal, NONE, ValFixup, apply_val_fixups, clear_code_columns, copy_remapped_with_fixups,
         dead, push_bin, push_br, push_icmp, push_icmp_at, push_iconst, push_inst,
-        push_mapped_extra, push_unary_emit, removable,
+        push_mapped_extra, push_unary_emit,
     },
     decode::IntMode::{Fitting, ZeroIndex},
     idx_or_zero as to_idx, scratch_filled, scratch_vec, set_at, to_u32,
@@ -379,7 +379,7 @@ pub fn slp_vectorize(
             if op == Op::Store && !Flags(at(view.flags, inst)).contains(Flags::VOLATILE) {
                 st_list.push((inst, seg_start));
             }
-            if !removable(op)
+            if !op.properties().removable
                 && !(op == Op::Load && !Flags(at(view.flags, inst)).contains(Flags::VOLATILE))
             {
                 seg_start = inst + 1;
@@ -420,7 +420,7 @@ pub fn slp_vectorize(
             for k in 1..stores {
                 let (sk, _) = at(&st_list, i + k);
                 // Sinking the earlier stores past a load could change what it reads.
-                if !(at(&group, k - 1) + 1..sk).all(|j| removable(view.op(j))) {
+                if !(at(&group, k - 1) + 1..sk).all(|j| view.op(j).properties().removable) {
                     contiguous = false;
                     break;
                 }

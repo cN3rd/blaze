@@ -1221,7 +1221,7 @@ pub fn recognize_parallel_call_reductions(
                 let op = view.op(i);
                 i == term
                     || op == Op::Param
-                    || super::dce::removable(op)
+                    || op.properties().removable
                     || (op == Op::Load && !view.flags(i).contains(Flags::VOLATILE))
                     || (op == Op::Call && laws.binary(&view, i).is_some())
             })
@@ -2046,7 +2046,7 @@ fn find_vectorizable_loop<'a, 'id>(
         let mut stores: GuardedVec<UnitStrideMem> = scratch_vec(0);
         for inst in body_start..body_end {
             let op = view.op(inst);
-            if avx2_sum && op != Op::Load && !super::dce::removable(op) {
+            if avx2_sum && op != Op::Load && !op.properties().removable {
                 bad_body = true;
                 break;
             }

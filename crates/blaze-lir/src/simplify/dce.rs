@@ -5,7 +5,7 @@
 //! [`dead`]: a `br` on a constant, a `br` whose two targets are one block with one argument
 //! list, and a `switch` on a constant become a `jump`; blocks no edge from the entry reaches
 //! go; an instruction whose value nothing live uses goes when it has no effect (a list of
-//! operations by name, [`removable`]: an operation not on it is kept, never guessed at); a
+//! operations by name, [`crate::OpInfo::removable`]: an operation not on it is kept, never guessed at); a
 //! block parameter nothing live uses goes with its argument on every edge, when every edge
 //! into its block is a `jump`/`br`/`switch` target (an unwind or `invoke` edge's block and
 //! the entry keep theirs). Liveness is one mark from the effects over a work list, a
@@ -909,174 +909,6 @@ pub(super) fn frozen_load(view: &View<'_>, inst: usize) -> Option<usize> {
     .then_some(source)
 }
 
-/// Whether an instruction of `op` whose value nothing uses may go: it writes nothing, calls
-/// nothing, traps never, and its only undefined behaviour is a promise (`nsw`, `in_range`, a
-/// lane past the end) whose removal makes the program more defined. Division and remainder
-/// trap, loads may be volatile or fault, `expose` exposes, `assume` states a fact: all stay.
-pub(crate) fn removable(op: Op) -> bool {
-    match op {
-        Op::Iconst
-        | Op::IconstWide
-        | Op::Fconst
-        | Op::FconstWide
-        | Op::Vconst
-        | Op::Null
-        | Op::Uninit
-        | Op::Add
-        | Op::Sub
-        | Op::Mul
-        | Op::Neg
-        | Op::And
-        | Op::Or
-        | Op::Xor
-        | Op::Not
-        | Op::Shl
-        | Op::Lshr
-        | Op::Ashr
-        | Op::Rotl
-        | Op::Rotr
-        | Op::Umulhi
-        | Op::Smulhi
-        | Op::UaddSat
-        | Op::SaddSat
-        | Op::UsubSat
-        | Op::SsubSat
-        | Op::Umin
-        | Op::Umax
-        | Op::Smin
-        | Op::Smax
-        | Op::UaddOverflow
-        | Op::SaddOverflow
-        | Op::UsubOverflow
-        | Op::SsubOverflow
-        | Op::UmulOverflow
-        | Op::SmulOverflow
-        | Op::Clz
-        | Op::Ctz
-        | Op::Popcnt
-        | Op::Bswap
-        | Op::Bitrev
-        | Op::Icmp
-        | Op::Fcmp
-        | Op::Select
-        | Op::Zext
-        | Op::Sext
-        | Op::Trunc
-        | Op::Fpext
-        | Op::Fptrunc
-        | Op::FptoUi
-        | Op::FptoSi
-        | Op::UitoFp
-        | Op::SitoFp
-        | Op::Bitcast
-        | Op::Fadd
-        | Op::Fsub
-        | Op::Fmul
-        | Op::Fdiv
-        | Op::Frem
-        | Op::FminNum
-        | Op::FmaxNum
-        | Op::Fminimum
-        | Op::Fmaximum
-        | Op::Fcopysign
-        | Op::Fneg
-        | Op::Fabs
-        | Op::Sqrt
-        | Op::Floor
-        | Op::Ceil
-        | Op::Ftrunc
-        | Op::Nearest
-        | Op::Fround
-        | Op::Fma
-        | Op::Fmuladd
-        | Op::Freeze
-        | Op::PtrAdd
-        | Op::PtrAddr
-        | Op::PtrWithAddr
-        | Op::FuncAddr
-        | Op::DataAddr
-        | Op::SlotAddr
-        | Op::Splat
-        | Op::Extract
-        | Op::Insert
-        | Op::Shuffle
-        | Op::ReduceAdd
-        | Op::ReduceMul
-        | Op::ReduceAnd
-        | Op::ReduceOr
-        | Op::ReduceXor
-        | Op::ReduceUmin
-        | Op::ReduceUmax
-        | Op::ReduceSmin
-        | Op::ReduceSmax
-        | Op::ReduceFadd
-        | Op::ReduceFmul
-        | Op::ReduceFmin
-        | Op::ReduceFmax
-        | Op::Bitmask
-        | Op::Project => true,
-        Op::Param
-        | Op::Udiv
-        | Op::Sdiv
-        | Op::Urem
-        | Op::Srem
-        | Op::Assume
-        | Op::Expose
-        | Op::FromExposed
-        | Op::TlsAddr
-        | Op::SlotLive
-        | Op::SlotDead
-        | Op::Load
-        | Op::Store
-        | Op::Memcpy
-        | Op::Memmove
-        | Op::Memset
-        | Op::Memcmp
-        | Op::AtomicLoad
-        | Op::AtomicStore
-        | Op::AtomicRmw
-        | Op::Cmpxchg
-        | Op::Fence
-        | Op::Swizzle
-        | Op::MaskedLoad
-        | Op::MaskedStore
-        | Op::Gather
-        | Op::Scatter
-        | Op::Call
-        | Op::CallIndirect
-        | Op::TargetIntrinsic
-        | Op::Asm
-        | Op::FrameAddress
-        | Op::ReturnAddress
-        | Op::StackPointer
-        | Op::Jump
-        | Op::Br
-        | Op::Switch
-        | Op::Return
-        | Op::Unreachable
-        | Op::Trap
-        | Op::Resume
-        | Op::Invoke
-        | Op::InvokeIndirect
-        | Op::TailCall
-        | Op::TailCallIndirect
-        | Op::AsmBr
-        | Op::Suspend
-        | Op::Cancelled
-        | Op::AddrSpaceCast
-        | Op::GpuBarrier
-        | Op::SubgroupOp
-        | Op::GpuBuiltin
-        | Op::GpuDiscard
-        | Op::GpuDeriv
-        | Op::TexSample
-        | Op::RayQuery
-        | Op::DynAlloca
-        | Op::StackSave
-        | Op::StackRestore => false,
-    }
-}
-
 /// The whole observable result of a direct call. The constant index belongs to the callee.
 pub(crate) enum EmptyReturn {
     Void,
@@ -1302,7 +1134,7 @@ fn dead_inner(
                 // bytes. A retained load with no users requires initialization.
                 true
             } else {
-                !removable(op)
+                !op.properties().removable
                     && !is_trap_free_div_rem(&view, inst)
                     && !is_pure_removable_call(&view, inst)
             };

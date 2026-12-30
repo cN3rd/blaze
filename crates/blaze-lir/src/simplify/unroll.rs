@@ -22,7 +22,7 @@ use super::{
     dce::{
         EmitVal, Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, each,
         emit_data_val, for_each_use, forward_fixups_with_aliases, push_bin, push_bin_emit,
-        push_br_emit, push_icmp_emit, push_iconst, push_jump_emit, push_raw_inst, removable,
+        push_br_emit, push_icmp_emit, push_iconst, push_jump_emit, push_raw_inst,
         scratch_owners,
     },
     decode::IntMode::ZeroIndex,
@@ -351,7 +351,7 @@ fn find_unrollable_loop(
                 let rhs = to_idx(at(view.extra, idx + 1));
                 ZeroIndex.const_u64(view, rhs).is_some_and(|d| d != 0)
             } else {
-                op == Op::Assume || removable(op)
+                op == Op::Assume || op.properties().removable
             };
             if !safe {
                 body_ok = false;

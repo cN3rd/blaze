@@ -248,38 +248,7 @@ pub(super) enum LoopPass {
 
 impl LoopPass {
     #[inline]
-    pub(super) const fn is_pure(self, op: Op) -> bool {
-        match op {
-            Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Add | Op::Sub | Op::Mul
-            | Op::Neg | Op::And | Op::Or | Op::Xor | Op::Not | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl
-            | Op::Rotr | Op::Umulhi | Op::Smulhi | Op::Icmp | Op::Fcmp | Op::Select | Op::Zext | Op::Sext
-            | Op::Trunc | Op::Fpext | Op::Fptrunc | Op::UitoFp | Op::SitoFp | Op::Bitcast | Op::Fadd
-            | Op::Fsub | Op::Fmul | Op::Fneg | Op::Fabs | Op::Fma | Op::PtrAdd | Op::SlotAddr => true,
-            Op::Fdiv | Op::FminNum | Op::FmaxNum | Op::Fminimum | Op::Fmaximum | Op::Fcopysign | Op::Sqrt
-            | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Nearest | Op::Fround | Op::PtrAddr
-            | Op::FuncAddr | Op::DataAddr | Op::Splat => matches!(self, Self::Licm),
-            Op::Vconst | Op::Null | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat | Op::Umin
-            | Op::Umax | Op::Smin | Op::Smax | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev
-            | Op::FptoUi | Op::FptoSi | Op::Fmuladd => matches!(self, Self::Nest),
-            Op::Param | Op::Uninit | Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::UaddOverflow
-            | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow | Op::UmulOverflow | Op::SmulOverflow
-            // Exposing provenance and recovering it must stay ordered even for constant addresses.
-            | Op::Expose | Op::FromExposed
-            | Op::Frem | Op::Freeze | Op::Assume | Op::PtrWithAddr | Op::TlsAddr | Op::SlotLive
-            | Op::SlotDead | Op::Load | Op::Store | Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp
-            | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence | Op::Extract
-            | Op::Insert | Op::Shuffle | Op::Swizzle | Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd
-            | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin
-            | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax
-            | Op::Bitmask | Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter | Op::Call
-            | Op::CallIndirect | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress
-            | Op::ReturnAddress | Op::StackPointer | Op::Jump | Op::Br | Op::Switch | Op::Return
-            | Op::Unreachable | Op::Trap | Op::Resume | Op::Invoke | Op::InvokeIndirect | Op::TailCall
-            | Op::TailCallIndirect | Op::AsmBr | Op::Suspend | Op::Cancelled | Op::AddrSpaceCast
-            | Op::GpuBarrier | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv
-            | Op::TexSample | Op::RayQuery | Op::DynAlloca | Op::StackSave | Op::StackRestore => false,
-        }
-    }
+    pub(super) const fn is_pure(self, op: Op) -> bool { match self { Self::Licm => op.properties().licm_pure, Self::Nest => op.properties().nest_pure } }
 }
 
 /// Returns `true` if 64-bit value `v` encodes as a single AArch64 logical bitmask immediate

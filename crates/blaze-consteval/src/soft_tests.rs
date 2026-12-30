@@ -1,37 +1,6 @@
-//! Constant evaluation's float type adapter; arithmetic lives in `blaze_lir::soft_float`.
+//! Pinned constant-evaluation float semantics, using the shared LIR arithmetic.
 
-use core::cmp::Ordering;
-use blaze_typeck::FloatTy;
-use blaze_lir::soft_float;
-use crate::{error::Refusal, lit::LitError};
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Format(soft_float::Format);
-
-impl Format {
-    pub(crate) const fn of(f: FloatTy) -> Self {
-        let ty = match f {
-            FloatTy::F16 => blaze_lir::Ty::F16, FloatTy::F32 => blaze_lir::Ty::F32,
-            FloatTy::F64 => blaze_lir::Ty::F64, FloatTy::F128 => blaze_lir::Ty::F128,
-        };
-        match soft_float::Format::of(ty) { Some(f) => Self(f), None => panic!("float type"), }
-    }
-    pub(crate) const fn width(self) -> u32 { self.0.width() }
-    pub(crate) const fn sign(self) -> u128 { self.0.sign() }
-    pub(crate) const fn nan(self) -> u128 { self.0.nan() }
-    pub(crate) fn add(self, a: u128, b: u128) -> u128 { self.0.add(a, b) }
-    pub(crate) fn sub(self, a: u128, b: u128) -> u128 { self.0.sub(a, b) }
-    pub(crate) fn mul(self, a: u128, b: u128) -> u128 { self.0.mul(a, b) }
-    pub(crate) fn div(self, a: u128, b: u128) -> u128 { self.0.div(a, b) }
-    pub(crate) fn rem(self, a: u128, b: u128) -> u128 { self.0.rem(a, b) }
-    pub(crate) fn compare(self, a: u128, b: u128) -> Option<Ordering> { self.0.compare(a, b) }
-    pub(crate) fn convert(self, to: Self, a: u128) -> u128 { self.0.convert(to.0, a) }
-    pub(crate) fn from_int(self, negative: bool, magnitude: u128) -> u128 { self.0.from_int(negative, magnitude) }
-    pub(crate) fn to_int(self, a: u128, bits: u32, signed: bool) -> u128 { self.0.to_int(a, bits, signed) }
-    pub(crate) fn parse(self, text: &str) -> Result<u128, Refusal> {
-        self.0.parse(text).map_err(|_| Refusal::Literal(LitError::NotThatKind))
-    }
-}
+use crate::arith::Format;
 
 #[cfg(test)]
 mod tests {

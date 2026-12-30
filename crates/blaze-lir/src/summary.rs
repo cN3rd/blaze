@@ -72,25 +72,6 @@ pub(crate) fn carried(view: View<'_>, reference: RefId) -> bool {
             .is_some_and(|data| data.relocs_len == 0 && data.positions_len == 0)
 }
 
-/// Operations that cannot move into a different call frame.
-pub(crate) fn forbids_splice(op: Op) -> bool {
-    matches!(
-        op,
-        Op::TailCall
-            | Op::TailCallIndirect
-            | Op::Suspend
-            | Op::Cancelled
-            | Op::Asm
-            | Op::AsmBr
-            | Op::StackPointer
-            | Op::FrameAddress
-            | Op::ReturnAddress
-            | Op::DynAlloca
-            | Op::StackSave
-            | Op::StackRestore
-    )
-}
-
 impl FnSummary {
     /// Computes the [`FnSummary`] of `view` in a single linear pass using scratch in `alloc`.
     ///
@@ -177,64 +158,6 @@ fn is_int_const(view: &View<'_>, v: u32) -> bool {
     at < view.len()
         && view.flags(at) == Flags::NONE
         && matches!(view.op(at), Op::Iconst | Op::IconstWide)
-}
-
-#[inline]
-fn propagates_const_dep(op: Op) -> bool {
-    matches!(
-        op,
-        Op::Add
-            | Op::Sub
-            | Op::Mul
-            | Op::Neg
-            | Op::Udiv
-            | Op::Sdiv
-            | Op::Urem
-            | Op::Srem
-            | Op::And
-            | Op::Or
-            | Op::Xor
-            | Op::Not
-            | Op::Shl
-            | Op::Lshr
-            | Op::Ashr
-            | Op::Rotl
-            | Op::Rotr
-            | Op::Umulhi
-            | Op::Smulhi
-            | Op::UaddSat
-            | Op::SaddSat
-            | Op::UsubSat
-            | Op::SsubSat
-            | Op::Umin
-            | Op::Umax
-            | Op::Smin
-            | Op::Smax
-            | Op::Clz
-            | Op::Ctz
-            | Op::Popcnt
-            | Op::Bswap
-            | Op::Bitrev
-            | Op::Zext
-            | Op::Sext
-            | Op::Trunc
-            | Op::Bitcast
-            | Op::Freeze
-            | Op::Fneg
-            | Op::Fabs
-            | Op::Fadd
-            | Op::Fsub
-            | Op::Fmul
-            | Op::Fdiv
-            | Op::Fpext
-            | Op::Fptrunc
-            | Op::FptoUi
-            | Op::FptoSi
-            | Op::UitoFp
-            | Op::SitoFp
-            | Op::Project
-            | Op::Select
-    )
 }
 
 fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
@@ -328,7 +251,7 @@ fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
                 .checked_op(at)
                 .ok_or(SimplifyError::Refused { inst: at, what: "invalid opcode or tag" })?;
             has_return |= op == Op::Return;
-            has_forbidden_ops |= forbids_splice(op);
+            has_forbidden_ops |= op.properties().forbids_splice;
 
             // Inspect operands (refs, successor blocks, and value dependencies).
             let mut dep_union = 0u64;
@@ -447,7 +370,7 @@ fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
                         const_param_mask |= *const_dep.get(index(second_val)).ok_or(invalid())?;
                     }
                 }
-                if propagates_const_dep(op) {
+                if op.properties().const_dependency {
                     *const_dep.get_mut(at).ok_or(invalid())? |= dep_union;
                 }
             }

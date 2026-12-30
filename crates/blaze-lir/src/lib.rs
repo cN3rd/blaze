@@ -290,7 +290,7 @@ pub use func::PositionField;
 pub use func::{Block, BlockKind, Func, Head, LirTables, LirTablesView, Value, View, views_equal};
 pub use op::{
     ALL_OPS, ConversionOp, End, Field, GpuBuiltinKind, GpuDerivKind, Info, Layout, LegalOp,
-    NonCpuOp, Op, OpInfo, FrameEscape, Operands, RayQueryKind, Res, SubgroupKind, TexSampleKind, gpu_barrier,
+    NonCpuOp, Op, OpInfo, FrameEscape, FactOp, ValueTransfer, Operands, RayQueryKind, Res, SubgroupKind, TexSampleKind, gpu_barrier,
 };
 pub use parse::{ParseError, parse, parse_in};
 pub use print::print;

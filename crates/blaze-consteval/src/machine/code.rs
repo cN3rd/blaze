@@ -30,7 +30,7 @@ use crate::error::Refusal;
 use crate::layout::{self, Layout, TargetLayout};
 use crate::lit;
 use crate::record::{ConstFn, ConstVtable, RecordKey};
-use crate::soft::Format;
+use crate::arith::Format;
 use crate::{ConstWorld, FnKind, FnTraitMethod, Intrinsic, Typed, host_index};
 
 // `let` in a condition: `if let`, `while let`, let chains (machine/lets.rs).

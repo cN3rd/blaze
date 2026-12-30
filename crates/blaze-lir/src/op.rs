@@ -208,6 +208,8 @@ pub struct OpInfo {
     pub memory: bool,
     pub call: bool,
     pub terminator: bool,
+    /// An unused value can be dropped: no writes, calls or unconditional traps; only promises
+    /// may introduce undefined behavior. Volatile/faulting loads and provenance effects stay.
     pub removable: bool,
     pub speculable: bool,
     pub gemm_pure: bool,
@@ -221,6 +223,11 @@ pub struct OpInfo {
     pub zero_cost_const: bool,
     pub zero_pressure: bool,
     pub frame_address: bool,
+    pub licm_pure: bool,
+    pub nest_pure: bool,
+    pub const_dependency: bool,
+    pub fact: FactOp,
+    pub value_transfer: ValueTransfer,
     pub frame_escape: FrameEscape,
     /// Scalar base fuel cost; vector results of ordinary ALU operations cost two.
     pub cost: u8,
@@ -229,6 +236,42 @@ pub struct OpInfo {
 /// Which operand(s) can escape a frame pointer; the remaining uses escape all operands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameEscape { None, First, Second, Third, SecondAndThird, All }
+
+/// Operations recognized while deriving edge facts and decoding guards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FactOp { Br, Switch, Freeze, Not, Xor, Icmp, Trunc, And, Select, Shl, Extend, Other }
+
+/// The scalar transfer used by value analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueTransfer {
+    Opaque, Count, SignedAddOverflow, UnsignedAddOverflow, SignedSubOverflow, UnsignedSubOverflow,
+    SignedMulOverflow, UnsignedMulOverflow, Project, Freeze, Not, Zext, Sext, Trunc, And, Or, Xor,
+    Shl, Lshr, Ashr, Add, Sub, Mul, Udiv, Urem, Umin, Umax, UaddSat, UsubSat, Select, Icmp,
+}
+
+const fn fact_from(code: u8) -> FactOp {
+    match code {
+        1 => FactOp::Br, 2 => FactOp::Switch, 3 => FactOp::Freeze, 4 => FactOp::Not,
+        5 => FactOp::Xor, 6 => FactOp::Icmp, 7 => FactOp::Trunc, 8 => FactOp::And,
+        9 => FactOp::Select, 10 => FactOp::Shl, 11 => FactOp::Extend, _ => FactOp::Other,
+    }
+}
+
+const fn transfer_from(code: u8) -> ValueTransfer {
+    match code {
+        1 => ValueTransfer::Count, 2 => ValueTransfer::SignedAddOverflow, 3 => ValueTransfer::UnsignedAddOverflow,
+        4 => ValueTransfer::SignedSubOverflow, 5 => ValueTransfer::UnsignedSubOverflow,
+        6 => ValueTransfer::SignedMulOverflow, 7 => ValueTransfer::UnsignedMulOverflow,
+        8 => ValueTransfer::Project, 9 => ValueTransfer::Freeze, 10 => ValueTransfer::Not,
+        11 => ValueTransfer::Zext, 12 => ValueTransfer::Sext, 13 => ValueTransfer::Trunc,
+        14 => ValueTransfer::And, 15 => ValueTransfer::Or, 16 => ValueTransfer::Xor,
+        17 => ValueTransfer::Shl, 18 => ValueTransfer::Lshr, 19 => ValueTransfer::Ashr,
+        20 => ValueTransfer::Add, 21 => ValueTransfer::Sub, 22 => ValueTransfer::Mul,
+        23 => ValueTransfer::Udiv, 24 => ValueTransfer::Urem, 25 => ValueTransfer::Umin,
+        26 => ValueTransfer::Umax, 27 => ValueTransfer::UaddSat, 28 => ValueTransfer::UsubSat,
+        29 => ValueTransfer::Select, 30 => ValueTransfer::Icmp, _ => ValueTransfer::Opaque,
+    }
+}
 
 const R: u32 = 1 << 0;
 const I: u32 = 1 << 1;
@@ -252,72 +295,177 @@ const K: u32 = 1 << 18;
 const L: u32 = 1 << 19;
 const N: u32 = 1 << 20;
 const O: u32 = 1 << 21;
+const W: u32 = 1 << 22;
+const D: u32 = 1 << 23;
+const NEST: u32 = 1 << 24;
+const U: u32 = 1 << 25;
+const TERM: u32 = 1 << 26;
 
-const OP_PROPERTIES: [(u32, u8); Op::COUNT] = [
-    (I|J, 0), (R|I|G|T|S|H|F|C|Z|Q, 1), (R|I|G|T|S|H|F|C|Z|Q, 1),
-    (R|I|G|T|S|H|F|C|Z|Q, 1), (R|I|G|T|S|H|F|C|Z|Q, 1), (R|I|G|C, 1),
-    (R|I|G|T|F|C|Q, 1), (R|I|T|Q, 1), (R|I|P|G|T|S|H|F, 1),
-    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 4), (R|I|P|G|T|S|H|F, 1),
-    (I|Y, 4), (I|Y, 4), (I|Y, 4), (I|Y, 4),
-    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
-    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
-    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
-    (R|I|P|G|S|H|F, 4), (R|I|P|G|S|H|F, 4), (R|I|P|G|S|F, 1),
-    (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1),
-    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
-    (R|I|P|G|T|S|H|F, 1), (R|I, 1), (R|I, 1), (R|I, 1), (R|I, 1),
-    (R|I, 4), (R|I, 4), (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1),
-    (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1),
-    (R|I|P|G|T|S|H|F|Q|J, 1), (R|I|P|G|S|H|F|Q, 1), (R|I|P|G|T|S|H|F|K, 1),
-    (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1), (R|I|P|G|T|S|H|F, 1),
-    (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1), (R|I|P|G, 1), (R|I|P|G, 1),
-    (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1), (R|I|P|G|T|S|H|F, 1),
-    (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 4),
-    (R|I, 4), (R|I, 4), (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1),
-    (R|I|P|G|S|F, 1), (R|I|P|G|S|F, 1), (R|I|P|S|F, 1),
-    (R|I|P|G|S|H|F, 1), (R|I|P|G|S|H|F, 1), (R|I|P, 4), (R|I|P, 1),
-    (R|I|P, 1), (R|I|P, 1), (R|I|P, 1), (R|I|P, 1), (R|I|G|H, 4),
-    (R|G|H, 4), (R|I|G|T|S|J, 1), (I|J, 0), (R|I|G|T|S|H|L, 1),
-    (R|T|S, 1), (0, 1), (T, 1), (R|T|S|L, 1), (R|T|M|Q, 1), (R|T|M|Q, 1),
-    (T, 1), (R|I|G|T|M|Q|A|J, 1), (I|E|J, 0), (I|E|J, 0), (I|H|E|Y|J, 3),
-    (I|E|Y|K, 3), (E|Y|N, 3), (E|Y|N, 3), (E|Y|O, 3), (E|Y|N, 3),
-    (E|Y|J, 3), (E|Y|K, 3), (E|Y, 3), (E|Y, 3), (E, 3), (R|I|H, 2),
-    (R|I, 2), (R|I, 2), (R|I, 2), (I, 2), (R|I, 2), (R|I, 4), (R|I, 2),
-    (R|I, 2), (R|I, 2), (R|I, 2), (R|I, 2), (R|I, 2), (R|I, 2), (R|I, 2),
-    (R|I, 4), (R|I, 2), (R|I, 2), (R|I, 2), (E|Y|J, 3), (E|Y|K, 3),
-    (E|Y, 3), (E|Y, 3), (I|B|Y, 5), (B|Y, 5), (Y, 5), (X|Y, 5), (R|I, 1),
-    (X|A|J, 1), (X, 1), (X|A|J, 1), (I|J, 1), (I|K, 1), (I|K, 1), (I, 1),
-    (I|Y, 1), (I|Y, 1), (Y, 1), (B|Y, 5), (B|Y, 5), (I|X|B|Y, 5),
-    (X|B|Y, 5), (X|Y, 5), (X|Y, 1), (X|Y, 1), (0, 1), (E, 1), (0, 1),
-    (0, 1), (Y, 1), (0, 1), (0, 1), (0, 1), (X|A|E|Y, 1), (X|A|E|J, 1),
-    (X|E, 1),
+const OP_PROPERTIES: [(u32, u8, u8, u8); Op::COUNT] = [
+    (I|J, 0, 0, 0), // Param
+    (R|I|G|T|S|H|F|C|Z|Q|W, 1, 0, 0), // Iconst
+    (R|I|G|T|S|H|F|C|Z|Q|W, 1, 0, 0), // IconstWide
+    (R|I|G|T|S|H|F|C|Z|Q|W, 1, 0, 0), // Fconst
+    (R|I|G|T|S|H|F|C|Z|Q|W, 1, 0, 0), // FconstWide
+    (R|I|G|C|NEST, 1, 0, 0), // Vconst
+    (R|I|G|T|F|C|Q|NEST, 1, 0, 0), // Null
+    (R|I|T|Q, 1, 0, 0), // Uninit
+    (R|I|P|G|T|S|H|F|W|U, 1, 0, 20), // Add
+    (R|I|P|G|T|S|H|F|W|U, 1, 0, 21), // Sub
+    (R|I|P|G|T|S|H|F|W|U, 4, 0, 22), // Mul
+    (R|I|P|G|T|S|H|F|W|U, 1, 0, 0), // Neg
+    (I|Y|U, 4, 0, 23), // Udiv
+    (I|Y|U, 4, 0, 0), // Sdiv
+    (I|Y|U, 4, 0, 24), // Urem
+    (I|Y|U, 4, 0, 0), // Srem
+    (R|I|P|G|T|S|H|F|W|U, 1, 8, 14), // And
+    (R|I|P|G|T|S|H|F|W|U, 1, 0, 15), // Or
+    (R|I|P|G|T|S|H|F|W|U, 1, 5, 16), // Xor
+    (R|I|P|G|T|S|H|F|W|U, 1, 4, 10), // Not
+    (R|I|P|G|T|S|H|F|W|U, 1, 10, 17), // Shl
+    (R|I|P|G|T|S|H|F|W|U, 1, 0, 18), // Lshr
+    (R|I|P|G|T|S|H|F|W|U, 1, 0, 19), // Ashr
+    (R|I|P|G|T|S|H|F|W|U, 1, 0, 0), // Rotl
+    (R|I|P|G|T|S|H|F|W|U, 1, 0, 0), // Rotr
+    (R|I|P|G|S|H|F|W|U, 4, 0, 0), // Umulhi
+    (R|I|P|G|S|H|F|W|U, 4, 0, 0), // Smulhi
+    (R|I|P|G|S|F|U|NEST, 1, 0, 27), // UaddSat
+    (R|I|P|G|S|F|U|NEST, 1, 0, 0), // SaddSat
+    (R|I|P|G|S|F|U|NEST, 1, 0, 28), // UsubSat
+    (R|I|P|G|S|F|U|NEST, 1, 0, 0), // SsubSat
+    (R|I|P|G|T|S|H|F|U|NEST, 1, 0, 25), // Umin
+    (R|I|P|G|T|S|H|F|U|NEST, 1, 0, 26), // Umax
+    (R|I|P|G|T|S|H|F|U|NEST, 1, 0, 0), // Smin
+    (R|I|P|G|T|S|H|F|U|NEST, 1, 0, 0), // Smax
+    (R|I, 1, 0, 3), // UaddOverflow
+    (R|I, 1, 0, 2), // SaddOverflow
+    (R|I, 1, 0, 5), // UsubOverflow
+    (R|I, 1, 0, 4), // SsubOverflow
+    (R|I, 4, 0, 7), // UmulOverflow
+    (R|I, 4, 0, 6), // SmulOverflow
+    (R|I|P|G|S|H|F|U|NEST, 1, 0, 1), // Clz
+    (R|I|P|G|S|H|F|U|NEST, 1, 0, 1), // Ctz
+    (R|I|P|G|S|H|F|U|NEST, 1, 0, 1), // Popcnt
+    (R|I|P|G|S|H|F|U|NEST, 1, 0, 0), // Bswap
+    (R|I|P|G|S|H|F|U|NEST, 1, 0, 0), // Bitrev
+    (R|I|P|G|T|S|H|F|Q|J|W, 1, 6, 30), // Icmp
+    (R|I|P|G|S|H|F|Q|W, 1, 0, 0), // Fcmp
+    (R|I|P|G|T|S|H|F|K|W|U, 1, 9, 29), // Select
+    (R|I|P|G|T|S|H|F|W|U, 1, 11, 11), // Zext
+    (R|I|P|G|T|S|H|F|W|U, 1, 11, 12), // Sext
+    (R|I|P|G|T|S|H|F|W|U, 1, 7, 13), // Trunc
+    (R|I|P|G|S|F|W|U, 1, 0, 0), // Fpext
+    (R|I|P|G|S|F|W|U, 1, 0, 0), // Fptrunc
+    (R|I|P|G|U|NEST, 1, 0, 0), // FptoUi
+    (R|I|P|G|U|NEST, 1, 0, 0), // FptoSi
+    (R|I|P|G|S|F|W|U, 1, 0, 0), // UitoFp
+    (R|I|P|G|S|F|W|U, 1, 0, 0), // SitoFp
+    (R|I|P|G|T|S|H|F|W|U, 1, 0, 0), // Bitcast
+    (R|I|P|G|S|H|F|W|U, 1, 0, 0), // Fadd
+    (R|I|P|G|S|H|F|W|U, 1, 0, 0), // Fsub
+    (R|I|P|G|S|H|F|W|U, 4, 0, 0), // Fmul
+    (R|I|D|U, 4, 0, 0), // Fdiv
+    (R|I, 4, 0, 0), // Frem
+    (R|I|P|G|S|F|D, 1, 0, 0), // FminNum
+    (R|I|P|G|S|F|D, 1, 0, 0), // FmaxNum
+    (R|I|P|G|S|F|D, 1, 0, 0), // Fminimum
+    (R|I|P|G|S|F|D, 1, 0, 0), // Fmaximum
+    (R|I|P|S|F|D, 1, 0, 0), // Fcopysign
+    (R|I|P|G|S|H|F|W|U, 1, 0, 0), // Fneg
+    (R|I|P|G|S|H|F|W|U, 1, 0, 0), // Fabs
+    (R|I|P|D, 4, 0, 0), // Sqrt
+    (R|I|P|D, 1, 0, 0), // Floor
+    (R|I|P|D, 1, 0, 0), // Ceil
+    (R|I|P|D, 1, 0, 0), // Ftrunc
+    (R|I|P|D, 1, 0, 0), // Nearest
+    (R|I|P|D, 1, 0, 0), // Fround
+    (R|I|G|H|W, 4, 0, 0), // Fma
+    (R|G|H|NEST, 4, 0, 0), // Fmuladd
+    (R|I|G|T|S|J|U, 1, 3, 9), // Freeze
+    (I|J, 0, 0, 0), // Assume
+    (R|I|G|T|S|H|L|W, 1, 0, 0), // PtrAdd
+    (R|T|S|D, 1, 0, 0), // PtrAddr
+    (0, 1, 0, 0), // Expose
+    (T, 1, 0, 0), // FromExposed
+    (R|T|S|L, 1, 0, 0), // PtrWithAddr
+    (R|T|M|Q|D, 1, 0, 0), // FuncAddr
+    (R|T|M|Q|D, 1, 0, 0), // DataAddr
+    (T, 1, 0, 0), // TlsAddr
+    (R|I|G|T|M|Q|A|J|W, 1, 0, 0), // SlotAddr
+    (I|E|J, 0, 0, 0), // SlotLive
+    (I|E|J, 0, 0, 0), // SlotDead
+    (I|H|E|Y|J, 3, 0, 0), // Load
+    (I|E|Y|K, 3, 0, 0), // Store
+    (E|Y|N, 3, 0, 0), // Memcpy
+    (E|Y|N, 3, 0, 0), // Memmove
+    (E|Y|O, 3, 0, 0), // Memset
+    (E|Y|N, 3, 0, 0), // Memcmp
+    (E|Y|J, 3, 0, 0), // AtomicLoad
+    (E|Y|K, 3, 0, 0), // AtomicStore
+    (E|Y, 3, 0, 0), // AtomicRmw
+    (E|Y, 3, 0, 0), // Cmpxchg
+    (E, 3, 0, 0), // Fence
+    (R|I|H|D, 2, 0, 0), // Splat
+    (R|I, 2, 0, 0), // Extract
+    (R|I, 2, 0, 0), // Insert
+    (R|I, 2, 0, 0), // Shuffle
+    (I, 2, 0, 0), // Swizzle
+    (R|I, 2, 0, 0), // ReduceAdd
+    (R|I, 4, 0, 0), // ReduceMul
+    (R|I, 2, 0, 0), // ReduceAnd
+    (R|I, 2, 0, 0), // ReduceOr
+    (R|I, 2, 0, 0), // ReduceXor
+    (R|I, 2, 0, 0), // ReduceUmin
+    (R|I, 2, 0, 0), // ReduceUmax
+    (R|I, 2, 0, 0), // ReduceSmin
+    (R|I, 2, 0, 0), // ReduceSmax
+    (R|I, 2, 0, 0), // ReduceFadd
+    (R|I, 4, 0, 0), // ReduceFmul
+    (R|I, 2, 0, 0), // ReduceFmin
+    (R|I, 2, 0, 0), // ReduceFmax
+    (R|I, 2, 0, 0), // Bitmask
+    (E|Y|J, 3, 0, 0), // MaskedLoad
+    (E|Y|K, 3, 0, 0), // MaskedStore
+    (E|Y, 3, 0, 0), // Gather
+    (E|Y, 3, 0, 0), // Scatter
+    (I|B|Y, 5, 0, 0), // Call
+    (B|Y, 5, 0, 0), // CallIndirect
+    (Y, 5, 0, 0), // TargetIntrinsic
+    (X|Y, 5, 0, 0), // Asm
+    (R|I|U, 1, 0, 8), // Project
+    (X|A|J, 1, 0, 0), // FrameAddress
+    (X, 1, 0, 0), // ReturnAddress
+    (X|A|J, 1, 0, 0), // StackPointer
+    (I|J|TERM, 1, 0, 0), // Jump
+    (I|K|TERM, 1, 1, 0), // Br
+    (I|K|TERM, 1, 2, 0), // Switch
+    (I|TERM, 1, 0, 0), // Return
+    (I|Y|TERM, 1, 0, 0), // Unreachable
+    (I|Y|TERM, 1, 0, 0), // Trap
+    (Y|TERM, 1, 0, 0), // Resume
+    (B|Y|TERM, 5, 0, 0), // Invoke
+    (B|Y|TERM, 5, 0, 0), // InvokeIndirect
+    (I|X|B|Y|TERM, 5, 0, 0), // TailCall
+    (X|B|Y|TERM, 5, 0, 0), // TailCallIndirect
+    (X|Y|TERM, 5, 0, 0), // AsmBr
+    (X|Y|TERM, 1, 0, 0), // Suspend
+    (X|Y|TERM, 1, 0, 0), // Cancelled
+    (0, 1, 0, 0), // AddrSpaceCast
+    (E, 1, 0, 0), // GpuBarrier
+    (0, 1, 0, 0), // SubgroupOp
+    (0, 1, 0, 0), // GpuBuiltin
+    (Y|TERM, 1, 0, 0), // GpuDiscard
+    (0, 1, 0, 0), // GpuDeriv
+    (0, 1, 0, 0), // TexSample
+    (0, 1, 0, 0), // RayQuery
+    (X|A|E|Y, 1, 0, 0), // DynAlloca
+    (X|A|E|J, 1, 0, 0), // StackSave
+    (X|E, 1, 0, 0), // StackRestore
 ];
 
 #[cfg(test)]
 mod property_tests {
     use super::*;
-    use crate::{Flags, Ty, fuel::op_cost, simplify::{dce, gemm, ifconv, jump_thread, sched, stream_fusion}};
-
-    #[test]
-    fn opcode_property_equivalence_oracle() {
-        for &op in Op::ALL {
-            let p = op.properties();
-            assert_eq!(p.removable, dce::removable(op), "{op:?}: removable");
-            assert_eq!(p.interpreter, crate::interp::supports_op(op), "{op:?}: interpreter");
-            assert_eq!(p.lcm_pure, crate::pre::is_lcm_pure_op(op), "{op:?}: lcm");
-            assert_eq!(p.gemm_pure, gemm::is_pure_op(op), "{op:?}: gemm");
-            assert_eq!(p.thread_pure, jump_thread::is_pure_thread_op(op), "{op:?}: thread");
-            assert_eq!(p.speculable, ifconv::is_speculable_pure(op, Flags::NONE), "{op:?}: speculate");
-            assert_eq!(p.schedulable, sched::is_schedulable_pure(op, Flags::NONE), "{op:?}: schedule");
-            assert_eq!(p.stream_pure, stream_fusion::is_stream_pure_op(op), "{op:?}: stream");
-            assert_eq!(p.forbids_splice, crate::summary::forbids_splice(op), "{op:?}: splice");
-            assert_eq!(p.constant, crate::fastpath::constant(op), "{op:?}: constant");
-            assert_eq!(p.rematerializable, crate::fastpath::remat(op), "{op:?}: remat");
-            assert_eq!(p.cost as u64, op_cost(op, Ty::I32), "{op:?}: cost");
-            assert_eq!(p.terminator, op.is_terminator(), "{op:?}: terminator");
-            assert_eq!(p.call, matches!(op.call_kind(), CallKind::DirectCall | CallKind::IndirectCall | CallKind::DirectInvoke | CallKind::IndirectInvoke | CallKind::DirectTailCall | CallKind::IndirectTailCall), "{op:?}: call");
-        }
-    }
 
     #[test]
     fn opcode_property_known_ops() {
@@ -330,6 +478,11 @@ mod property_tests {
         assert!(Op::Return.properties().terminator);
         assert_eq!(Op::Mul.properties().cost, 4);
         assert_eq!(Op::Memcpy.properties().frame_escape, FrameEscape::Third);
+        assert_eq!(Op::Zext.properties().fact, FactOp::Extend);
+        assert_eq!(Op::SaddOverflow.properties().value_transfer, ValueTransfer::SignedAddOverflow);
+        assert!(Op::Fdiv.properties().licm_pure);
+        assert!(!Op::Fdiv.properties().nest_pure);
+        assert!(Op::Vconst.properties().nest_pure);
     }
 }
 
@@ -341,6 +494,8 @@ pub const INFOS: [Info; Op::COUNT] = {
     let mut byte = 0u8;
     while let ([op, rest @ ..], [slot, tail @ ..]) = (ops, slots) {
         assert!(op.to_byte() == byte);
+        assert!(*op as usize == byte as usize);
+        assert!(op.properties().terminator == matches!(op.info().end, End::Yes));
         assert!(op.legal_op().op().to_byte() == byte);
         *slot = *op.info();
         ops = rest;
@@ -454,18 +609,26 @@ enum MemoryEffect {
 }
 
 impl Op {
+    /// The facts recognized while threading branches and decoding guards.
+    #[inline]
+    pub const fn fact(self) -> FactOp { self.properties().fact }
+
+    /// Scalar facts transferred by value analysis.
+    #[inline]
+    pub const fn value_transfer(self) -> ValueTransfer { self.properties().value_transfer }
+
     /// Opcode-level facts shared by optimization and execution. The operand schema remains
     /// available separately through [`Self::info`].
     #[inline]
     pub const fn properties(self) -> OpInfo {
-        let (flags, cost) = OP_PROPERTIES[self.to_byte() as usize];
+        let (flags, cost, fact, transfer) = OP_PROPERTIES[self as usize];
         OpInfo {
             pure: flags & (P | C) != 0,
             lcm_pure: flags & P != 0,
             may_trap: flags & Y != 0,
             memory: flags & E != 0,
             call: flags & B != 0,
-            terminator: matches!(self.info().end, End::Yes),
+            terminator: flags & TERM != 0,
             removable: flags & R != 0,
             speculable: flags & S != 0,
             gemm_pure: flags & G != 0,
@@ -479,6 +642,11 @@ impl Op {
             zero_cost_const: flags & Z != 0,
             zero_pressure: flags & Q != 0,
             frame_address: flags & A != 0,
+            licm_pure: flags & (W | D) != 0,
+            nest_pure: flags & (W | NEST) != 0,
+            const_dependency: flags & U != 0,
+            fact: fact_from(fact),
+            value_transfer: transfer_from(transfer),
             frame_escape: if flags & J != 0 { FrameEscape::None } else if flags & K != 0 { FrameEscape::First }
                 else if flags & L != 0 { FrameEscape::Second } else if flags & N != 0 { FrameEscape::Third }
                 else if flags & O != 0 { FrameEscape::SecondAndThird } else { FrameEscape::All },

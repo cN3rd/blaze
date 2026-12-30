@@ -38,6 +38,7 @@ use super::{
     },
     set_at, to_idx, to_u32,
 };
+use crate::FactOp;
 use crate::{
     Block, Flags, Func, IntCond, Op, Ty, View,
     arith::{binary, compare, convert, iconst_value, mask, unary, wide_value},
@@ -426,187 +427,6 @@ fn eval_int_convert(op: Op, from_ty: Ty, to_ty: Ty, ptr_bits: u32, src: EvalVal)
     }
 }
 
-/// Operations recognized while deriving edge facts and decoding guards.
-/// Keep the policy for unrelated opcodes in one exhaustive dispatch.
-#[derive(Clone, Copy)]
-enum FactOp {
-    Br,
-    Switch,
-    Freeze,
-    Not,
-    Xor,
-    Icmp,
-    Trunc,
-    And,
-    Select,
-    Shl,
-    Extend,
-    Other,
-}
-
-fn fact_op(op: Op) -> FactOp {
-    match op {
-        Op::Br => FactOp::Br,
-        Op::Switch => FactOp::Switch,
-        Op::Freeze => FactOp::Freeze,
-        Op::Not => FactOp::Not,
-        Op::Xor => FactOp::Xor,
-        Op::Icmp => FactOp::Icmp,
-        Op::Trunc => FactOp::Trunc,
-        Op::And => FactOp::And,
-        Op::Select => FactOp::Select,
-        Op::Shl => FactOp::Shl,
-        Op::Zext | Op::Sext => FactOp::Extend,
-        Op::Param
-        | Op::Iconst
-        | Op::IconstWide
-        | Op::Fconst
-        | Op::FconstWide
-        | Op::Vconst
-        | Op::Null
-        | Op::Uninit
-        | Op::Add
-        | Op::Sub
-        | Op::Mul
-        | Op::Neg
-        | Op::Udiv
-        | Op::Sdiv
-        | Op::Urem
-        | Op::Srem
-        | Op::Or
-        | Op::Lshr
-        | Op::Ashr
-        | Op::Rotl
-        | Op::Rotr
-        | Op::Umulhi
-        | Op::Smulhi
-        | Op::UaddSat
-        | Op::SaddSat
-        | Op::UsubSat
-        | Op::SsubSat
-        | Op::Umin
-        | Op::Umax
-        | Op::Smin
-        | Op::Smax
-        | Op::UaddOverflow
-        | Op::SaddOverflow
-        | Op::UsubOverflow
-        | Op::SsubOverflow
-        | Op::UmulOverflow
-        | Op::SmulOverflow
-        | Op::Clz
-        | Op::Ctz
-        | Op::Popcnt
-        | Op::Bswap
-        | Op::Bitrev
-        | Op::Fcmp
-        | Op::Fpext
-        | Op::Fptrunc
-        | Op::FptoUi
-        | Op::FptoSi
-        | Op::UitoFp
-        | Op::SitoFp
-        | Op::Bitcast
-        | Op::Fadd
-        | Op::Fsub
-        | Op::Fmul
-        | Op::Fdiv
-        | Op::Frem
-        | Op::FminNum
-        | Op::FmaxNum
-        | Op::Fminimum
-        | Op::Fmaximum
-        | Op::Fcopysign
-        | Op::Fneg
-        | Op::Fabs
-        | Op::Sqrt
-        | Op::Floor
-        | Op::Ceil
-        | Op::Ftrunc
-        | Op::Nearest
-        | Op::Fround
-        | Op::Fma
-        | Op::Fmuladd
-        | Op::Assume
-        | Op::PtrAdd
-        | Op::PtrAddr
-        | Op::Expose
-        | Op::FromExposed
-        | Op::PtrWithAddr
-        | Op::FuncAddr
-        | Op::DataAddr
-        | Op::TlsAddr
-        | Op::SlotAddr
-        | Op::SlotLive
-        | Op::SlotDead
-        | Op::Load
-        | Op::Store
-        | Op::Memcpy
-        | Op::Memmove
-        | Op::Memset
-        | Op::Memcmp
-        | Op::AtomicLoad
-        | Op::AtomicStore
-        | Op::AtomicRmw
-        | Op::Cmpxchg
-        | Op::Fence
-        | Op::Splat
-        | Op::Extract
-        | Op::Insert
-        | Op::Shuffle
-        | Op::Swizzle
-        | Op::ReduceAdd
-        | Op::ReduceMul
-        | Op::ReduceAnd
-        | Op::ReduceOr
-        | Op::ReduceXor
-        | Op::ReduceUmin
-        | Op::ReduceUmax
-        | Op::ReduceSmin
-        | Op::ReduceSmax
-        | Op::ReduceFadd
-        | Op::ReduceFmul
-        | Op::ReduceFmin
-        | Op::ReduceFmax
-        | Op::Bitmask
-        | Op::MaskedLoad
-        | Op::MaskedStore
-        | Op::Gather
-        | Op::Scatter
-        | Op::Call
-        | Op::CallIndirect
-        | Op::TargetIntrinsic
-        | Op::Asm
-        | Op::Project
-        | Op::FrameAddress
-        | Op::ReturnAddress
-        | Op::StackPointer
-        | Op::Jump
-        | Op::Return
-        | Op::Unreachable
-        | Op::Trap
-        | Op::Resume
-        | Op::Invoke
-        | Op::InvokeIndirect
-        | Op::TailCall
-        | Op::TailCallIndirect
-        | Op::AsmBr
-        | Op::Suspend
-        | Op::Cancelled
-        | Op::AddrSpaceCast
-        | Op::GpuBarrier
-        | Op::SubgroupOp
-        | Op::GpuBuiltin
-        | Op::GpuDiscard
-        | Op::GpuDeriv
-        | Op::TexSample
-        | Op::RayQuery
-        | Op::DynAlloca
-        | Op::StackSave
-        | Op::StackRestore => FactOp::Other,
-    }
-}
-
 /// If `cond_inst` being `when_true` proves that scalar integer `var` equals a single constant `c`,
 /// returns `Some(c)`. Used to recognize two-valued niche selects such as
 /// `select (icmp ule addr, 0), addr, 1` -> `{0, 1}`.
@@ -621,7 +441,7 @@ fn cond_implies_eq(
             return None;
         }
         let flagless = at(view.flags, cond_inst, 0) == 0;
-        match fact_op(view.op(cond_inst)) {
+        match view.op(cond_inst).properties().fact {
             FactOp::Freeze => {
                 cond_inst = to_idx(view.operands(cond_inst).value().0);
             }
@@ -707,7 +527,7 @@ fn two_const_range(view: &View<'_>, mut inst: usize) -> Option<(u128, u128)> {
             return Some((0, 1));
         }
         let flagless = at(view.flags, inst, 0) == 0;
-        match fact_op(op) {
+        match op.properties().fact {
             FactOp::Freeze => {
                 inst = to_idx(view.operands(inst).value().0);
             }
@@ -829,7 +649,7 @@ fn derive_edge_facts(view: &View<'_>, edge: InEdge, global_vals: &[EvalVal], out
         idx < view.len() && view.op(idx) != Op::Uninit
     };
 
-    match fact_op(view.op(pred_term)) {
+    match view.op(pred_term).properties().fact {
         FactOp::Br => {
             let mut cond_v = view.operands(pred_term).value().0;
             let mut taken_true = ordinal == 0;
@@ -842,7 +662,7 @@ fn derive_edge_facts(view: &View<'_>, edge: InEdge, global_vals: &[EvalVal], out
                     return;
                 }
                 let flagless = at(view.flags, idx, 0) == 0;
-                match fact_op(view.op(idx)) {
+                match view.op(idx).properties().fact {
                     FactOp::Freeze => {
                         cond_v = view.operands(idx).value().0;
                     }
@@ -894,7 +714,7 @@ fn derive_edge_facts(view: &View<'_>, edge: InEdge, global_vals: &[EvalVal], out
             if cond_idx >= view.len() || at(view.flags, cond_idx, 0) != 0 {
                 return;
             }
-            match fact_op(view.op(cond_idx)) {
+            match view.op(cond_idx).properties().fact {
                 FactOp::Icmp => {
                     let mut o = view.operands(cond_idx);
                     let raw_cond = o.int_cond();
@@ -1497,7 +1317,7 @@ fn eval_terminator_static(
     term: usize,
     lookup: impl Fn(u32) -> EvalVal,
 ) -> Option<u32> {
-    match fact_op(view.op(term)) {
+    match view.op(term).properties().fact {
         FactOp::Br => {
             let cond = view.operands(term).value().0;
             match lookup(cond) {
@@ -1863,7 +1683,7 @@ fn branch_icmp(view: &View<'_>, term_inst: usize, ordinal: u32) -> Option<(IntCo
             return None;
         }
         let flagless = at(view.flags, idx, 0) == 0;
-        match fact_op(view.op(idx)) {
+        match view.op(idx).properties().fact {
             FactOp::Freeze => {
                 cond_v = view.operands(idx).value().0;
             }
@@ -2001,7 +1821,7 @@ fn match_nonzero_len_guard(
             return view.op(cur) != Op::Uninit;
         }
         let flags = view.flags(cur);
-        match fact_op(view.op(cur)) {
+        match view.op(cur).properties().fact {
             FactOp::Freeze | FactOp::Extend if flags == Flags::NONE => {
                 cur = to_idx(view.operands(cur).value().0);
             }
@@ -2648,172 +2468,6 @@ fn compute_global_vals(
     vals
 }
 
-/// Whether `op` is strictly pure and non-trapping, safe to bypass when threading around a block `M`.
-#[inline]
-pub(crate) fn is_pure_thread_op(op: Op) -> bool {
-    match op {
-        Op::Iconst
-        | Op::IconstWide
-        | Op::Fconst
-        | Op::FconstWide
-        | Op::Null
-        | Op::Uninit
-        | Op::Add
-        | Op::Sub
-        | Op::Mul
-        | Op::Neg
-        | Op::And
-        | Op::Or
-        | Op::Xor
-        | Op::Not
-        | Op::Shl
-        | Op::Lshr
-        | Op::Ashr
-        | Op::Rotl
-        | Op::Rotr
-        | Op::Umin
-        | Op::Umax
-        | Op::Smin
-        | Op::Smax
-        | Op::Icmp
-        | Op::Select
-        | Op::Zext
-        | Op::Sext
-        | Op::Trunc
-        | Op::Bitcast
-        | Op::Freeze
-        | Op::PtrAddr
-        | Op::FromExposed
-        | Op::PtrWithAddr
-        | Op::PtrAdd
-        | Op::SlotAddr
-        | Op::DataAddr
-        | Op::FuncAddr
-        | Op::TlsAddr => true,
-        Op::Param
-        | Op::Vconst
-        | Op::Udiv
-        | Op::Sdiv
-        | Op::Urem
-        | Op::Srem
-        | Op::Umulhi
-        | Op::Smulhi
-        | Op::UaddSat
-        | Op::SaddSat
-        | Op::UsubSat
-        | Op::SsubSat
-        | Op::UaddOverflow
-        | Op::SaddOverflow
-        | Op::UsubOverflow
-        | Op::SsubOverflow
-        | Op::UmulOverflow
-        | Op::SmulOverflow
-        | Op::Clz
-        | Op::Ctz
-        | Op::Popcnt
-        | Op::Bswap
-        | Op::Bitrev
-        | Op::Fcmp
-        | Op::Fpext
-        | Op::Fptrunc
-        | Op::FptoUi
-        | Op::FptoSi
-        | Op::UitoFp
-        | Op::SitoFp
-        | Op::Fadd
-        | Op::Fsub
-        | Op::Fmul
-        | Op::Fdiv
-        | Op::Frem
-        | Op::FminNum
-        | Op::FmaxNum
-        | Op::Fminimum
-        | Op::Fmaximum
-        | Op::Fcopysign
-        | Op::Fneg
-        | Op::Fabs
-        | Op::Sqrt
-        | Op::Floor
-        | Op::Ceil
-        | Op::Ftrunc
-        | Op::Nearest
-        | Op::Fround
-        | Op::Fma
-        | Op::Fmuladd
-        | Op::Assume
-        | Op::Expose
-        | Op::SlotLive
-        | Op::SlotDead
-        | Op::Load
-        | Op::Store
-        | Op::Memcpy
-        | Op::Memmove
-        | Op::Memset
-        | Op::Memcmp
-        | Op::AtomicLoad
-        | Op::AtomicStore
-        | Op::AtomicRmw
-        | Op::Cmpxchg
-        | Op::Fence
-        | Op::Splat
-        | Op::Extract
-        | Op::Insert
-        | Op::Shuffle
-        | Op::Swizzle
-        | Op::ReduceAdd
-        | Op::ReduceMul
-        | Op::ReduceAnd
-        | Op::ReduceOr
-        | Op::ReduceXor
-        | Op::ReduceUmin
-        | Op::ReduceUmax
-        | Op::ReduceSmin
-        | Op::ReduceSmax
-        | Op::ReduceFadd
-        | Op::ReduceFmul
-        | Op::ReduceFmin
-        | Op::ReduceFmax
-        | Op::Bitmask
-        | Op::MaskedLoad
-        | Op::MaskedStore
-        | Op::Gather
-        | Op::Scatter
-        | Op::Call
-        | Op::CallIndirect
-        | Op::TargetIntrinsic
-        | Op::Asm
-        | Op::Project
-        | Op::FrameAddress
-        | Op::ReturnAddress
-        | Op::StackPointer
-        | Op::Jump
-        | Op::Br
-        | Op::Switch
-        | Op::Return
-        | Op::Unreachable
-        | Op::Trap
-        | Op::Resume
-        | Op::Invoke
-        | Op::InvokeIndirect
-        | Op::TailCall
-        | Op::TailCallIndirect
-        | Op::AsmBr
-        | Op::Suspend
-        | Op::Cancelled
-        | Op::AddrSpaceCast
-        | Op::GpuBarrier
-        | Op::SubgroupOp
-        | Op::GpuBuiltin
-        | Op::GpuDiscard
-        | Op::GpuDeriv
-        | Op::TexSample
-        | Op::RayQuery
-        | Op::DynAlloca
-        | Op::StackSave
-        | Op::StackRestore => false,
-    }
-}
-
 /// A resolved target slice in `view.extra` for a terminator of block `M`.
 #[derive(Clone, Copy, Debug)]
 struct TargetSlice {
@@ -3229,7 +2883,7 @@ fn eval_block_for_edge(
         let mut val = facts.lookup(arg, global_vals);
         if val == EvalVal::Unknown && !facts.is_empty() {
             let a_idx = to_idx(arg);
-            if a_idx < view.len() && is_pure_thread_op(view.op(a_idx)) {
+            if a_idx < view.len() && view.op(a_idx).properties().thread_pure {
                 val = eval_pure_inst(view, a_idx, |v| facts.lookup(v, global_vals));
             }
         }
@@ -3646,7 +3300,7 @@ fn plan_block_threading(
         return None;
     }
     for inst in params.end..term {
-        if !is_pure_thread_op(view.op(inst)) {
+        if !view.op(inst).properties().thread_pure {
             return None;
         }
     }

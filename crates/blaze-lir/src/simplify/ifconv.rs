@@ -20,7 +20,7 @@ use super::{
         EmitVal, Item, NONE, ValFixup, apply_val_fixups, coalesce_cfg, constant_of,
         copy_remapped_with_fixups, dead, each, for_each_use, incoming, push_bin, push_emit_val,
         push_icmp_emit, push_iconst, push_jump_emit, push_raw_inst, push_unary_emit, reachable,
-        removable, trivial,
+        trivial,
     },
     set_at,
     stream_fusion::{known_defined, strict_operands},
@@ -174,77 +174,7 @@ struct AppliedPattern {
 }
 
 #[inline]
-fn is_zero_cost_const(op: Op) -> bool {
-    matches!(op, Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide)
-}
-
-#[inline]
-pub(crate) fn is_speculable_pure(op: Op, flags: Flags) -> bool {
-    // Speculation must first satisfy DCE's exhaustive effect classification.
-    if !removable(op) || op.info().flags.meanings_only(flags).0 != 0 {
-        return false;
-    }
-    matches!(
-        op,
-        Op::Iconst
-            | Op::IconstWide
-            | Op::Fconst
-            | Op::FconstWide
-            | Op::Add
-            | Op::Sub
-            | Op::Mul
-            | Op::Umulhi
-            | Op::Smulhi
-            | Op::UaddSat
-            | Op::SaddSat
-            | Op::UsubSat
-            | Op::SsubSat
-            | Op::Neg
-            | Op::And
-            | Op::Or
-            | Op::Xor
-            | Op::Not
-            | Op::Shl
-            | Op::Lshr
-            | Op::Ashr
-            | Op::Rotl
-            | Op::Rotr
-            | Op::Clz
-            | Op::Ctz
-            | Op::Popcnt
-            | Op::Bswap
-            | Op::Bitrev
-            | Op::Umin
-            | Op::Umax
-            | Op::Smin
-            | Op::Smax
-            | Op::Icmp
-            | Op::Fcmp
-            | Op::Select
-            | Op::Zext
-            | Op::Sext
-            | Op::Trunc
-            | Op::Fpext
-            | Op::Fptrunc
-            | Op::UitoFp
-            | Op::SitoFp
-            | Op::Bitcast
-            | Op::Fadd
-            | Op::Fsub
-            | Op::Fmul
-            | Op::FminNum
-            | Op::FmaxNum
-            | Op::Fminimum
-            | Op::Fmaximum
-            | Op::Fcopysign
-            | Op::Fneg
-            | Op::Fabs
-            | Op::Freeze
-            | Op::PtrAdd
-            | Op::PtrAddr
-            | Op::PtrWithAddr
-    )
-}
+fn is_speculable_pure(op: Op, flags: Flags) -> bool { op.properties().removable && op.properties().speculable && op.info().flags.meanings_only(flags).0 == 0 }
 
 /// Speculates a pure arm instruction unconditionally into `head`, stripping all promise/hint
 /// flags (`INBOUNDS`, `NSW`, `NUW`, `EXACT`, fast-math, etc.) so execution on an untaken path
@@ -662,7 +592,7 @@ fn find_if_pattern(
                     return None;
                 }
             }
-            if !is_zero_cost_const(op) {
+            if !op.properties().zero_cost_const {
                 non_const_insts += 1;
             }
         }
@@ -1904,7 +1834,7 @@ pub fn if_convert(
 mod tests {
     use super::{
         Block, BlockKind, BranchProfile, Flags, Func, IfConvOpts, IfConvTarget, IntCond, Op, Ty,
-        at_u8, at_u32, extract_const_cmp, if_convert, if_convert_with_opts, is_zero_cost_const,
+        at_u8, at_u32, extract_const_cmp, if_convert, if_convert_with_opts,
         to_idx, verify,
     };
     use crate::{
@@ -3149,7 +3079,7 @@ mod tests {
             let mut non_const = 0usize;
             let mut consts = 0usize;
             for inst in params.end..term {
-                if is_zero_cost_const(mv.op(inst)) {
+                if mv.op(inst).properties().zero_cost_const {
                     consts += 1;
                 } else {
                     non_const += 1;

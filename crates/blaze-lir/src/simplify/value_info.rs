@@ -715,164 +715,23 @@ enum Transfer {
 }
 
 fn transfer(op: Op) -> Transfer {
-    match op {
-        Op::Param
-        | Op::Iconst
-        | Op::IconstWide
-        | Op::Fconst
-        | Op::FconstWide
-        | Op::Vconst
-        | Op::Null
-        | Op::Uninit
-        | Op::Neg
-        | Op::Sdiv
-        | Op::Srem
-        | Op::Rotl
-        | Op::Rotr
-        | Op::Umulhi
-        | Op::Smulhi
-        | Op::SaddSat
-        | Op::SsubSat
-        | Op::Smin
-        | Op::Smax
-        | Op::Bswap
-        | Op::Bitrev
-        | Op::Fcmp
-        | Op::Fpext
-        | Op::Fptrunc
-        | Op::FptoUi
-        | Op::FptoSi
-        | Op::UitoFp
-        | Op::SitoFp
-        | Op::Bitcast
-        | Op::Fadd
-        | Op::Fsub
-        | Op::Fmul
-        | Op::Fdiv
-        | Op::Frem
-        | Op::FminNum
-        | Op::FmaxNum
-        | Op::Fminimum
-        | Op::Fmaximum
-        | Op::Fcopysign
-        | Op::Fneg
-        | Op::Fabs
-        | Op::Sqrt
-        | Op::Floor
-        | Op::Ceil
-        | Op::Ftrunc
-        | Op::Nearest
-        | Op::Fround
-        | Op::Fma
-        | Op::Fmuladd
-        | Op::Assume
-        | Op::PtrAdd
-        | Op::PtrAddr
-        | Op::Expose
-        | Op::FromExposed
-        | Op::PtrWithAddr
-        | Op::FuncAddr
-        | Op::DataAddr
-        | Op::TlsAddr
-        | Op::SlotAddr
-        | Op::SlotLive
-        | Op::SlotDead
-        | Op::Load
-        | Op::Store
-        | Op::Memcpy
-        | Op::Memmove
-        | Op::Memset
-        | Op::Memcmp
-        | Op::AtomicLoad
-        | Op::AtomicStore
-        | Op::AtomicRmw
-        | Op::Cmpxchg
-        | Op::Fence
-        | Op::Splat
-        | Op::Extract
-        | Op::Insert
-        | Op::Shuffle
-        | Op::Swizzle
-        | Op::ReduceAdd
-        | Op::ReduceMul
-        | Op::ReduceAnd
-        | Op::ReduceOr
-        | Op::ReduceXor
-        | Op::ReduceUmin
-        | Op::ReduceUmax
-        | Op::ReduceSmin
-        | Op::ReduceSmax
-        | Op::ReduceFadd
-        | Op::ReduceFmul
-        | Op::ReduceFmin
-        | Op::ReduceFmax
-        | Op::Bitmask
-        | Op::MaskedLoad
-        | Op::MaskedStore
-        | Op::Gather
-        | Op::Scatter
-        | Op::Call
-        | Op::CallIndirect
-        | Op::TargetIntrinsic
-        | Op::Asm
-        | Op::FrameAddress
-        | Op::ReturnAddress
-        | Op::StackPointer
-        | Op::Jump
-        | Op::Br
-        | Op::Switch
-        | Op::Return
-        | Op::Unreachable
-        | Op::Trap
-        | Op::Resume
-        | Op::Invoke
-        | Op::InvokeIndirect
-        | Op::TailCall
-        | Op::TailCallIndirect
-        | Op::AsmBr
-        | Op::Suspend
-        | Op::Cancelled
-        | Op::AddrSpaceCast
-        | Op::GpuBarrier
-        | Op::SubgroupOp
-        | Op::GpuBuiltin
-        | Op::GpuDiscard
-        | Op::GpuDeriv
-        | Op::TexSample
-        | Op::RayQuery
-        | Op::DynAlloca
-        | Op::StackSave
-        | Op::StackRestore => Transfer::Opaque,
-        Op::Clz | Op::Ctz | Op::Popcnt => Transfer::Count,
-        Op::SaddOverflow => Transfer::Overflow(ExprKind::Add, ExprKind::SaddOverflowFlag),
-        Op::UaddOverflow => Transfer::Overflow(ExprKind::Add, ExprKind::UaddOverflowFlag),
-        Op::SsubOverflow => Transfer::Overflow(ExprKind::Sub, ExprKind::SsubOverflowFlag),
-        Op::UsubOverflow => Transfer::Overflow(ExprKind::Sub, ExprKind::UsubOverflowFlag),
-        Op::SmulOverflow => Transfer::Overflow(ExprKind::Mul, ExprKind::SmulOverflowFlag),
-        Op::UmulOverflow => Transfer::Overflow(ExprKind::Mul, ExprKind::UmulOverflowFlag),
-        Op::Project => Transfer::Project,
-        Op::Freeze => Transfer::Freeze,
-        Op::Not => Transfer::Not,
-        Op::Zext => Transfer::Zext,
-        Op::Sext => Transfer::Sext,
-        Op::Trunc => Transfer::Trunc,
-        Op::And => Transfer::And,
-        Op::Or => Transfer::Or,
-        Op::Xor => Transfer::Xor,
-        Op::Shl => Transfer::Shl,
-        Op::Lshr => Transfer::Lshr,
-        Op::Ashr => Transfer::Ashr,
-        Op::Add => Transfer::Add,
-        Op::Sub => Transfer::Sub,
-        Op::Mul => Transfer::Mul,
-        Op::Udiv => Transfer::Udiv,
-        Op::Urem => Transfer::Urem,
-        Op::Umin => Transfer::Umin,
-        Op::Umax => Transfer::Umax,
-        Op::UaddSat => Transfer::UaddSat,
-        Op::UsubSat => Transfer::UsubSat,
-        Op::Select => Transfer::Select,
-        Op::Icmp => Transfer::Icmp,
+    use crate::ValueTransfer as V;
+    match op.properties().value_transfer {
+        V::Opaque => Transfer::Opaque, V::Count => Transfer::Count,
+        V::SignedAddOverflow => Transfer::Overflow(ExprKind::Add, ExprKind::SaddOverflowFlag),
+        V::UnsignedAddOverflow => Transfer::Overflow(ExprKind::Add, ExprKind::UaddOverflowFlag),
+        V::SignedSubOverflow => Transfer::Overflow(ExprKind::Sub, ExprKind::SsubOverflowFlag),
+        V::UnsignedSubOverflow => Transfer::Overflow(ExprKind::Sub, ExprKind::UsubOverflowFlag),
+        V::SignedMulOverflow => Transfer::Overflow(ExprKind::Mul, ExprKind::SmulOverflowFlag),
+        V::UnsignedMulOverflow => Transfer::Overflow(ExprKind::Mul, ExprKind::UmulOverflowFlag),
+        V::Project => Transfer::Project, V::Freeze => Transfer::Freeze, V::Not => Transfer::Not,
+        V::Zext => Transfer::Zext, V::Sext => Transfer::Sext, V::Trunc => Transfer::Trunc,
+        V::And => Transfer::And, V::Or => Transfer::Or, V::Xor => Transfer::Xor,
+        V::Shl => Transfer::Shl, V::Lshr => Transfer::Lshr, V::Ashr => Transfer::Ashr,
+        V::Add => Transfer::Add, V::Sub => Transfer::Sub, V::Mul => Transfer::Mul,
+        V::Udiv => Transfer::Udiv, V::Urem => Transfer::Urem, V::Umin => Transfer::Umin,
+        V::Umax => Transfer::Umax, V::UaddSat => Transfer::UaddSat, V::UsubSat => Transfer::UsubSat,
+        V::Select => Transfer::Select, V::Icmp => Transfer::Icmp,
     }
 }
 
