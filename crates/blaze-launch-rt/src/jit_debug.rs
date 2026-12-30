@@ -490,7 +490,6 @@ pub const JIT_UNREGISTER_FN: u32 = 2;
 /// The descriptor a debugger looks up by this name (GDB's manual: version 1, empty).
 // SAFETY: The final image must reserve this symbol for the launcher's single
 // GDB descriptor. DescriptorCell transparently wraps the C-layout descriptor.
-#[expect(non_upper_case_globals, reason = "GDB's JIT interface names the symbol")]
 #[unsafe(no_mangle)]
 pub static __jit_debug_descriptor: DescriptorCell =
     DescriptorCell(UnsafeCell::new(Descriptor { version: 1, action_flag: JIT_NOACTION, relevant_entry: null_mut(), first_entry: null_mut() }));

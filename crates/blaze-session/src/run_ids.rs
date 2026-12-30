@@ -3002,7 +3002,6 @@ impl<'a> ShardTable<'a> {
         }
     }
 
-    #[cfg(test)]
     fn mounted_count(&self) -> usize {
         self.slots.iter().filter(|s| s.get().is_some()).count()
     }

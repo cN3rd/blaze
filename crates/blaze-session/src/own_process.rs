@@ -3125,9 +3125,6 @@ impl<'t> SymbolTierTable<'t> {
 
     #[inline]
 
-
-    #[inline]
-
     fn mark_loaded_opt(&mut self, sym: [u8; 32]) {
         let row = self.ensure_row(sym);
         let flags = &mut self.rows[row].flags;

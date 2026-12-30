@@ -69,6 +69,7 @@ impl Settings {
             ));
             assert!(Settings::parse(br#"{"max_store_bytes":18446744073709551616}"#).is_err());
         }
+
         serde_json::from_slice(bytes).map_err(SettingsError::Json)
     }
 

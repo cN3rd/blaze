@@ -86,7 +86,6 @@ pub(crate) enum Reach {
     Islands,
     /// The short forms only: a target past ±1 MiB is refused in `settle` (the control of the
     /// reach tests: the pass as it was before islands).
-    #[cfg_attr(not(test), expect(dead_code, reason = "the reach tests' control (reach_tests.rs); no build path takes it"))]
     ShortOnly,
 }
 

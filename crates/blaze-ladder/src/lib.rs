@@ -13,7 +13,6 @@
 
 #![feature(allocator_ext, thread_local, )]
 #![feature(box_into_inner)]
-#![feature()]
 
 
 pub mod argv;
