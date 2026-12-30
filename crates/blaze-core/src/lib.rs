@@ -109,10 +109,6 @@ impl FileName {
         &self.0
     }
 
-    /// Whether `self` is `dir` or under it.
-    pub(crate) fn is_under(&self, dir: &FileName) -> bool {
-        self.0 == dir.0 || self.0.strip_prefix(&*dir.0).is_some_and(|rest| rest.starts_with('/'))
-    }
 
     /// The most bytes a joined name holds: Linux's `PATH_MAX`. A name relative to a driver's
     /// root past it can't be opened on any system blaze runs on, so [`FileName::join`] refuses
@@ -423,9 +419,6 @@ impl MappingWrite {
         Self(Writable::Owned(Box::new(bytes)))
     }
 
-    pub(crate) fn file(mapped: fs::MappedWrite) -> MappingWrite {
-        MappingWrite(Writable::File(mapped))
-    }
 
     /// The file's bytes, exactly the length asked.
     pub fn bytes_mut(&mut self) -> &mut [u8] {

@@ -65,14 +65,6 @@ pub(super) struct Cloned {
     pub(super) pidfd: OwnedFd,
 }
 
-pub(super) struct Spawned {
-    pub(super) pid: libc::pid_t,
-    #[cfg(target_os = "linux")]
-    pub(super) pidfd: OwnedFd,
-    pub(super) stdin: Option<OwnedFd>,
-    pub(super) stdout: OwnedFd,
-    pub(super) stderr: OwnedFd,
-}
 
 
 
