@@ -225,7 +225,8 @@ impl Transport for Pipe {
     }
 
     fn end(&mut self, code: c_int) -> ! {
-        // The layer's `exit` sent `Exit` and the host has it: nothing of this process is owed.
+        // SAFETY: the layer's `exit` sent `Exit` and the host has it; the
+        // process must terminate without running buffered IO or destructors.
         unsafe { libc::_exit(code) }
     }
 
@@ -235,6 +236,8 @@ impl Transport for Pipe {
             "blaze: the compile-time program stopped: ",
             &format_args!("{fault:?}"),
         );
+        // SAFETY: this child must terminate immediately even when reporting
+        // the fault failed; flushing or running destructors would reenter it.
         unsafe { libc::_exit(blaze_launch_rt::run_mode::STOPPED) }
     }
 }
