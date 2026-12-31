@@ -258,8 +258,7 @@ pub enum Why {
     NotBuilt { what: &'static str },
     /// The compile ran past its bound (`parent::Config::compile_bound`) without an answer.
     Overran { bound: Nanos },
-    /// The function's code record names a target `symbol` the program's manifest does not
-    /// resolve (`parent::Resolve`): no slot can be declared for it, so the record is not sent.
+    /// The code record names a symbol absent from the program's manifest.
     Unresolved { symbol: first_call::Symbol },
 }
 
@@ -327,8 +326,6 @@ pub(crate) enum Plant {
     KilledReportStands,
     /// [`parent::Parent::declare`] gives an instance already declared a second slot.
     DeclareTwice,
-    /// [`parent::Parent`] sends a record before telling the program its targets' slots.
-    PublishBeforeTell,
     /// [`promote::Promote`] keeps a batch after laying it out, and lays it out again.
     PromoteTwice,
 }

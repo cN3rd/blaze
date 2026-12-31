@@ -51,7 +51,6 @@ use alloc::{
     vec::Vec,
 };
 
-pub use self::declare::{CompiledNamed, Named, NamedOptimized, Resolve};
 #[cfg(test)]
 use crate::Plant;
 pub use crate::first_call::Symbol;
@@ -184,12 +183,6 @@ pub enum Effect {
     Stop(CompileError),
     /// For the run's event stream.
     Say(RunEvent),
-    /// Tell the program `symbol` runs through `slot` (the run wire's `Down::Declare`): pushed
-    /// before any [`Effect::Publish`] of a record that names `symbol` ([`declare`]).
-    Declare { symbol: Symbol, slot: SlotId },
-    /// `thread` asked for `symbol`, which names no function of the program: its call fails,
-    /// naming it (the run wire's `Down::Failed` with `Failure::Unresolved`).
-    Unresolved { thread: ThreadId, symbol: Symbol },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
