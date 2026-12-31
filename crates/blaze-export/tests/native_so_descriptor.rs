@@ -20,7 +20,7 @@ use blaze_export::native_so::write;
 use blaze_native::Platform;
 use blaze_native::descriptor::{self, Descriptor, DescriptorError, MAGIC};
 use blaze_native::image::{Image, Placed, Region};
-use common::{TestResult, guard, guard_bytes};
+use common::{TestResult, guard_bytes};
 
 const SONAME: &str = "libdescriptor-round-trip.so";
 const START: u64 = 0x1_0000;
@@ -35,7 +35,7 @@ fn put32(bytes: &mut [u8], at: u64, value: u32) {
 /// One `ret` at 0x10000; Data at 0x20000: the BNL2 descriptor (two words, no inits, no pointer
 /// rows), the names table right after it (rows {16, 2} and {18, 3} from `name_at` 0x20030, then
 /// "abcde"); the two word cells at 0x20048. No Got, so Data starts the page after the text.
-fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
+fn image(descriptor: &Descriptor) -> Image<'static> {
     {
         let mut regions = Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
@@ -71,7 +71,7 @@ fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
         let mut words = Vec::new();
         words.push(b"ab".as_slice());
         words.push(b"cde".as_slice());
-        guard(Image {
+        Image {
             platform: Platform::LinuxArm64,
             regions,
             bytes,
@@ -88,7 +88,7 @@ fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
             unwind: Vec::new(),
             frames: Vec::new(),
             eh_pointers: Vec::new(),
-        })
+        }
     }
 }
 

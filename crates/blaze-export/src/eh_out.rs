@@ -410,6 +410,7 @@ enum PatchTo {
     /// An image offset.
     Image(u64),
     /// An offset in `except_tab`.
+    #[cfg(test)]
     Lsda(u64),
 }
 
@@ -1063,6 +1064,7 @@ fn tables_par<R: ExportRunner>(
     for &(field, to) in cie_patches.iter() {
         let target = match to {
             PatchTo::Image(image) => image,
+            #[cfg(test)]
             PatchTo::Lsda(lsda) => except_tab_at + lsda,
         };
         let field_u64 = usize_to_u64(field);

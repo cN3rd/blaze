@@ -27,7 +27,7 @@ use blaze_export::native_so::{SoError, write};
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region, TlsReloc};
 use blaze_native::libraries::{Library, LibraryKind, Source, source};
-use common::{TestResult, guard, guard_bytes};
+use common::{TestResult, guard_bytes};
 
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 const RTLD_NOW: core::ffi::c_int = 0x2;
@@ -70,7 +70,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// cell (0x30068); one initializer (`c_entry2`, 0x30070); an 8-byte `.tdata` variable `c_tls`
 /// (0x30080, value 7) and an 8-byte `.tbss` one (0x30088); 16 bytes of zero fill; libraries c, m,
 /// pthread.
-fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
+fn image(tp_rel: bool) -> Image<'static> {
     {
         let mut regions = Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
@@ -142,7 +142,7 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
                 Err(error) => panic!("resolve Linux library `{name}`: {error:?}"),
             }
         }
-        guard(Image {
+        Image {
             platform: Platform::LinuxArm64,
             regions,
             bytes,
@@ -159,7 +159,7 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
             unwind: Vec::new(),
             frames: Vec::new(),
             eh_pointers: Vec::new(),
-        })
+        }
     }
 }
 

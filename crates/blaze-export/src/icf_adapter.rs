@@ -151,7 +151,7 @@ pub(crate) fn verify_icf_soundness(
 ) -> Result<(), VerifyError> {
     let records =
         Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
-    { crate::icf_core::verify(&records, rep) }
+    crate::icf_core::verify(&records, rep)
 }
 
 #[cfg(test)]

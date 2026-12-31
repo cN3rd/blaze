@@ -25,7 +25,7 @@ use blaze_export::native_dylib::{DylibError, FLAT_LOOKUP, write};
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region};
 use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
-use common::{TestResult, guard, guard_bytes};
+use common::{TestResult, guard_bytes};
 use core::fmt::Write as _;
 
 fn read_u64(bytes: &[u8], at: &mut usize) -> Result<u64, leb128::read::Error> {
@@ -68,7 +68,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// Two C functions (`_c_entry` at 0x4000, `_c_entry2` at 0x4004), one GOT cell bound to
 /// `_puts`, the descriptor, a data pointer to `_c_entry`, a data pointer to `_weak_hook + 8`,
 /// one Rust word, one initializer (`_c_entry2`), 16 bytes of zero fill; libraries c, z, m.
-fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
+fn image<'a>(word_pointer: bool) -> Image<'a> {
     {
         let mut regions = Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
@@ -117,7 +117,7 @@ fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
         libraries.push(mac_dylib("c", SYSTEM_STUB));
         libraries.push(mac_dylib("z", Z_STUB));
         libraries.push(mac_dylib("m", SYSTEM_STUB));
-        guard(Image {
+        Image {
             platform: Platform::MacosArm64,
             regions,
             bytes,
@@ -134,7 +134,7 @@ fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
             unwind: Vec::new(),
             frames: Vec::new(),
             eh_pointers: Vec::new(),
-        })
+        }
     }
 }
 
