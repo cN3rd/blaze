@@ -22,6 +22,7 @@
 use alloc::collections::TryReserveError;
 use alloc::string::ToString;
 use alloc::vec::Vec as CapVec;
+use serde::Deserialize;
 
 use super::record::{
     DRow, DepKind, FLAG_ARTIFACT, FLAG_DEFAULT_FEATURES, FLAG_OPTIONAL, FLAG_PUBLIC, FRow, Run,
@@ -49,6 +50,105 @@ impl IndexLimits {
 /// A line's JSON: no line nests deeper than a dependency's feature list.
 const MAX_LINE_DEPTH: usize = 16;
 const MAX_NUMBER_LEN: usize = 40;
+
+// Keep null distinct from an absent field: the registry assigns different validity to them.
+fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
+}
+
+#[derive(Default, Deserialize)]
+struct IndexLine {
+    #[serde(default, deserialize_with = "present")]
+    name: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    vers: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    deps: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    cksum: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    features: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    features2: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    yanked: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    links: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    rust_version: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    pubtime: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    v: Option<serde_json::Value>,
+}
+
+impl IndexLine {
+    fn fields(&self) -> impl Iterator<Item = (Field, &serde_json::Value)> {
+        [
+            (Field::Name, &self.name),
+            (Field::Vers, &self.vers),
+            (Field::Deps, &self.deps),
+            (Field::Cksum, &self.cksum),
+            (Field::Features, &self.features),
+            (Field::Features2, &self.features2),
+            (Field::Yanked, &self.yanked),
+            (Field::Links, &self.links),
+            (Field::RustVersion, &self.rust_version),
+            (Field::Pubtime, &self.pubtime),
+            (Field::V, &self.v),
+        ]
+        .into_iter()
+        .filter_map(|(field, value)| value.as_ref().map(|value| (field, value)))
+    }
+}
+
+#[derive(Default, Deserialize)]
+struct IndexDependency {
+    #[serde(default, deserialize_with = "present")]
+    name: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    req: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    features: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    optional: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    default_features: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    target: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    kind: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    registry: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    package: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    public: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "present")]
+    artifact: Option<serde_json::Value>,
+}
+
+impl IndexDependency {
+    fn fields(&self) -> impl Iterator<Item = (Field, &serde_json::Value)> {
+        [
+            (Field::DepName, &self.name),
+            (Field::DepReq, &self.req),
+            (Field::DepFeatures, &self.features),
+            (Field::DepOptional, &self.optional),
+            (Field::DepDefaultFeatures, &self.default_features),
+            (Field::DepTarget, &self.target),
+            (Field::DepKind, &self.kind),
+            (Field::DepRegistry, &self.registry),
+            (Field::DepPackage, &self.package),
+            (Field::DepPublic, &self.public),
+            (Field::DepArtifact, &self.artifact),
+        ]
+        .into_iter()
+        .filter_map(|(field, value)| value.as_ref().map(|value| (field, value)))
+    }
+}
 
 /// A field of an index line. Preserve declaration order for the public discriminants.
 #[repr(u8)]
@@ -154,23 +254,6 @@ impl Field {
             "rust_version" => Some(Field::RustVersion),
             "pubtime" => Some(Field::Pubtime),
             "v" => Some(Field::V),
-            _ => None,
-        }
-    }
-
-    fn dep(word: &str) -> Option<Field> {
-        match word {
-            "name" => Some(Field::DepName),
-            "req" => Some(Field::DepReq),
-            "features" => Some(Field::DepFeatures),
-            "optional" => Some(Field::DepOptional),
-            "default_features" => Some(Field::DepDefaultFeatures),
-            "target" => Some(Field::DepTarget),
-            "kind" => Some(Field::DepKind),
-            "registry" => Some(Field::DepRegistry),
-            "package" => Some(Field::DepPackage),
-            "public" => Some(Field::DepPublic),
-            "artifact" => Some(Field::DepArtifact),
             _ => None,
         }
     }
@@ -418,9 +501,11 @@ impl Line<'_> {
     /// The line read into one row; its version, parsed, for the file's order.
     fn read(mut self, name: &str, line: &[u8]) -> Result<semver::Version, IndexRefused> {
         let parsed = self.parsed(line)?;
-        let Some(fields) = parsed.as_object() else {
+        if !parsed.is_object() {
             return Err(self.refused(Field::Json, Bad::NotAnObject));
-        };
+        }
+        let fields: IndexLine =
+            serde_json::from_value(parsed).map_err(|error| json(self.no, error))?;
         let marks = (self.table.deps.len(), self.table.features.len(), self.table.values.len());
         let mut row = VRow {
             name: Span::NONE,
@@ -438,8 +523,7 @@ impl Line<'_> {
         let mut seen = 0u32;
         let mut invalid: Option<Field> = None;
         let mut yanked = false;
-        for (key, value) in fields {
-            let Some(field) = Field::top(key) else { continue };
+        for (field, value) in fields.fields() {
             if seen & field.bit() != 0 {
                 return Err(self.refused(field, Bad::Twice));
             }
@@ -605,8 +689,10 @@ impl Line<'_> {
         invalid: &mut Option<Field>,
     ) -> Result<(), IndexRefused> {
         for item in items {
-            if let Some(fields) = item.as_object() {
-                self.dep(fields, invalid)?;
+            if item.is_object() {
+                let fields: IndexDependency =
+                    serde_json::from_value(item.clone()).map_err(|error| json(self.no, error))?;
+                self.dep(&fields, invalid)?;
             } else {
                 invalid.get_or_insert(Field::Dep);
             }
@@ -617,7 +703,7 @@ impl Line<'_> {
     /// One dependency is kept only when all its required fields are valid.
     fn dep(
         &mut self,
-        fields: &serde_json::Map<alloc::string::String, serde_json::Value>,
+        fields: &IndexDependency,
         invalid: &mut Option<Field>,
     ) -> Result<(), IndexRefused> {
         let mut dep = DRow {
@@ -632,8 +718,7 @@ impl Line<'_> {
         };
         let mut seen = 0u32;
         let mut whole = true;
-        for (key, value) in fields {
-            let Some(field) = Field::dep(key) else { continue };
+        for (field, value) in fields.fields() {
             if seen & field.bit() != 0 {
                 return Err(self.refused(field, Bad::Twice));
             }
