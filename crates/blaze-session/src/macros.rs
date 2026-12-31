@@ -1127,7 +1127,9 @@ version = "1.0.219"
         graph.units.push(consumer);
 
         let covered = "#[derive(bridge::Serialize)] struct S(u8);";
-        let unsupported = "#[derive(bridge::Serialize)] #[serde(tag = \"kind\")] enum E { A }";
+        // `c9befc709d` supports tagged unit variants; internally tagged tuple variants
+        // remain unsupported by the serde patch.
+        let unsupported = "#[derive(bridge::Serialize)] #[serde(tag = \"kind\")] enum E { A(u8) }";
         let scan = |graph: &UnitGraph, consumer: &str| {
             compute_elided_proc_macros(ComptimePatch::On, graph, &lock, |at, _, check| {
                 let source = match at {
