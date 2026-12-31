@@ -760,8 +760,6 @@ fn read_back<'f>(
 /// Outcome of attempting to satisfy a fetch before falling back to `fetch::run`.
 #[derive(Clone, Copy)]
 enum PreAdopt {
-    /// Pack is already verified in `sources_dir` or freshly unpacked & published from cargo cache.
-    Ready(ContentId),
     /// Not satisfied locally (needs HTTPS download, git adoption, or full refusal diagnostics).
     Fallback,
 }
@@ -929,7 +927,6 @@ pub(crate) fn discover<'f>(
                         // the lookups for all standing and already adopted records in this level.
                         let pending = pending_fetches.iter().zip(pre_adopted.iter()).filter_map(|(&name, state)| {
                             match state {
-                                PreAdopt::Ready(_) => None,
                                 PreAdopt::Fallback => Some(name),
                             }
                         });
@@ -951,11 +948,6 @@ pub(crate) fn discover<'f>(
                                     let again = matches!(why, UnitsCause::Failed { .. } | UnitsCause::Unfetched { .. });
                                     plan.owed_again = plan.owed_again.saturating_add(u32::from(again));
                                     match adopted {
-                                        PreAdopt::Ready(out) => {
-                                            let mut record = Record::new(fetch);
-                                            record.out = out;
-                                            Ok(record)
-                                        }
                                         PreAdopt::Fallback => {
                                             let label = lockfile.display_name(fetch).map_or_else(
                                                 || crate::engine_status::Label::of("crate"),

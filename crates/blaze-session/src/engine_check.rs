@@ -2990,7 +2990,6 @@ fn preserve_standing_sibling_names<'f, 's, 'r>(
 /// How [`check_and_open`] configures the check and standing answer for its caller.
 enum OpenMode<'a> {
     Start { quiet_when_clean: bool, scope: StartScope<'a> },
-    Ci { apply_fixes: bool },
 }
 
 /// The target selects units. Exhaustive modes require full body and lint coverage
@@ -4568,25 +4567,6 @@ fn check_and_open<R>(
                 };
                 phases.mark("test selection");
                 (true, check_scope, CheckLints::Skip, None, packages, defer_all)
-            }
-            OpenMode::Ci { apply_fixes } => {
-                if apply_fixes {
-                    let render_storage = crate::print::RenderStorage::default();
-                    let mut first = print::Shown::new(caps, blaze_report::frame::plain::View::Agent, shown_root, &render_storage);
-                    first.quiet = true;
-                    first.output_only = false;
-                    let _ = check_live(root, opts(), unsafe_policy, &mut first, phases, out, err, None, Some(&lazy_sdk), None, Some(&mut *reused_store), crate::store::StoreTeardown::Drop)?;
-                    if first.listed.iter().any(|l| l.fix.is_some()) {
-                        if let Ok(applied) = crate::fix::apply(root, &crate::fix::Atomic, &first.listed, &["all"])? {
-                            fixes_applied = u32::try_from(applied.fixed.len()).unwrap_or(u32::MAX);
-                            files_fixed = u32::try_from(applied.files).unwrap_or(u32::MAX);
-                        }
-                    }
-                }
-                shown.view = blaze_report::frame::plain::View::Agent;
-                shown.quiet = true;
-                shown.output_only = false;
-                (false, CheckScope::Whole, CheckLints::Run, None, None, false)
             }
         };
         let starting = matches!(mode, OpenMode::Start { .. });

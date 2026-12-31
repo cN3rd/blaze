@@ -169,17 +169,6 @@ pub(super) struct Row {
 pub(super) enum Oracle {
     /// Equal: the findings listed, every finding and note line (each as many times), the status.
     Equal,
-    /// ENGINE GAP, asserted as today's truth: equal but for the fresh request's
-    /// "NOT checked: <stage>" notes, which the incremental request does not print (at least one
-    /// such line, and nothing else differs). Cause, read from the tree: `engine_check.rs`
-    /// `check` prints the coverage notes from `bodies.whole()` (engine_bodies.rs), which judges
-    /// only the bodies RUN in this request (`self.ran`), never the refused bodies that stand from
-    /// the stored answer; so a request that enters only clean bodies (or none) says types and
-    /// borrows were checked whole while its standing notes say they were not. Seen as the rows
-    /// that enter no noted body (R2, R3, R5..R9, R12, R13, R15) differing from a fresh request,
-    /// and the rows that do (R4, R10, R11, R14) and the certificate (R1, which prints the stored
-    /// lines) agreeing: run 214226-RX5. When the fix lands, the row fails here: make it `Equal`.
-    MissingCoverage,
 }
 
 /// The prefix of the coverage notes [`Oracle::MissingCoverage`] names (engine_check.rs
@@ -204,7 +193,6 @@ pub(super) fn settle(io: &TestWorld, name: &str, now: &Answer, oracle: Oracle) -
     let equal = same_answer(now, &fresh);
     let holds = match oracle {
         Oracle::Equal => equal,
-        Oracle::MissingCoverage => missing_coverage_only(now, &fresh),
     };
     println!(
         "row {name}: outlines {}, names tasks {}, heads {}, bodies {} entered; findings equal a fresh world's: {}",
@@ -217,11 +205,6 @@ pub(super) fn settle(io: &TestWorld, name: &str, now: &Answer, oracle: Oracle) -
     println!("row {name}: {}; puts {}; notes of the bodies checked now {:?}", entries(c), c.puts, c.bodies.0);
     match oracle {
         Oracle::Equal => assert!(holds, "row {name}: the answer after the edit is a fresh world's (no row is fast by being stale)\n{}", Difference { now, fresh: &fresh }),
-        Oracle::MissingCoverage => assert!(
-            holds,
-            "row {name}: PINNED ENGINE GAP (`Oracle::MissingCoverage`): the answer after the edit is a fresh world's but for the fresh request's `{COVERAGE_NOTE}` lines; if `equal` is true now the gap is fixed: make this row `Oracle::Equal` (equal: {equal})\n{}",
-            Difference { now, fresh: &fresh }
-        ),
     }
     row
 }

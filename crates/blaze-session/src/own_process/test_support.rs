@@ -339,7 +339,6 @@ pub(super) fn finish_tier_up<'t>(
 #[derive(Clone, Copy)]
 pub(super) enum SimWork {
     Demand(u128),
-    Speculative(u128),
 }
 
 pub(super) struct SimPool<'t> {
@@ -397,7 +396,6 @@ impl<'r, 'a, 'm, 't> TieredPool<'r, 'a, 'm, 't, SimFront> for SimPool<'t> {
                 let entry = make_entry(item);
                 let (hot, make_ns) = match self.work {
                     SimWork::Demand(hot) => (hot, 100),
-                    SimWork::Speculative(hot) => (hot, 50),
                 };
                 let lir = (job.order.kind == RowKind::Instance && item == hot).then(|| {
                     let mut v = Vec::with_capacity(self.leaf_blzlir.len());
@@ -430,7 +428,6 @@ impl<'r, 'a, 'm, 't> TieredPool<'r, 'a, 'm, 't, SimFront> for SimPool<'t> {
         // The multi-thread case can lower only its hot item. The speculative case needs cached LIR.
         let eligible = match self.work {
             SimWork::Demand(hot) => Some(sym_of(hot)),
-            SimWork::Speculative(_) => None,
         };
         finish_tier_up(&mut self.in_flight_tier_ups, self.machine, self.tier_storage, |symbol| {
             (Some(symbol) == eligible).then_some(leaf)
@@ -450,7 +447,6 @@ impl<'t> SimPool<'t> {
         Self {
             seed: seed.wrapping_mul(match work {
                 SimWork::Demand(_) => 31,
-                SimWork::Speculative(_) => 17,
             }),
             work, machine, tier_storage, leaf_blzlir,
             in_flight_compiles: CapVec::new(),

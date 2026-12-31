@@ -681,7 +681,6 @@ impl core::fmt::Display for ScriptClosure {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SubjectPlant {
     Built,
-    WithFiles,
 }
 
 #[cfg(test)]
@@ -2722,15 +2721,6 @@ fn make_world_data<'w>(
             #[cfg(test)]
             let subject = match SUBJECT_PLANT.with(core::cell::Cell::get) {
                 SubjectPlant::Built => subject,
-                SubjectPlant::WithFiles => {
-                    let mut hasher = blaze_ids::Hasher::new("blaze-cli test: the build-script module subject 4, planted");
-                    hasher.update(&subject.0);
-                    for digest in [files.as_deref(), deps.as_deref()] {
-                        hasher.update(&[u8::from(digest.is_some())]);
-                        hasher.update(digest.unwrap_or_default().as_bytes());
-                    }
-                    hasher.finish()
-                }
             };
             Ok(ComputedScript {
                 ran_as,
