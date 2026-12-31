@@ -493,7 +493,6 @@ pub(super) struct StubCheckWalkSummary {
     cached: usize,
     edge_hits: usize,
     unkeyed: usize,
-    total_reachable: usize,
 }
 
 /// Runs a parallel dev-profile reachability and lowering walk (`EmitMode::Full`, ZERO ThinLTO,
@@ -775,7 +774,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         phases.top_compile = Some(top_stats);
     }
     let edge_hits = walk_state.walk.edge_cache_hits();
-    let total_reachable = walk_state.walk.len();
     let summary = StubCheckWalkSummary {
         walk_ns,
         verify_ns: walk_state.counts.verify_ns,
@@ -783,7 +781,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         cached: walk_state.counts.cached,
         edge_hits,
         unkeyed: walk_state.counts.unkeyed,
-        total_reachable,
     };
     Ok((summary, budget.committed_via_checkpoint()))
 }
