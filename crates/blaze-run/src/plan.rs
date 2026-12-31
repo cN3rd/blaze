@@ -59,21 +59,6 @@ pub struct Asked<'r> {
     pub bench: bool,
 }
 
-/// One test with its resolved dispatch and the metadata used by the planner.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct UnifiedAsked<'r> {
-    pub dispatch: UnifiedDispatch,
-    pub path: &'r str,
-    pub ignore: Option<&'r str>,
-    pub should_panic: ShouldPanic<'r>,
-}
-
-impl<'r> UnifiedAsked<'r> {
-    pub const fn to_asked(&self) -> Asked<'r> {
-        self.dispatch.to_asked(self.path, self.ignore, self.should_panic)
-    }
-}
-
 /// Why a run's pass is not kept (test.md, "Not kept, refused, own"), each by name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NotKept {
@@ -212,17 +197,6 @@ pub struct Config<'r> {
 impl Config<'_> {
     fn allows_bench(&self, bench: bool) -> bool {
         !bench || self.benches
-    }
-
-    /// Prefilter for listings. Pass all entries to [`Plan::decide_unified`] to preserve
-    /// [`Outcome::Bench`] and [`Effect::Unsettle`] for disabled benchmarks.
-    pub fn matches_unified(
-        &self,
-        dispatch: &UnifiedDispatch,
-        path: &str,
-        ignore: Option<&str>,
-    ) -> bool {
-        self.allows_bench(dispatch.kind().is_bench()) && self.matches_test(path, ignore.is_some())
     }
 
     /// Select a raw test path before computing its identity or qualifying its display name.
@@ -514,22 +488,6 @@ impl<'c, 'r> Plan<'c, 'r> {
         })
     }
 
-    /// Plan every entry, including disabled benchmarks whose kept passes may need unsettling.
-    /// Answer [`Effect::Look`] with [`Self::looked_unified`]. Even when the head's policy
-    /// matches, undoing an edit can lead back to an address filed under a weaker policy.
-    pub fn decide_unified<E: Extend<Effect>>(
-        &mut self,
-        asked: &[UnifiedAsked<'r>],
-        kept: &[UnifiedKept],
-        moved: &[Ask],
-        postings: &Postings<'_>,
-        now: Nanos,
-        out: &mut E,
-    ) -> Result<(), PlanError> {
-        let entries = asked.iter().map(|one| (one.to_asked(), Some(one.dispatch)));
-        self.decide_iter(entries, kept, moved, postings, now, out)
-    }
-
     /// Decides every asked test: filtered out (counted, not reported), reported now (ignored, a
     /// bench, a kept pass), looked up, or queued to run; then starts what fits.
     ///
@@ -707,19 +665,6 @@ impl<'c, 'r> Plan<'c, 'r> {
         self.config.matches_test(one.path, one.ignore.is_some())
     }
 
-    /// Prefilter for listings. Use [`Self::decide_unified`] on the full request to preserve
-    /// [`Outcome::Bench`] and [`Effect::Unsettle`] for disabled benchmarks.
-    pub fn lets_through_unified(
-        &self,
-        dispatch: &UnifiedDispatch,
-        path: &str,
-        ignore: Option<&str>,
-        should_panic: ShouldPanic<'_>,
-    ) -> bool {
-        let asked = dispatch.to_asked(path, ignore, should_panic);
-        self.config.allows_bench(asked.bench) && self.lets_through(&asked)
-    }
-
     fn look(
         &mut self,
         at: usize,
@@ -795,30 +740,8 @@ impl<'c, 'r> Plan<'c, 'r> {
         self.rows.get(self.row_of(test)?)?.sim_run(self.plan_id)
     }
 
-    /// The reason the planner rejected this test's sweep, if any.
-    pub fn sim_rejection(&self, test: TestId) -> Option<UnifiedSimRejection> {
-        self.rows.get(self.row_of(test)?)?.sim_rejection
-    }
-
-    /// Reuse a historical pass only if its filed dispatch matches the requested policy.
-    pub fn looked_unified(
-        &mut self,
-        test: TestId,
-        found_dispatch: Option<UnifiedDispatch>,
-        now: Nanos,
-        out: &mut impl Extend<Effect>,
-    ) -> Result<(), PlanError> {
-        let Some(at) = self.row_of(test) else { return Err(PlanError::NotLooking { test }) };
-        let row = self.rows.get(at).ok_or(PlanError::NotLooking { test })?;
-        let accepted = match (row.dispatch, found_dispatch) {
-            (Some(expected), Some(actual)) => expected == actual,
-            (None, Some(_)) | (Some(_), None) | (None, None) => false,
-        };
-        self.finish_looked(at, test, accepted, now, out)
-    }
-
     /// The answer to [`Effect::Look`]: whether a pass is filed at the address the test's last
-    /// asks answer now. Unified rows require dispatch validation via [`Self::looked_unified`].
+    /// asks answer now.
     pub fn looked(
         &mut self,
         test: TestId,
@@ -990,11 +913,6 @@ impl<'c, 'r> Plan<'c, 'r> {
     /// How many asked tests the filter, `--skip` or `--ignored` left out (libtest's "filtered out").
     pub const fn filtered_out(&self) -> u32 {
         self.filtered
-    }
-
-    /// Whether `--fail-fast` triggered after a failing test and halted starting remaining queued rows.
-    pub const fn fail_fast_triggered(&self) -> bool {
-        self.fail_fast_triggered
     }
 
     /// How many queued tests were not started because `--fail-fast` triggered.
