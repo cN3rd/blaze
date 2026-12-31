@@ -17,23 +17,23 @@ pub(crate) const TOP_FN_LIMIT: usize = 10;
 
 #[cfg(test)]
 /// Empty timing data for synthetic profile entries.
-pub fn zero_lower_breakdown() -> LowerBreakdown {
+fn zero_lower_breakdown() -> LowerBreakdown {
     LowerBreakdown::default()
 }
 
 /// Borrowed comparison key shared by [`FnCompileStat`] and [`MakeSizes`] so fast-path rejection
 /// before allocation and bounded insertion use one ordering (Rule 30).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FnCompileKey<'a> {
-    pub name: &'a str,
-    pub lower_ns: u64,
-    pub lower_breakdown: LowerBreakdown,
-    pub build_ns: u64,
-    pub emit_ns: u64,
-    pub insts: u64,
-    pub blocks: u64,
-    pub frame_estimate: u64,
-    pub entry_bytes: u64,
+pub(crate) struct FnCompileKey<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) lower_ns: u64,
+    pub(crate) lower_breakdown: LowerBreakdown,
+    pub(crate) build_ns: u64,
+    pub(crate) emit_ns: u64,
+    pub(crate) insts: u64,
+    pub(crate) blocks: u64,
+    pub(crate) frame_estimate: u64,
+    pub(crate) entry_bytes: u64,
 }
 
 impl<'a> FnCompileKey<'a> {
@@ -231,24 +231,24 @@ fn insert_bounded(
 /// Lock-free per-worker (and post-join merged coordinator) bounded top-10 slowest and largest
 /// compiled function tables collected across `blaze build` and `blaze run`.
 #[derive(Debug)]
-pub struct CompileTopStats {
+pub(crate) struct CompileTopStats {
     pub(crate) slowest: Vec<FnCompileStat>,
     pub(crate) largest: Vec<FnCompileStat>,
 }
 
 impl CompileTopStats {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             slowest: Vec::with_capacity(TOP_FN_LIMIT),
             largest: Vec::with_capacity(TOP_FN_LIMIT),
         }
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.slowest.is_empty() && self.largest.is_empty()
     }
 
-    pub fn record_sizes(&mut self, sizes: &MakeSizes) {
+    pub(crate) fn record_sizes(&mut self, sizes: &MakeSizes) {
         let key = FnCompileKey::of_sizes(sizes);
         self.record_key(&key);
     }
@@ -256,12 +256,12 @@ impl CompileTopStats {
     /// Records one compiled function's `MakeSizes` under an explicit display `name` (falling back
     /// to `sizes.function.path` when `name` is empty). Shared by `run_parent.rs` (JIT) and
     /// `engine_export.rs` (AOT).
-    pub fn record_make_sizes(&mut self, name: &str, sizes: &MakeSizes) {
+    pub(crate) fn record_make_sizes(&mut self, name: &str, sizes: &MakeSizes) {
         let key = FnCompileKey::of_named_sizes(name, sizes);
         self.record_key(&key);
     }
 
-    pub fn record_key(&mut self, key: &FnCompileKey<'_>) {
+    pub(crate) fn record_key(&mut self, key: &FnCompileKey<'_>) {
         let enter_slow = would_accept_key(self.slowest.as_slice(), key, cmp_slowest_key);
         let enter_large = would_accept_key(self.largest.as_slice(), key, cmp_largest_key);
         if !enter_slow && !enter_large {
@@ -292,31 +292,7 @@ impl CompileTopStats {
     }
 }
 
-struct StackBuf {
-    // Room for the peak owner, three counts and nine u64 durations with labels.
-    buf: [u8; 448],
-    len: usize,
-}
-
-impl StackBuf {
-    fn new() -> Self {
-        Self { buf: [0u8; 448], len: 0 }
-    }
-
-    fn as_str(&self) -> &str {
-        core::str::from_utf8(self.buf.get(..self.len).unwrap_or_default()).unwrap_or("")
-    }
-}
-
-impl fmt::Write for StackBuf {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        let bytes = s.as_bytes();
-        let end = self.len.checked_add(bytes.len()).ok_or(fmt::Error)?;
-        self.buf.get_mut(self.len..end).ok_or(fmt::Error)?.copy_from_slice(bytes);
-        self.len = end;
-        Ok(())
-    }
-}
+type StackBuf = String;
 
 fn write_ms1(out: &mut impl fmt::Write, ns: u64) -> fmt::Result {
     let tenths = ns.saturating_add(50_000) / 100_000;
@@ -426,7 +402,10 @@ fn format_lower_top_col(b: &LowerBreakdown) -> Result<StackBuf, fmt::Error> {
 
 /// Formats the top-10 slowest and top-10 largest compiled function tables for `.blaze/start.txt`
 /// and `--stats`, including the dominant `lower` sub-phase from [`LowerBreakdown`].
-pub fn format_top_fn_tables(out: &mut impl fmt::Write, top: &CompileTopStats) -> fmt::Result {
+pub(crate) fn format_top_fn_tables(
+    out: &mut impl fmt::Write,
+    top: &CompileTopStats,
+) -> fmt::Result {
     if !top.slowest.is_empty() {
         writeln!(out, "build top-{TOP_FN_LIMIT} slowest compiled fns:")?;
         writeln!(

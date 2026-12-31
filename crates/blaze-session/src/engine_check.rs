@@ -57,7 +57,7 @@ use crate::engine_scripts::ScriptsStage;
 use crate::engine_status::CoordinatorOp;
 use crate::engine_store::Put;
 use crate::engine_tasks::{Outlined, Tasks, WHOLE};
-use crate::engine_times::{Coordinator, ns};
+use crate::engine_times::ns;
 use crate::fetch::FetchEnv;
 use crate::phases::Phases;
 use crate::run_package::FastTestSelection;
@@ -10240,9 +10240,12 @@ fn checking<'f, 's: 'f>(
         }
         // Boxed on the process heap: 7 KiB by value (wave-1119 t59 type sizes), it rode in this
         // stretch's result, whose slots are [`checking`]'s for the whole call (rule 54).
-        let accounts = std::boxed::Box::new(
-            std::boxed::Box::into_inner(times).finish(&mut phase_times, workers),
-        );
+        let accounts = std::boxed::Box::new(std::boxed::Box::into_inner(times).finish(
+            &mut phase_times,
+            workers,
+            &span_times,
+            clock,
+        ));
         // Every expansion of this command is done: its proc-macro answers to their store, once, so
         // the next command reads them by key (proc_runner.rs `keep`, lane M14).
         // The macro modules this command loaded: compiled now, or taken from their compiled records
@@ -13735,9 +13738,8 @@ where
     let (board, _, _) = (rq.board, std::alloc::Global, std::alloc::Global);
     let clock_value = rq.clock;
     let clock = &clock_value;
-    // The coordinator's stretches (engine_times.rs `Coordinator`): from here to the phase's
-    // dispatch it plans the next round.
-    let planning = std::time::Instant::now();
+    let planning_span = tracing::info_span!(target: "blaze::phase", "planning");
+    let entered_planning = planning_span.enter();
     let planning_op = board.enter_coordinator(CoordinatorOp::Planning, board.now(clock));
     stop_point(rq)?;
     let mut prior = engine.next_phase_in(Stage::Units, &mut |_, _| true)?;
@@ -13899,13 +13901,14 @@ where
     }
     let mark = board.phase_began(phase.stage, entered.len() as u64, board.now(clock));
     let began = std::time::Instant::now();
-    let phase_span = tracing::info_span!(target: "blaze::phase", "phase", stage = ?phase.stage, wave = phase.wave);
+    drop(entered_planning);
+    let span_name = if mixed.is_some() { "filing" } else { "phase" };
+    let phase_span = if mixed.is_some() {
+        tracing::info_span!(target: "blaze::phase", "filing", stage = ?phase.stage, wave = phase.wave)
+    } else {
+        tracing::info_span!(target: "blaze::phase", "phase", stage = ?phase.stage, wave = phase.wave)
+    };
     let entered_phase = phase_span.enter();
-    rq.times.coordinator(
-        Coordinator::Planning,
-        ns(planning.duration_since(*clock)),
-        ns(began.duration_since(*clock)),
-    );
     drop(planning_op);
     // The Bodies phase's run facts, in this phase's arena: made by `run_phase`, copied into the
     // put below, dropped with the phase's other buffers.
@@ -13967,8 +13970,6 @@ where
     *rq.active = Some(phase);
     // Pipelined: the coordinator filed finished Scripts and Names tasks in order; else it ran
     // the phase whole (its pool joined).
-    let what = if mixed.is_some() { Coordinator::Filing } else { Coordinator::Phase };
-    rq.times.coordinator(what, ns(began.duration_since(*clock)), ns(clock.elapsed()));
     board.phase_ended(
         mark,
         if mixed.is_some() { 0 } else { entered.len() as u64 },
@@ -14016,7 +14017,7 @@ where
     }
     drop(entered_phase);
     let (phase_begin, phase_end) =
-        rq.span_times.take("phase", clock).expect("phase timing subscriber installed");
+        rq.span_times.take(span_name, clock).expect("phase timing subscriber installed");
     let merge_span = tracing::info_span!(target: "blaze::phase", "merge", stage = ?phase.stage);
     let entered_merge = merge_span.enter();
     let merge_op = board.enter_coordinator(CoordinatorOp::Merge, board.now(clock));
@@ -14030,7 +14031,6 @@ where
     let (merged_from, merged_to) =
         rq.span_times.take("merge", clock).expect("merge timing subscriber installed");
     let merge = merged_to.saturating_sub(merged_from);
-    rq.times.coordinator(Coordinator::Merge, merged_from, merged_from.saturating_add(merge));
     let count = u32::try_from(entered.len()).unwrap_or(u32::MAX);
     // Every phase's names and tables tasks, for the read grains' facts (`grains_from`).
     rq.bodies.note_entered(entered.iter().map(|task| task.planned.name));
@@ -14048,7 +14048,6 @@ where
     drop(entered_put);
     let (put_from, put_to) =
         rq.span_times.take("put", clock).expect("put timing subscriber installed");
-    rq.times.coordinator(Coordinator::Put, put_from, put_to);
     rq.phase_times.push(rq.times.fold(
         phase,
         phase_begin,
@@ -14963,12 +14962,9 @@ fn outlines_phase(
     #[cfg(test)]
     stack_probe::at("outlines_phase");
     let (_, outlined) = (std::alloc::Global, rq.outlined);
-    let clock = &rq.clock;
     let runner = Tasks { outlined };
     let view = engine.view();
-    let bounds = &rq.times.workers;
     rq.pool.run(entered, &mut *rq.buffers, &|worker: &(), task: &Task, buffer: &mut Buffer| {
-        let _wall = bounds.start(clock);
         runner.work(worker, view, task, buffer)
     });
     for (task, ns) in entered.iter().zip(rq.pool.times()) {

@@ -401,15 +401,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-compile-stats"
-version = "0.0.0"
-dependencies = [
- "blaze-ladder",
- "blaze-sim",
- "blaze-typeck",
-]
-
-[[package]]
 name = "blaze-comptime-sys"
 version = "0.0.0"
 dependencies = [
@@ -536,17 +527,6 @@ dependencies = [
  "blaze-sim",
  "foldhash",
  "hashbrown",
-]
-
-[[package]]
-name = "blaze-engine-times"
-version = "0.0.0"
-dependencies = [
- "blaze-cli-store-ops",
- "blaze-drive",
- "blaze-engine",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -1085,14 +1065,12 @@ dependencies = [
  "blaze-cli-source",
  "blaze-cli-store-ops",
  "blaze-code",
- "blaze-compile-stats",
  "blaze-comptime-sys",
  "blaze-core",
  "blaze-drive",
  "blaze-driver",
  "blaze-emit",
  "blaze-engine",
- "blaze-engine-times",
  "blaze-expand",
  "blaze-export",
  "blaze-fetch",
@@ -1158,6 +1136,7 @@ dependencies = [
  "toml",
  "toml_edit",
  "tracing",
+ "tracing-subscriber",
  "ureq",
  "windows-sys 0.61.2",
 ]

@@ -854,7 +854,12 @@ mod parallel {
         times.interval(name("f"), 8 * SEC, 9 * SEC);
         let last = times.fold(Phase::new(Stage::Names, 1), 0, 10 * SEC, 0, 0);
         let mut phases = [scripts, first, last];
-        let accounts = times.finish(&mut phases, core::num::NonZeroU32::MIN);
+        let accounts = times.finish(
+            &mut phases,
+            core::num::NonZeroU32::MIN,
+            &crate::engine_times::SpanTimes::new(),
+            &std::time::Instant::now(),
+        );
         let mut text = String::new();
         crate::engine_times::write(
             &phases,

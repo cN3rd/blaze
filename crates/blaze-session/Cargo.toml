@@ -15,9 +15,8 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
-blaze-compile-stats.workspace = true
-blaze-engine-times.workspace = true
 tracing.workspace = true
+tracing-subscriber.workspace = true
 blaze-grant-spec.workspace = true
 blaze-test-args.workspace = true
 arrayvec.workspace = true
