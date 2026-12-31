@@ -61,10 +61,6 @@ impl CellState {
     pub const fn uninit() -> Self {
         Self { init: false, shared_loans: 0, mut_loans: 0, was_moved: false }
     }
-
-    pub const fn initialized() -> Self {
-        Self { init: true, shared_loans: 0, mut_loans: 0, was_moved: false }
-    }
 }
 
 /// Concrete undefined behavior detected by the operational cell-memory machine.
@@ -384,25 +380,6 @@ impl CellRange {
         }
         mask
     }
-}
-
-/// Resolves `place` to one or more concrete cell masks inside its [`Local`].
-/// Invalid flows and unknown places have no concrete resolutions.
-///
-/// - When `runtime_index_choices` is non-empty, each `Proj::Index` consumes the next concrete
-///   index from `runtime_index_choices`.
-/// - When `runtime_index_choices` is empty (`&[]`), each `Proj::Index` exhaustively branches
-///   across **every** concrete runtime index `0..len` in the local's layout.
-pub fn resolve_cells(
-    flow: &Flow,
-    place: Place,
-    runtime_index_choices: &[u8],
-) -> Vec<ResolvedCells> {
-    if place.index() >= flow.places.len() || flow.validate().is_err() {
-        return Vec::new();
-    }
-    let layouts = infer_local_layouts(flow);
-    resolve_cells_with_layouts(flow, &layouts, place, runtime_index_choices)
 }
 
 fn resolve_cells_with_layouts(
