@@ -3497,7 +3497,8 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
         let load_slots = || {
             let bytes = std::fs::read(&slot_path).expect("read published sidecar");
             assert!(bytes.starts_with(b"BLZSLT01"));
-            assert_eq!(&bytes[8..12], &3u32.to_le_bytes());
+            // This header field is the wire version, bumped to 5 by 2996832bdd.
+            assert_eq!(&bytes[8..12], &5u32.to_le_bytes());
             must_ok(SlotTable::decode(&bytes), "decode published sidecar")
         };
         let mut baseline = None;
