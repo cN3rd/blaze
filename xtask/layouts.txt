@@ -11,8 +11,6 @@ crates/blaze-answer/src/lib.rs	FORMAT	none
 crates/blaze-answer/src/lib.rs	ROOT_MAGIC	none
 crates/blaze-answer/src/lib.rs	SEGMENT_MAGIC	none
 crates/blaze-apple-sdk/src/lib.rs	SYSTEM_VERSION	none
-crates/blaze-bpg2/src/lib.rs	BPG2_MAGIC	none
-crates/blaze-bpg2/src/lib.rs	BPG2_VERSION	none
 crates/blaze-build-script/src/c_tasks.rs	AR_MAGIC	none
 crates/blaze-build-script/src/c_tasks.rs	FILE_RECORD_MAGIC	none
 crates/blaze-build-script/src/c_tasks.rs	PATH_SET_MAGIC	none
@@ -29,6 +27,9 @@ crates/blaze-build-script/src/git.rs	MOST_FORMAT	none
 crates/blaze-build-script/src/git.rs	VERSION	none
 crates/blaze-build-script/src/metadata_ask.rs	FORMAT_VERSION	none
 crates/blaze-build-script/src/outputs.rs	LAYOUT	none
+crates/blaze-build-script/src/record/list.rs	LAYOUT	none
+crates/blaze-build-script/src/spawn/answer.rs	LAYOUT	none
+crates/blaze-build-script/src/spawn/request.rs	LAYOUT	none
 crates/blaze-build/src/compiled_world/reloc_image.rs	MAGIC	none
 crates/blaze-build/src/compiled_world/reloc_image.rs	VERSION	none
 crates/blaze-build/src/compiled_world/shards.rs	MAGIC	none
@@ -36,9 +37,6 @@ crates/blaze-build/src/compiled_world/shards.rs	VERSION	none
 crates/blaze-build/src/hot_sig.rs	ABI_TY_SCHEMA	not persisted: compile-time schema tag for ABI type hashing
 crates/blaze-build/src/schema_hash.rs	SCHEMA_DOMAIN	none
 crates/blaze-build/src/synthetic_item.rs	WITNESS_LAYOUT_PRINCIPAL	not persisted: synthetic item key for layout witnesses
-crates/blaze-c/src/canon.rs	SCHEMA	none
-crates/blaze-c/src/key.rs	SCHEMA	none
-crates/blaze-c/src/model.rs	SCHEMA	none
 crates/blaze-cas/src/elias_fano.rs	MAGIC	none
 crates/blaze-cas/src/iblt.rs	MAGIC	not persisted: ephemeral reconciliation sketch on the remote wire
 crates/blaze-cas/src/iblt.rs	VERSION	not persisted: ephemeral reconciliation sketch on the remote wire
@@ -58,10 +56,6 @@ crates/blaze-cas/src/plain/image.rs	MAGIC	none
 crates/blaze-cas/src/plain/sidecar.rs	MAGIC	none
 crates/blaze-cas/src/plain/sidecar.rs	VERSION	none
 crates/blaze-cas/src/re_pgm.rs	MAGIC	none
-crates/blaze-check/src/explore/search.rs	SCHEDULE_VERSION	none
-crates/blaze-cli-core/src/native_cc_cache.rs	MAGIC	none
-crates/blaze-cli-core/src/seal.rs	SEAL_MAGIC	none
-crates/blaze-cli-core/src/single_flight.rs	HANDOFF_MAGIC	none
 crates/blaze-cli-inputs/src/graph_payload.rs	MAGIC	test rejects_previous_magic
 crates/blaze-cli-journal/src/roster/mod.rs	MAGIC	none
 crates/blaze-cli-journal/src/roster/mod.rs	VERSION	none
@@ -76,53 +70,11 @@ crates/blaze-cli-source/src/launcher_stub.rs	GEOM_MAGIC	none
 crates/blaze-cli-source/src/launcher_stub.rs	JIT_MANIFEST_VERSION	none
 crates/blaze-cli-source/src/launcher_stub.rs	MH_MAGIC_64	not persisted: Mach-O 64-bit executable header magic
 crates/blaze-cli-source/src/sdk.rs	MAGIC	none
-crates/blaze-cli-spec/src/blaze_app.rs	CI_FORMAT_VALUES	not persisted: CLI flag value choices
-crates/blaze-cli-spec/src/blaze_app.rs	TODO_FORMAT_VALUES	not persisted: CLI flag value choices
-crates/blaze-cli-spec/src/blaze_app.rs	VERSION_CMD	not persisted: CLI subcommand spec
 crates/blaze-cli-store-ops/src/bootstrap_tags.rs	BOOTSTRAP_TAGS_SCHEMA	none
 crates/blaze-cli-store-ops/src/record_codec.rs	MAGIC	test previous_bzr1_layout_is_refused_by_name
 crates/blaze-cli-store-ops/src/record_codec.rs	VERSION	test previous_bzr1_layout_is_refused_by_name
-crates/blaze-cli/src/engine_answer.rs	BASES_MAGIC	none
-crates/blaze-cli/src/engine_answer.rs	LAYOUT_DOMAIN	none
-crates/blaze-cli/src/engine_answer.rs	POINTER_MAGIC	test stale_older_format_answer_in_worktree_falls_back_to_current_base_and_control_is_caught
-crates/blaze-cli/src/engine_check.rs	DEMAND_POLICY_VERSION	none
-crates/blaze-cli/src/engine_check.rs	LAYOUT_SPAN	not persisted: test trace span name
-crates/blaze-cli/src/engine_check/global.rs	MAGIC	none
-crates/blaze-cli/src/engine_scope_reads.rs	GRAINS_MAGIC	none
-crates/blaze-cli/src/engine_script_reads.rs	COVERAGE_MAGIC	none
-crates/blaze-cli/src/engine_scripts.rs	RUSTVERSION_ARCHIVE	not persisted: pinned rustversion source archive checksum
-crates/blaze-cli/src/journal_checkpoint.rs	MAGIC	none
-crates/blaze-cli/src/layout.rs	LAYOUT	test previous_layout_without_daemon_folder_is_handled
-crates/blaze-cli/src/native_module_compile.rs	NATIVE_CODE_CACHE_MAGIC	none
-crates/blaze-cli/src/native_module_compile.rs	NATIVE_DEP_SCOPE_CACHE_MAGIC	none
-crates/blaze-cli/src/native_sysroot.rs	EXPANSIONS_V2_MAGIC	none
-crates/blaze-cli/src/native_sysroot.rs	STAGE_NAMES_EXP_MAGIC	none
-crates/blaze-cli/src/native_sysroot.rs	SYSROOT_META_MAGIC	none
-crates/blaze-cli/src/own_process/cache.rs	OPT_INLINED_DEPS_MAGIC	test opt_inlined_deps_previous_magic_is_rejected
-crates/blaze-cli/src/producers.rs	STAGE_SCHEMA_VERSION	not persisted: compile-time stage manifest environment variable
-crates/blaze-cli/src/run_ids.rs	SHARD_MAGIC	none
-crates/blaze-cli/src/run_ids.rs	SHARD_VERSION	none
-crates/blaze-cli/src/run_ids.rs	TABLE_MAGIC	none
-crates/blaze-cli/src/run_ids.rs	TABLE_VERSION	none
-crates/blaze-cli/src/run_names.rs	MAGIC	none
-crates/blaze-cli/src/run_names.rs	TEST_INVENTORY_MAGIC	test previous_inventory_magic_is_refused
-crates/blaze-cli/src/run_names.rs	TEST_INVENTORY_VERSION	test previous_inventory_magic_is_refused
-crates/blaze-cli/src/run_package.rs	PKG_INDEX_MAGIC	test package_index_hits_invalidates_and_rejects_previous_magic
-crates/blaze-cli/src/start_list.rs	MAGIC	none
-crates/blaze-cli/src/start_list.rs	VERSION	test a_version_3_list_is_an_older_form_and_not_read
-crates/blaze-cli/src/sweep.rs	LEAVES_MAGIC	none
-crates/blaze-cli/src/test_cache.rs	PASS_OUTPUT_MAGIC	none
-crates/blaze-cli/src/test_cache.rs	STATE_MAGIC	none
-crates/blaze-cli/src/test_cache.rs	STATE_VERSION	test decode_state_refuses_previous_v2_layout
-crates/blaze-cli/src/test_cache.rs	VERIFIED_MAGIC	none
-crates/blaze-cli/src/test_cache.rs	VERIFIED_VERSION	test decode_verified_refuses_previous_v1_layout
-crates/blaze-cli/src/test_suite_cache.rs	BOOT_FRONTIER_MAGIC	none
-crates/blaze-cli/src/units.rs	MAGIC	none
-crates/blaze-cli/src/unused_deps.rs	MEMBER_DEPS_MAGIC	none
-crates/blaze-cli/src/unused_deps.rs	SEMANTIC_DEPS_MAGIC	none
+crates/blaze-cli-store-ops/src/single_flight.rs	HANDOFF_MAGIC	none
 crates/blaze-code/src/datum.rs	DATUM_MAGIC	none
-crates/blaze-export/src/sign_core.rs	VERSION	none
-crates/blaze-scope/src/items_record/elias_fano.rs	MAGIC	none
 crates/blaze-drive/src/lib.rs	FORMATS	test earlier_answer_formats_are_rejected
 crates/blaze-drive/src/record.rs	MAGIC	none
 crates/blaze-driver/src/body_facts.rs	MAGIC	none
@@ -131,7 +83,7 @@ crates/blaze-driver/src/line_record.rs	LINES_PLACED_MAGIC	none
 crates/blaze-engine/src/delta_answer.rs	DELTA_FORMAT_VERSION	none
 crates/blaze-engine/src/delta_answer.rs	DELTA_MAGIC	none
 crates/blaze-engine/src/pages.rs	FILE_SHARD_MAGIC	none
-crates/blaze-engine/src/pages.rs	PAGE_MAGIC	test previous_page_magic_bep5_is_rejected
+crates/blaze-engine/src/pages.rs	PAGE_MAGIC	none
 crates/blaze-engine/src/pages.rs	PLACES_MAGIC	none
 crates/blaze-engine/src/pages.rs	RADIX_SHARD_MAGIC	none
 crates/blaze-engine/src/pages.rs	ROOT_MAGIC	test previous_root_magic_ber6_is_rejected
@@ -151,10 +103,9 @@ crates/blaze-export/src/layout.rs	SLOT_TABLE_VERSION	none
 crates/blaze-export/src/macho.rs	LC_BUILD_VERSION	none
 crates/blaze-export/src/macho.rs	MH_MAGIC_64	none
 crates/blaze-export/src/macho_format.rs	DYLIB_VERSION	none
-crates/blaze-export/src/overlay.rs	OVERLAY_MAGIC	none
-crates/blaze-export/src/overlay.rs	OVERLAY_VERSION	none
 crates/blaze-export/src/pe.rs	DOS_MAGIC	not persisted: PE/COFF MZ DOS header standard magic
 crates/blaze-export/src/pe.rs	PE32_PLUS_MAGIC	not persisted: PE32+ optional header standard magic
+crates/blaze-export/src/sign_core.rs	VERSION	none
 crates/blaze-export/src/start.rs	STATIC_PIE_DESC_MAGIC	not persisted: in-binary StaticPie self-relocation descriptor magic verified by check::elf_static_pie and live execution tests
 crates/blaze-fetch/src/index/record.rs	FORMAT	none
 crates/blaze-fetch/src/index/record.rs	MAGIC	none
@@ -193,7 +144,6 @@ crates/blaze-ladder/src/code_records.rs	ENTRY_MAGIC	none
 crates/blaze-ladder/src/front2/adt_facts.rs	ADT_FACTS_VERSION	none
 crates/blaze-ladder/src/front2/buckets/records.rs	FRAMED_MAGIC	none
 crates/blaze-ladder/src/front2/buckets/records.rs	WIDEN_REPLY_MAGIC	none
-crates/blaze-ladder/src/front2/head_record.rs	EXTENDED_HEAD_MAGIC	none
 crates/blaze-ladder/src/front2/head_record.rs	EXTENDED_HEAD_VERSION	none
 crates/blaze-ladder/src/front2/head_record.rs	MAGIC	none
 crates/blaze-ladder/src/front2/head_record.rs	VERSION	test previous_head_layouts_are_rejected
@@ -209,8 +159,6 @@ crates/blaze-ladder/src/run/export_lto.rs	BUILT_LIR_CACHE_MAGIC	none
 crates/blaze-ladder/src/run/export_lto_all.rs	LTO_SCC_CACHE_MAGIC	none
 crates/blaze-ladder/src/run/export_lto_all.rs	LTO_THIN_SUMMARY_MAGIC	none
 crates/blaze-ladder/src/static_entry.rs	STATIC_ENTRY_MAGIC	none
-crates/blaze-ladder/src/toolchain_image.rs	TOOLCHAIN_IMAGE_MAGIC	none
-crates/blaze-ladder/src/toolchain_image.rs	TOOLCHAIN_IMAGE_VERSION	none
 crates/blaze-launch-rt/src/bundle_mmap.rs	MARKER_MAGIC	none
 crates/blaze-launch-rt/src/shm_jit_ring.rs	SHM_RING_MAGIC	not persisted: shared-memory ring for a live run
 crates/blaze-launch-rt/src/shm_jit_ring.rs	SHM_RING_MAGIC_U64	not persisted: shared-memory ring for a live run
@@ -248,6 +196,10 @@ crates/blaze-lir/src/pack_wire.rs	VERSION	none
 crates/blaze-lir/src/persist.rs	SCHEMA	none
 crates/blaze-lir/src/simplify/mach_egraph.rs	CACHE_MAGIC	none
 crates/blaze-lir/src/simplify/mach_egraph.rs	CACHE_VERSION	none
+crates/blaze-lir/src/static_profile/mod.rs	PORTABLE_PGO_MAGIC	none
+crates/blaze-lir/src/static_profile/mod.rs	PORTABLE_PGO_VERSION	none
+crates/blaze-lir/src/static_profile/table.rs	PGO_MAGIC	none
+crates/blaze-lir/src/static_profile/table.rs	PGO_VERSION	none
 crates/blaze-lir/src/tenant_cert.rs	CERT_MAGIC	none
 crates/blaze-lir/src/tenant_cert.rs	CERT_VERSION	none
 crates/blaze-machine/src/durable.rs	ANS_SCHEMA_HASH	none
@@ -255,17 +207,16 @@ crates/blaze-machine/src/durable.rs	JOURNAL_MAGIC	none
 crates/blaze-machine/src/durable.rs	JOURNAL_VERSION	none
 crates/blaze-machine/src/durable.rs	REQ_SCHEMA_HASH	none
 crates/blaze-machine/src/durable.rs	SCHEMA_HASH	none
-crates/blaze-mem/src/chunk_bump.rs	SUB_MAGIC	none
-crates/blaze-native/src/elf.rs	MAGIC_BYTES	none
-crates/blaze-native/src/macho.rs	LC_BUILD_VERSION	none
-crates/blaze-native/src/macho.rs	LC_VERSION_MIN_MACOSX	none
-crates/blaze-native/src/macho.rs	MAGIC_BYTES	none
-crates/blaze-native/src/macho.rs	MH_MAGIC_64	none
 crates/blaze-native/src/descriptor.rs	MAGIC	none
 crates/blaze-native/src/descriptor.rs	MAGIC_BNL1	none
 crates/blaze-native/src/descriptor.rs	MH_MAGIC_64	none
 crates/blaze-native/src/descriptor/so.rs	MAGIC	none
+crates/blaze-native/src/elf.rs	MAGIC_BYTES	none
 crates/blaze-native/src/layout.rs	LAYOUT_VERSION	none
+crates/blaze-native/src/macho.rs	LC_BUILD_VERSION	none
+crates/blaze-native/src/macho.rs	LC_VERSION_MIN_MACOSX	none
+crates/blaze-native/src/macho.rs	MAGIC_BYTES	none
+crates/blaze-native/src/macho.rs	MH_MAGIC_64	none
 # blaze-fetch tests previous_magic_is_refused via its re-export. No local blaze-pack test yet.
 crates/blaze-pack/src/pack.rs	MAGIC	none
 crates/blaze-pins/src/lib.rs	ANSWERED_VERSION	none
@@ -273,13 +224,10 @@ crates/blaze-pins/src/lib.rs	CARGO_VERSION	none
 crates/blaze-pins/src/lib.rs	CLANG_VERSION	none
 crates/blaze-pins/src/lib.rs	LLVM_VERSION	none
 crates/blaze-pins/src/lib.rs	RUSTC_VERSION	none
-crates/blaze-lir/src/static_profile/table.rs	PGO_MAGIC	none
-crates/blaze-lir/src/static_profile/table.rs	PGO_VERSION	none
 crates/blaze-proc-macro/src/comptime_patch.rs	COMPTIME_PATCH_VERSION	test comptime_patch_previous_version_is_distinct
 crates/blaze-proc-macro/src/include_reads.rs	MAGIC	none
 crates/blaze-proc-macro/src/record.rs	HOST_VERSION	test an_answer_of_a_previous_host_version_is_not_read
 crates/blaze-proc-macro/src/table.rs	MAGIC	none
-crates/blaze-build-script/src/record/list.rs	LAYOUT	none
 crates/blaze-run/src/head.rs	MAGIC	none
 crates/blaze-run/src/head.rs	VERSION	none
 crates/blaze-run/src/judge.rs	MAGIC	none
@@ -314,16 +262,46 @@ crates/blaze-scope/src/tests_record.rs	MAGIC	none
 crates/blaze-scope/src/tests_record.rs	VERSION	none
 crates/blaze-scope/src/tree_record.rs	MAGIC	none
 crates/blaze-scope/src/tree_record.rs	VERSION	test previous_version_4_is_rejected
-crates/blaze-screen/src/live_slot.rs	LIVE_SLOT_MAGIC	none
-crates/blaze-screen/src/live_slot.rs	LIVE_SLOT_VERSION	none
-crates/blaze-sim/src/board.rs	MAGIC	none
-crates/blaze-sim/src/board.rs	VERSION	none
-crates/blaze-spawn/src/answer.rs	LAYOUT	none
-crates/blaze-spawn/src/elf64.rs	ELF_MAGIC	not persisted: standard ELF file signature
-crates/blaze-spawn/src/request.rs	LAYOUT	none
-crates/blaze-spawn/src/sentry.rs	GUEST_UNAME_VERSION	not persisted: deterministic guest uname release constant
-crates/blaze-spawn/src/sentry.rs	RPC_PROTOCOL_VERSION	not persisted: hypervisor guest-host RPC wire protocol version
-crates/blaze-spawn/src/sentry.rs	RPC_WIRE_MAGIC	not persisted: hypervisor guest-host RPC wire magic
+crates/blaze-session/src/engine_answer.rs	BASES_MAGIC	none
+crates/blaze-session/src/engine_answer.rs	LAYOUT_DOMAIN	none
+crates/blaze-session/src/engine_answer.rs	POINTER_MAGIC	none
+crates/blaze-session/src/engine_check.rs	DEMAND_POLICY_VERSION	none
+crates/blaze-session/src/engine_check.rs	LAYOUT_SPAN	not persisted: test trace span name, not a stored layout
+crates/blaze-session/src/engine_check/global.rs	MAGIC	none
+crates/blaze-session/src/engine_scope_reads.rs	GRAINS_MAGIC	none
+crates/blaze-session/src/engine_script_reads.rs	COVERAGE_MAGIC	none
+crates/blaze-session/src/engine_scripts.rs	RUSTVERSION_ARCHIVE	none
+crates/blaze-session/src/layout.rs	LAYOUT	none
+crates/blaze-session/src/legacy_spec/blaze_app.rs	VERSION_CMD	not persisted: CLI command name, not a record
+crates/blaze-session/src/native_cc_cache.rs	MAGIC	none
+crates/blaze-session/src/native_module_compile.rs	NATIVE_CODE_CACHE_MAGIC	none
+crates/blaze-session/src/native_module_compile.rs	NATIVE_DEP_SCOPE_CACHE_MAGIC	none
+crates/blaze-session/src/native_sysroot.rs	EXPANSIONS_V2_MAGIC	none
+crates/blaze-session/src/native_sysroot.rs	STAGE_NAMES_EXP_MAGIC	none
+crates/blaze-session/src/native_sysroot.rs	SYSROOT_META_MAGIC	none
+crates/blaze-session/src/own_process/cache.rs	OPT_INLINED_DEPS_MAGIC	test opt_inlined_deps_previous_magic_is_rejected
+crates/blaze-session/src/producers.rs	STAGE_SCHEMA_VERSION	none
+crates/blaze-session/src/run_ids.rs	SHARD_MAGIC	none
+crates/blaze-session/src/run_ids.rs	SHARD_VERSION	none
+crates/blaze-session/src/run_ids.rs	TABLE_MAGIC	none
+crates/blaze-session/src/run_ids.rs	TABLE_VERSION	none
+crates/blaze-session/src/run_names.rs	MAGIC	none
+crates/blaze-session/src/run_names.rs	TEST_INVENTORY_MAGIC	test previous_inventory_magic_is_refused
+crates/blaze-session/src/run_names.rs	TEST_INVENTORY_VERSION	test previous_inventory_magic_is_refused
+crates/blaze-session/src/run_package.rs	PKG_INDEX_MAGIC	test package_index_hits_invalidates_and_rejects_previous_magic
+crates/blaze-session/src/seal_impl.rs	SEAL_MAGIC	none
+crates/blaze-session/src/start_list.rs	MAGIC	none
+crates/blaze-session/src/start_list.rs	VERSION	test a_version_3_list_is_an_older_form_and_not_read
+crates/blaze-session/src/sweep.rs	LEAVES_MAGIC	none
+crates/blaze-session/src/test_cache.rs	PASS_OUTPUT_MAGIC	none
+crates/blaze-session/src/test_cache.rs	STATE_MAGIC	none
+crates/blaze-session/src/test_cache.rs	STATE_VERSION	test decode_state_refuses_previous_v2_layout
+crates/blaze-session/src/test_cache.rs	VERIFIED_MAGIC	none
+crates/blaze-session/src/test_cache.rs	VERIFIED_VERSION	test decode_verified_refuses_previous_v1_layout
+crates/blaze-session/src/test_suite_cache.rs	BOOT_FRONTIER_MAGIC	none
+crates/blaze-session/src/units.rs	MAGIC	none
+crates/blaze-session/src/unused_deps.rs	MEMBER_DEPS_MAGIC	none
+crates/blaze-session/src/unused_deps.rs	SEMANTIC_DEPS_MAGIC	none
 crates/blaze-surface/src/crate_graph.rs	GRAPH_SCHEMA	none
 crates/blaze-surface/src/file_items.rs	SCHEMA	none
 crates/blaze-surface/src/impl_index.rs	BUCKET_SCHEMA	none
@@ -342,13 +320,11 @@ crates/blaze-tokens/src/form.rs	TOKENS_SCHEMA	none
 crates/blaze-tool-rt/src/lib.rs	BLAZE_VERSION	not persisted: binary release version string
 crates/blaze-toolchain/src/record.rs	MAGIC	none
 crates/blaze-ty/src/impl_index.rs	INDEX_MAGIC	none
-crates/blaze-ty/src/pod_ty.rs	MAX_LAYOUT_BYTES	not persisted: compile-time cap on PodTy layout byte map size
 crates/blaze-ty/src/snapshot.rs	MAGIC	none
 crates/blaze-ty/src/snapshot.rs	VERSION	none
 crates/blaze-ty/src/unified.rs	MAGIC	none
 crates/blaze-typeck/src/checked_record.rs	CHECKED_RECORD_MAGIC	test previous_magic_bzchkd14_is_rejected
 crates/blaze-typeck/src/portable.rs	SCHEMA	not persisted: in-memory record schema for overlay tests
-crates/blaze-typeck/src/rules/record_layout.rs	WIRE_MAGIC	none
 crates/blaze-typeck/src/zir.rs	MULTI_SPREAD_RECORD_SCHEMA	not persisted: type checker marker for multiple record spreads
 crates/blaze-unit-graph/src/record.rs	MAGIC	test previous_magic_bug4_is_refused
 crates/blaze-unit-graph/src/sources.rs	LAYOUT_PASSES	none

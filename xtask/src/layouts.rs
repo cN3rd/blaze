@@ -1671,7 +1671,7 @@ fn selftest() {
     let key = |path: &str, name: &str| (path.to_owned(), name.to_owned());
     let launcher = "crates/blaze-cli-source/src/launcher_stub.rs";
     let inventory = parse_rows(include_str!("../layouts.txt")).unwrap_or_else(|e| fail(SCRIPT, &e));
-    let shard = "crates/blaze-cli/src/run_ids.rs";
+    let shard = "crates/blaze-session/src/run_ids.rs";
     expect(
         inventory.get(&key(shard, "SHARD_MAGIC")) == Some(&Verdict::Untested)
             && inventory.get(&key(shard, "SHARD_VERSION")) == Some(&Verdict::Untested),
