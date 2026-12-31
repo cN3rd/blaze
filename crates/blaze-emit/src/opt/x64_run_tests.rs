@@ -40,6 +40,10 @@ impl Names for NoNames {
 }
 
 // SAFETY: Linux libc signatures, with byte pointers for void* and usize for size_t.
+#[expect(
+    suspicious_runtime_symbol_definitions,
+    reason = "JIT tests bind host libc memory routines"
+)]
 unsafe extern "C" {
     fn memcpy(dst: *mut u8, src: *const u8, n: usize) -> *mut u8;
     fn memmove(dst: *mut u8, src: *const u8, n: usize) -> *mut u8;

@@ -831,13 +831,13 @@ impl<'i> Staged<'i> {
     }
 
     /// Number of [`VerifiedFunc::new`] verifications executed on this pass chain.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     pub(crate) fn verify_runs(&self) -> u32 {
         self.verify_runs
     }
 
     /// Whether the tiny loop-free structural fast path short-circuited heavy mid-end passes.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     pub(crate) fn fast_path_hit(&self) -> bool {
         self.fast_path_hit
     }
@@ -1720,7 +1720,7 @@ pub(crate) fn optimize_opt_midend<'i>(
 /// Inner opt mid-end with explicit `verify_each_pass` control (default: `cfg!(debug_assertions)`).
 /// In release builds (`verify_each_pass == false`), intermediate passes defer IR verification and
 /// [`Staged::finalize`] runs [`VerifiedFunc::new`] once at mid-end exit (zero soundness loss).
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 #[expect(clippy::too_many_arguments, reason = "mid-end verification test entry point")]
 pub(crate) fn optimize_opt_midend_with_verify<'i>(
     input: Verified<'i>,

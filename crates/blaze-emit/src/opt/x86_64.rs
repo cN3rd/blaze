@@ -3961,30 +3961,6 @@ pub(super) fn emit_opt_x64_with_stack_protector(
         .map(|(emitted, _)| emitted)
 }
 
-/// Emits native x86-64 machine code using optional PGO branch weights
-/// `branch_weights(src_block, then_target) -> Option<(taken, not_taken)>` to drive `Ext-TSP`
-/// basic-block layout (`compute_block_layout_with_pgo`).
-#[cfg_attr(not(test), expect(dead_code, reason = "ready for Wave 2 BPG2 wiring in opt/mod.rs"))]
-pub(crate) fn emit_opt_x64_with_pgo(
-    view: View<'_>,
-    names: &dyn Names,
-    call_mode: CallMode,
-    features: u64,
-    branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
-) -> Result<Emitted, TierError> {
-    emit_opt_x64_inner(
-        view,
-        names,
-        call_mode,
-        features,
-        false,
-        branch_weights,
-        StackProtectorMode::None,
-        &[],
-    )
-    .map(|(em, _)| em)
-}
-
 #[expect(
     clippy::too_many_arguments,
     reason = "internal x86-64 emitter taking explicit fast_mode, branch weights, and allocator"
