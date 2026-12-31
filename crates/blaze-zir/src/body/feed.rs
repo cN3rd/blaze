@@ -126,7 +126,7 @@ enum Toks<'l, 't> {
     /// Owned input or expansion words, with their own EOF even after nested appends.
     Input {
         ranges: Vec<Range>,
-        marked: Option<blaze_expand::GuardedVec<u32>>,
+        marked: Option<Vec<u32>>,
         pos: usize,
         end: u32,
     },

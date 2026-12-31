@@ -21,7 +21,7 @@ struct Field {
 pub(crate) struct PinProjectPlan {
     item: String,
     adt: ParsedAdt,
-    fields: blaze_expand::GuardedVec<Field>,
+    fields: Vec<Field>,
     shape: FieldsShape,
     lifetime: String,
     receiver: String,
@@ -148,7 +148,7 @@ pub(crate) fn plan_pin_project(
     }
     adt.check_attributes()?;
 
-    let mut fields = { blaze_expand::GuardedVec::empty() };
+    let mut fields = { Vec::new() };
     let mut item = String::new();
     let mut copy_from = 0;
     at += 1;

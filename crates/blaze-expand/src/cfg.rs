@@ -8,7 +8,7 @@ use core::fmt;
 use core::ops::Range;
 
 use crate::atoms::wide;
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
 
 use crate::literal::{Buf, string_value};
@@ -596,8 +596,8 @@ pub enum CfgAttrError<E> {
 pub fn cfg_attr_metas<E>(
     attr: &TokenStream,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
-) -> Result<GuardedVec<Range<u32>>, CfgAttrError<E>> {
-    cfg_attr_ranges(attr, false, atom).map(GuardedVec::new)
+) -> Result<Vec<Range<u32>>, CfgAttrError<E>> {
+    cfg_attr_ranges(attr, false, atom)
 }
 
 pub(crate) fn cfg_attr_ranges<E>(
@@ -615,8 +615,8 @@ pub fn cfg_attr_metas_with_version<E>(
     attr: &TokenStream,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
-) -> Result<GuardedVec<Range<u32>>, CfgAttrError<E>> {
-    cfg_attr_ranges(attr, cfg_version, atom).map(GuardedVec::new)
+) -> Result<Vec<Range<u32>>, CfgAttrError<E>> {
+    cfg_attr_ranges(attr, cfg_version, atom)
 }
 
 fn cfg_attr_metas_in<E>(

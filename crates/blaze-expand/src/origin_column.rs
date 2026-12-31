@@ -35,7 +35,6 @@
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use crate::atoms::wide;
-use crate::guarded::GuardedVec;
 use alloc::vec::Vec;
 
 use crate::error::LexError;
@@ -289,10 +288,9 @@ pub fn text_origin(origin: TokenOrigin, input: InputIndex<'_>) -> TextOrigin {
 /// item's tokens from its last one back are the written text's until the first that differs
 /// (kind and text). Entry `i` is `Some(j)`: the macro's input token `i` is the written token
 /// `j`; `None`: rewritten. A loop, no recursion.
-pub fn align_suffix(item: &TokenStream, written: &TokenStream) -> GuardedVec<Option<u32>> {
+pub fn align_suffix(item: &TokenStream, written: &TokenStream) -> Vec<Option<u32>> {
     let (a, b) = (item.tokens(), written.tokens());
-    let mut out =
-        { GuardedVec::new(Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, a.len()))) };
+    let mut out = { Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, a.len())) };
     for ((slot, x), (j, y)) in out.iter_mut().zip(a).rev().zip(b.iter().enumerate().rev()) {
         if x.kind != y.kind || item.text_of(x) != written.text_of(y) {
             break;
@@ -734,10 +732,10 @@ pub fn input_places(
     input: &str,
     shape: InputShape,
     edition: Edition,
-) -> Result<GuardedVec<(u32, u32)>, LexError> {
+) -> Result<Vec<(u32, u32)>, LexError> {
     {
         let mut places = Vec::<(u32, u32)>::new();
         crate::tokens::lex_placed(input, shape, edition, Some(|n, place| places.resize(n, place)))?;
-        Ok(GuardedVec::new(places))
+        Ok(places)
     }
 }

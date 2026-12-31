@@ -228,7 +228,7 @@ fn eager(
     nested::visit_calls(input, |nested| {
         if nested.kind == NestedKind::FnLike && wide(nested.args.end) <= end {
             if answers.is_empty() {
-                out.exp.nested.try_reserve(1, Table::Tokens)?;
+                crate::limit::reserve_table(&mut out.exp.nested, 1, Table::Tokens)?;
                 out.exp.nested.push(nested);
             } else {
                 reserve_table(&mut calls, 1, Table::Tokens)?;

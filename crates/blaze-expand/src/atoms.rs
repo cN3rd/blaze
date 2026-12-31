@@ -42,7 +42,7 @@
 
 use core::fmt;
 
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
 
 use crate::{
@@ -378,11 +378,11 @@ pub struct AtomsBuilder {
 /// What a builder wrote.
 pub struct Built {
     /// The atom table: [`ATOM`] bytes an atom.
-    pub atoms: GuardedVec<u8>,
+    pub atoms: Vec<u8>,
     /// The atoms' texts.
-    pub text: GuardedVec<u8>,
+    pub text: Vec<u8>,
     /// For each id [`AtomsBuilder::intern`] gave, the atom's id in `atoms`.
-    pub ids: GuardedVec<u32>,
+    pub ids: Vec<u32>,
 }
 
 impl Built {
@@ -632,12 +632,9 @@ impl AtomsBuilder {
             // The permutation has one entry per live Made (16 bytes vs ATOM's 12).
             let atom_bytes = order.len().min(crate::limit::OUTPUT_BYTES / ATOM) * ATOM;
             let text_bytes = self.text.len().min(crate::limit::OUTPUT_BYTES);
-            let mut atoms = GuardedVec::new(CapVec::<u8>::with_capacity(atom_bytes));
-            let mut text = GuardedVec::new(CapVec::<u8>::with_capacity(text_bytes));
-            let mut ids = GuardedVec::new(CapVec::<u32>::from_iter(core::iter::repeat_n(
-                u32::MAX,
-                order.len(),
-            )));
+            let mut atoms = CapVec::<u8>::with_capacity(atom_bytes);
+            let mut text = CapVec::<u8>::with_capacity(text_bytes);
+            let mut ids = CapVec::<u32>::from_iter(core::iter::repeat_n(u32::MAX, order.len()));
             for (place, &index) in (0..u32::MAX).zip(order) {
                 let index = wide(index);
                 let row = self.made.get(index).and_then(|&made| Some((made, self.text_of(made)?)));

@@ -6,7 +6,7 @@
 //! resolution, and their items' extents a parse, so the caller's parse of the expansion (the
 //! same one a file's items come from) finds them.
 
-use crate::GuardedVec;
+use alloc::vec::Vec;
 
 use crate::{
     error::StreamError,
@@ -15,11 +15,11 @@ use crate::{
 };
 
 /// The macro calls and definitions of `stream`, in order.
-pub fn find_calls(stream: &TokenStream) -> Result<GuardedVec<NestedCall>, StreamError> {
+pub fn find_calls(stream: &TokenStream) -> Result<Vec<NestedCall>, StreamError> {
     {
-        let mut found = GuardedVec::empty();
+        let mut found = Vec::new();
         visit_calls(stream, |call| {
-            found.try_reserve(1, crate::Table::Tokens)?;
+            crate::limit::reserve_table(&mut found, 1, crate::Table::Tokens)?;
             found.push(call);
             Ok(())
         })?;

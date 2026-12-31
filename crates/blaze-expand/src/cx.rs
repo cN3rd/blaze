@@ -8,7 +8,6 @@ use core::fmt;
 
 use blaze_ids::id::ContentId;
 
-use crate::guarded::GuardedVec;
 use alloc::vec::Vec;
 
 #[cfg(doc)]
@@ -320,11 +319,11 @@ impl CallPath {
 /// made (env vars, files), recorded by the sandbox.
 pub struct Produced {
     pub tokens: TokenStream,
-    pub origins: GuardedVec<TokenOrigin>,
+    pub origins: Vec<TokenOrigin>,
     pub reads: Reads,
     /// The macro's diagnostics; each `Text` is a range of `text`.
-    pub diagnostics: GuardedVec<ProcDiagnostic>,
-    pub text: GuardedVec<u8>,
+    pub diagnostics: Vec<ProcDiagnostic>,
+    pub text: Vec<u8>,
 }
 
 /// A diagnostic a proc macro's run gives: only the two kinds a proc macro can make, so a host
@@ -470,7 +469,7 @@ pub fn include_target<'s>(
     root: ReadRoot<'s>,
     folder: &'s str,
     written: &'s str,
-) -> Result<GuardedVec<&'s str>, OutsideRoot> {
+) -> Result<Vec<&'s str>, OutsideRoot> {
     let outside = OutsideRoot { origin: root.origin };
     if written.is_empty()
         || written.starts_with('/')
@@ -499,7 +498,7 @@ pub fn include_target<'s>(
     let mut ours = at.iter();
     loop {
         match (bound.next(), ours.next()) {
-            (None, _) => return Ok(GuardedVec::new(at)),
+            (None, _) => return Ok(at),
             (Some(want), Some(have)) if want == *have => {}
             (Some(_), Some(_) | None) => return Err(outside),
         }

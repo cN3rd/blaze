@@ -2,6 +2,7 @@
 
 use core::fmt;
 
+use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
 
 use blaze_ids::id::{ContentId, Portable};
@@ -9,7 +10,6 @@ use blaze_ids::id::{ContentId, Portable};
 use crate::{
     cx::{ExpandCx, HostError, Place, PlaceOf},
     error::{StreamError, Table},
-    guarded::GuardedVec,
     limit::check_table,
     tokens::{Edition, Mark, Sink, Text, TokenHygiene, TokenStream, Transparency, lex, text_range},
 };
@@ -551,15 +551,15 @@ pub struct Expansion {
     /// The tokens, position-independent.
     pub tokens: TokenStream,
     /// Each token's origin, a column parallel to `tokens`.
-    pub origins: GuardedVec<TokenOrigin>,
+    pub origins: Vec<TokenOrigin>,
     /// The macro calls in `tokens`, not expanded.
-    pub nested: GuardedVec<NestedCall>,
+    pub nested: Vec<NestedCall>,
     /// The placeholders the reader fills.
-    pub holes: GuardedVec<Hole>,
+    pub holes: Vec<Hole>,
     pub reads: Reads,
-    pub diagnostics: GuardedVec<Diagnostic>,
+    pub diagnostics: Vec<Diagnostic>,
     /// The text the diagnostics' [`Text`]s are ranges of.
-    pub notes: GuardedVec<u8>,
+    pub notes: Vec<u8>,
     /// The rule that matched, for a declarative macro.
     pub arm: Option<u32>,
 }
@@ -568,18 +568,18 @@ impl Expansion {
     pub(crate) fn new() -> Expansion {
         Expansion {
             tokens: TokenStream::new(),
-            origins: GuardedVec::empty(),
-            nested: GuardedVec::empty(),
-            holes: GuardedVec::empty(),
+            origins: Vec::new(),
+            nested: Vec::new(),
+            holes: Vec::new(),
             reads: Reads::new(),
-            diagnostics: GuardedVec::empty(),
-            notes: GuardedVec::empty(),
+            diagnostics: Vec::new(),
+            notes: Vec::new(),
             arm: None,
         }
     }
 
     pub(crate) fn note(&mut self, text: &str) -> Result<Text, StreamError> {
-        self.notes.try_reserve(text.len(), Table::Notes)?;
+        crate::limit::reserve_table(&mut self.notes, text.len(), Table::Notes)?;
         let range = text_range(self.notes.len(), text.len(), Table::Notes)?;
         self.notes.extend_from_slice(text.as_bytes());
         Ok(range)
@@ -587,10 +587,11 @@ impl Expansion {
 
     /// A note of what `value` displays, written in place.
     pub(crate) fn note_display(&mut self, value: &impl fmt::Display) -> Result<Text, StreamError> {
-        struct To<'v>(&'v mut GuardedVec<u8>);
+        struct To<'v>(&'v mut Vec<u8>);
         impl fmt::Write for To<'_> {
             fn write_str(&mut self, text: &str) -> fmt::Result {
-                self.0.try_reserve(text.len(), Table::Notes).map_err(|_| fmt::Error)?;
+                crate::limit::reserve_table(self.0, text.len(), Table::Notes)
+                    .map_err(|_| fmt::Error)?;
                 self.0.extend_from_slice(text.as_bytes());
                 Ok(())
             }
@@ -775,7 +776,7 @@ pub enum Expanded {
     /// An eager macro whose input has macro calls: expand each (as [`crate::Inside::EagerInput`]),
     /// seal each answer, and call again with them in [`crate::Eager::answers`], in this order.
     /// The ranges are of the call's input.
-    NeedsExpanded(GuardedVec<NestedCall>),
+    NeedsExpanded(Vec<NestedCall>),
 }
 
 // SAFETY: indices in the call and definition streams or a closed transparency value.

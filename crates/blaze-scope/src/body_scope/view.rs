@@ -150,7 +150,7 @@ impl<'a> Cursor<'a> {
     }
 }
 
-/// The view is covariant in its lifetime (slices, `&str`, `GuardedVec`, `ScopeView`):
+/// The view is covariant in its lifetime (slices, `&str`, `Vec`, `ScopeView`):
 /// front2 hands `&'n BodyScopeView<'n>` out of a lifetime-free trait (locals.rs `BodyScopes`)
 /// and keeps `Locals<'n>` covariant. A field that breaks it fails to compile here.
 #[expect(dead_code, reason = "a compile-time proof of covariance, never called")]

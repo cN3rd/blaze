@@ -866,8 +866,7 @@ impl Expansion {
         if r.col(RecordColumn::Origins).bytes.len() < len {
             return Err(r.col(RecordColumn::Origins).bad("fewer origins than tokens"));
         }
-        exp.origins
-            .try_reserve(len, Table::Tokens)
+        crate::limit::reserve_table(&mut exp.origins, len, Table::Tokens)
             .map_err(|error| RecordError::Stream { column: RecordColumn::Origins, error })?;
         for _ in 0..len {
             let origins = r.col(RecordColumn::Origins);
@@ -958,8 +957,7 @@ impl Expansion {
         }
         read_reads(&mut r, &mut exp)?;
         let notes = r.col(RecordColumn::Notes);
-        exp.notes
-            .try_reserve(notes.bytes.len(), Table::Notes)
+        crate::limit::reserve_table(&mut exp.notes, notes.bytes.len(), Table::Notes)
             .map_err(|error| RecordError::Stream { column: RecordColumn::Notes, error })?;
         let notes_len = notes.bytes.len();
         let text = notes.str(notes_len)?;
@@ -1149,8 +1147,7 @@ fn read_diagnostics(
         }
     };
     while col.more() {
-        exp.diagnostics
-            .try_reserve(1, Table::Notes)
+        crate::limit::reserve_table(&mut exp.diagnostics, 1, Table::Notes)
             .map_err(|error| RecordError::Stream { column: RecordColumn::Diagnostics, error })?;
         let diagnostic = match col.byte()? {
             0 => {

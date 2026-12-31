@@ -2,9 +2,7 @@
 
 use core::fmt::Write as _;
 
-use blaze_expand::{
-    Delim, GuardedVec, Raw, SyntaxExtents, TokenKind, TokenStream, decode_str_literal,
-};
+use blaze_expand::{Delim, Raw, SyntaxExtents, TokenKind, TokenStream, decode_str_literal};
 
 use crate::comptime_patch::{
     Declined, find_top_level, is_any_ident, is_ident, is_pair, is_punct, parse_attrs,
@@ -39,14 +37,14 @@ impl Tracing {
 
 #[derive(Default)]
 struct Instrument {
-    skip: Option<GuardedVec<String>>,
+    skip: Option<Vec<String>>,
     skip_all: bool,
     level: Option<String>,
     name: Option<String>,
     target: Option<String>,
     err: Option<char>,
     ret: Option<char>,
-    fields: Option<GuardedVec<Field>>,
+    fields: Option<Vec<Field>>,
 }
 
 struct Field {
@@ -146,9 +144,9 @@ fn parse_fields(
     mut at: usize,
     end: usize,
     path: &str,
-) -> Result<GuardedVec<Field>, Declined> {
+) -> Result<Vec<Field>, Declined> {
     let syntax = SyntaxExtents::new(stream);
-    let mut fields = { GuardedVec::<Field>::empty() };
+    let mut fields = { Vec::<Field>::new() };
     while at < end {
         let shorthand = field_mode(stream, &mut at);
         let start = at;
@@ -210,7 +208,7 @@ fn parse_args(args: Option<&TokenStream>, path: &str) -> Result<Instrument, Decl
         match key {
             "skip" if options.skip.is_none() && !options.skip_all => {
                 let close = paren(stream, at, end)?;
-                let mut skip = { GuardedVec::empty() };
+                let mut skip = { Vec::new() };
                 at += 1;
                 while at < close {
                     if !is_any_ident(stream, at) {
@@ -337,8 +335,8 @@ fn parameter_fields(
     end: usize,
     skip_all: bool,
     patch: u32,
-) -> Result<GuardedVec<Field>, Declined> {
-    let mut fields = { GuardedVec::empty() };
+) -> Result<Vec<Field>, Declined> {
+    let mut fields = { Vec::new() };
     while at < end {
         let next = find_top_level(stream, at, end, &[',']);
         let mut name = at;

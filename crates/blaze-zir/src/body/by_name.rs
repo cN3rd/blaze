@@ -11,12 +11,13 @@
 //! nested call expanded as an eager input, sealed by its key, and the call made again with
 //! the answers, to [`EAGER_DEPTH`] deep.
 
+use alloc::vec::Vec;
 use arrayvec::ArrayString as FixedString;
 use blaze_expand::{
     BuiltinDerive, BuiltinFn, Call, CallSite, DefAt, DefSite, Delim, Eager, ExpandCx, Expanded,
-    Export, GuardedVec, Hole, HoleOf, Inside, LexError, LitKind, LocalInner, MacroDefinition,
-    NestedCall, NestedKind, Place, PlaceOf, Prepared, ProcKind, Raw, ReadAnswer, ReadKind, Reads,
-    Spacing, StreamError, TokenKind, TokenStream, call_key, expand, expand_prepared, lex,
+    Export, Hole, HoleOf, Inside, LexError, LitKind, LocalInner, MacroDefinition, NestedCall,
+    NestedKind, Place, PlaceOf, Prepared, ProcKind, Raw, ReadAnswer, ReadKind, Reads, Spacing,
+    StreamError, TokenKind, TokenStream, call_key, expand, expand_prepared, lex,
 };
 use blaze_ids::ContentId;
 use blaze_surface::Edition;
@@ -1141,7 +1142,7 @@ struct CallFrame<'d> {
     local: bool,
     answers: alloc::vec::Vec<TokenStream>,
     /// Keep the expander's original column only when it requests eager input.
-    pending: Option<GuardedVec<NestedCall>>,
+    pending: Option<Vec<NestedCall>>,
 }
 
 /// The body's `macro` whose trees after its name are `stream`, defined `at`: `(params) { body }`

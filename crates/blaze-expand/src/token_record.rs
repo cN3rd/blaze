@@ -40,7 +40,6 @@ use core::fmt;
 
 use alloc::vec::Vec;
 
-use crate::GuardedVec;
 use crate::atoms::wide;
 
 use crate::literal::Buf;
@@ -151,10 +150,10 @@ impl SourceIndexes {
 /// For each token of `stream`, the record token it is or is part of (a lifetime's `'` and name
 /// the same one; an invisible delimiter the record token after it), then the record's token
 /// count: the `word_at` of the one conversion ([`crate::parser_words`]).
-pub fn record_indexes(stream: &TokenStream) -> GuardedVec<u32> {
+pub fn record_indexes(stream: &TokenStream) -> Vec<u32> {
     let mut indexes = Vec::new();
     emit_indexes(stream, &mut indexes);
-    GuardedVec::new(indexes)
+    indexes
 }
 
 fn emit_indexes(stream: &TokenStream, indexes: &mut Vec<u32>) {

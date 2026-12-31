@@ -27,7 +27,8 @@ pub(crate) fn reserve_table<T>(
     table: Table,
 ) -> Result<(), StreamError> {
     check_table::<T>(rows.len(), additional, table)?;
-    rows.try_reserve(additional).map_err(|_| StreamError::TooLarge { table })
+    rows.reserve(additional);
+    Ok(())
 }
 
 /// `#![recursion_limit = "n"]`: how deep calls made by calls may go.

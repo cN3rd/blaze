@@ -23,14 +23,14 @@ enum StrumMacro {
 
 struct VariantNames {
     preferred: String,
-    serializations: blaze_expand::GuardedVec<String>,
+    serializations: Vec<String>,
     ascii_case_insensitive: bool,
 }
 
 pub(crate) struct StrumPlan {
     adt: ParsedAdt,
     which: StrumMacro,
-    names: blaze_expand::GuardedVec<VariantNames>,
+    names: Vec<VariantNames>,
     repr: &'static str,
 }
 
@@ -83,7 +83,7 @@ fn variant_names(
     rule: RenameRule,
     container_case_insensitive: bool,
 ) -> Option<VariantNames> {
-    let mut serializations = { blaze_expand::GuardedVec::empty() };
+    let mut serializations = { Vec::new() };
     let mut preferred = None;
     let mut ascii_case_insensitive = None;
     for attr in variant.attrs.iter().filter(|attr| attr.path == "strum") {
@@ -194,7 +194,7 @@ pub(crate) fn plan_strum(stream: &TokenStream, macro_name: &str) -> Result<Strum
         } else {
             rule
         };
-    let mut names = { blaze_expand::GuardedVec::empty() };
+    let mut names = { Vec::new() };
     for variant in adt.variants.iter() {
         if variant.fields.iter().any(|field| field.attrs.iter().any(|attr| attr.path == "strum")) {
             return Err(Declined::Attribute);

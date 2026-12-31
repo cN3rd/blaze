@@ -191,7 +191,7 @@ pub(super) fn copy_frags(
         };
         let n = wide(end.saturating_sub(toks.at));
         out.exp.tokens.try_reserve(n, 0)?;
-        out.exp.origins.try_reserve(n, crate::error::Table::Tokens)?;
+        crate::limit::reserve_table(&mut out.exp.origins, n, crate::error::Table::Tokens)?;
         for at in toks.at..end {
             let origin = view.origin(at);
             if matches!(prev, Some(before) if joint(out, before, origin)) {

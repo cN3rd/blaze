@@ -95,9 +95,7 @@ mod extent;
 #[cfg(test)]
 mod extent_tests;
 mod failed;
-mod guarded;
 pub use blaze_ids::id::CrateItemKey;
-pub use guarded::GuardedVec;
 mod global_allocator;
 mod item;
 pub mod kept;

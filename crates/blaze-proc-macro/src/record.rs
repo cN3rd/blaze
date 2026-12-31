@@ -1126,13 +1126,7 @@ impl<'b> Cursor<'b> {
 
 /// Fill blaze-expand's own output buffers directly for live, loose and dense answers.
 pub(crate) fn new_produced(tokens: TokenStream, reads: Reads) -> Produced {
-    Produced {
-        tokens,
-        reads,
-        origins: blaze_expand::GuardedVec::empty(),
-        diagnostics: blaze_expand::GuardedVec::empty(),
-        text: blaze_expand::GuardedVec::empty(),
-    }
+    Produced { tokens, reads, origins: Vec::new(), diagnostics: Vec::new(), text: Vec::new() }
 }
 
 /// The [`Produced`] whose answer ([`answer_pieces`]'s bytes) is all `c` still holds, with the

@@ -896,7 +896,7 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
             args: TokenStream,
             site: CallSite,
             depth: usize,
-            nested: blaze_expand::GuardedVec<blaze_expand::NestedCall>,
+            nested: Vec<blaze_expand::NestedCall>,
             next_idx: usize,
             answers: Vec<TokenStream>,
             reduce_depth: usize,

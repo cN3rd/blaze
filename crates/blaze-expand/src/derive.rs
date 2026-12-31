@@ -21,7 +21,6 @@ use crate::{
     error::{ExpandError, StreamError, Table},
     expand::Out,
     expansion::{Diagnostic, TokenOrigin},
-    guarded::GuardedVec,
     literal::{self, Buf},
     tokens::{Delim, Ident, LitKind, Raw, Spacing, TokenKind, TokenStream, Transparency, index},
 };
@@ -80,7 +79,7 @@ pub(crate) fn expand(which: BuiltinDerive, out: &mut Out<'_>) -> Result<(), Expa
 /// or `#[derive_const(..)]`, each path's token range in `attr` in order. `None` for another
 /// attribute, or a derive list that is not paths between commas (the attribute's own checker
 /// names that).
-pub fn derive_attr(attr: &TokenStream) -> Option<(Constness, GuardedVec<Range<u32>>)> {
+pub fn derive_attr(attr: &TokenStream) -> Option<(Constness, Vec<Range<u32>>)> {
     let tokens = attr.tokens();
     let is_hash =
         matches!(tokens.first().map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. }));
@@ -97,10 +96,7 @@ pub fn derive_attr(attr: &TokenStream) -> Option<(Constness, GuardedVec<Range<u3
 
 /// [`derive_attr`] of the meta at `meta` of `tokens` (`derive(A, b::C)`, as a
 /// [`crate::cfg_attr_metas`] range gives it).
-pub fn derive_meta(
-    attr: &TokenStream,
-    meta: Range<u32>,
-) -> Option<(Constness, GuardedVec<Range<u32>>)> {
+pub fn derive_meta(attr: &TokenStream, meta: Range<u32>) -> Option<(Constness, Vec<Range<u32>>)> {
     let tokens = attr.tokens();
     let punct = |at: usize, want: char| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char, .. }) if char == want);
     let open = |at: usize, want: Delim| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Open(d)) if d == want);
@@ -168,7 +164,7 @@ pub fn derive_meta(
             false => return None,
         }
     }
-    Some((constness, GuardedVec::new(paths)))
+    Some((constness, paths))
 }
 
 /// What an outer attribute's tokens (`#[..]`, from the `#`) call, when it may be an

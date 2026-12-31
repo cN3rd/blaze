@@ -2,7 +2,7 @@
 
 use core::fmt::Write as _;
 
-use blaze_expand::{GuardedVec, Raw, TokenKind, TokenStream};
+use blaze_expand::{Raw, TokenKind, TokenStream};
 
 use crate::comptime_patch::{
     AdtKind, Declined, FieldsShape, ParsedAdt, ParsedField, RawAttr, generic_inner_range, is_ident,
@@ -43,8 +43,8 @@ pub(crate) fn plan_clap(
     }
 }
 
-fn attrs<'a>(attrs: &'a [RawAttr], expected: &str) -> Result<GuardedVec<MetaItem<'a>>, Declined> {
-    let mut items = { GuardedVec::<MetaItem<'a>>::empty() };
+fn attrs<'a>(attrs: &'a [RawAttr], expected: &str) -> Result<Vec<MetaItem<'a>>, Declined> {
+    let mut items = { Vec::<MetaItem<'a>>::new() };
     for attr in attrs {
         match attr.path.as_str() {
             path if path == expected => {

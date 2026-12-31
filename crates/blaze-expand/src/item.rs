@@ -13,6 +13,7 @@
 
 use core::{fmt, ops::Range};
 
+use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
 use parser::SyntaxKind;
 
@@ -23,7 +24,6 @@ use crate::{
     derive::{attr_call, derive_meta},
     error::{StreamError, Table},
     extent::ExtentError,
-    guarded::GuardedVec,
     tokens::{Ctx, Delim, Edition, Ident, TokenKind, TokenStream, index},
 };
 
@@ -123,7 +123,7 @@ pub struct DeriveUse {
 
 /// An item's derives and the item as each sees it, for [`crate::Call::derive`].
 pub struct Derives {
-    pub uses: GuardedVec<DeriveUse>,
+    pub uses: Vec<DeriveUse>,
     /// The item as rustc hands it to a derive: every `#[derive]` gone, each `#[cfg_attr]`
     /// replaced by what it leaves, each `#[cfg]` gone, and a field or variant whose `#[cfg]` is
     /// false gone with its comma.
@@ -442,14 +442,14 @@ impl ItemAttrs {
             }
         }
 
-        let mut uses = { GuardedVec::empty() };
+        let mut uses = { Vec::new() };
         let mut at = 0;
         while let Some(close) = outer_attr(&self.item, at)? {
             let attr = attr_copy(&self.item, at, close, meta_at(&self.item, at + 1, close))?;
             let derive = { derive_meta(&attr, 2..index(attr.len() - 1)) };
             if let Some((constness, paths)) = derive {
                 for p in paths.iter() {
-                    uses.try_reserve(1, Table::Tokens)?;
+                    crate::limit::reserve_table(&mut uses, 1, Table::Tokens)?;
                     let tokens = attr.copy(wide(p.start)..wide(p.end))?;
                     uses.push(DeriveUse { path: path_text(&attr, p.clone())?, tokens, constness });
                 }

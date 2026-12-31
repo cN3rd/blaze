@@ -437,16 +437,16 @@ pub(crate) fn test_expansion(
     origins: impl Iterator<Item = blaze_expand::TokenOrigin>,
     line: Option<u32>,
 ) -> Expansion {
-    use blaze_expand::GuardedVec;
+    use alloc::vec::Vec;
 
     let mut expansion = Expansion {
         tokens,
-        origins: GuardedVec::empty(),
-        holes: GuardedVec::empty(),
-        nested: GuardedVec::empty(),
+        origins: Vec::new(),
+        holes: Vec::new(),
+        nested: Vec::new(),
         reads: blaze_expand::Reads::new(),
-        diagnostics: GuardedVec::empty(),
-        notes: GuardedVec::empty(),
+        diagnostics: Vec::new(),
+        notes: Vec::new(),
         arm: None,
     };
     for origin in origins {

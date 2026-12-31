@@ -35,7 +35,7 @@ use parking_lot::Mutex;
 /// (its entry's bytes, [`blaze_expand::kept::write_entry`]'s).
 enum Now {
     Found(usize),
-    Made(blaze_expand::GuardedVec<u8>),
+    Made(Vec<u8>),
 }
 
 /// A read-only answer from the previous solve.
@@ -58,7 +58,7 @@ pub(crate) enum KeptPar {
     },
     Made {
         key: CallKey,
-        entry_bytes: blaze_expand::GuardedVec<u8>,
+        entry_bytes: Vec<u8>,
         moved: bool,
     },
     Unkept {
@@ -278,7 +278,7 @@ impl<'k> KeptExpansions<'k> {
     }
 
     /// The call of `key` was expanded: `entry` is its bytes.
-    pub(crate) fn made(&self, key: CallKey, entry: blaze_expand::GuardedVec<u8>) {
+    pub(crate) fn made(&self, key: CallKey, entry: Vec<u8>) {
         self.made.fetch_add(1, Ordering::Relaxed);
         self.push(key, Now::Made(entry));
     }
@@ -296,7 +296,7 @@ impl<'k> KeptExpansions<'k> {
     /// This solve's set: every expansion it found again or made, sorted by key, so
     /// the bytes are the same whatever order the fill's threads expanded in (rule 25). Two
     /// expansions under one key with different bytes are refused ([`KeptError::TwoValues`]).
-    pub fn record(&self) -> Result<blaze_expand::GuardedVec<u8>, KeptError> {
+    pub fn record(&self) -> Result<Vec<u8>, KeptError> {
         let pending = self.now.lock();
         let list = pending.as_ref().map_err(Clone::clone)?;
         let mut entries: Vec<(CallKey, SetSource<'_>)> = Vec::with_capacity(list.len());
@@ -328,7 +328,7 @@ pub fn expansion_id(text: &str) -> ContentId {
 #[test]
 fn a_missing_expander_refuses_the_whole_pending_set() {
     let kept = KeptExpansions::none();
-    kept.made(CallKey(ContentId::default()), blaze_expand::GuardedVec::empty());
+    kept.made(CallKey(ContentId::default()), Vec::new());
     assert!(matches!(kept.record(), Err(KeptError::Table { .. })));
 }
 

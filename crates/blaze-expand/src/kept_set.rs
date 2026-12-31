@@ -39,7 +39,7 @@
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use crate::atoms::wide;
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
 
 use crate::{
@@ -728,7 +728,7 @@ fn put_leb(out: &mut CapVec<u8>, value: u64) -> Result<(), KeptError> {
 /// [`KeptError::OutOfMemory`]): sorted here by key, so the bytes do not depend on the order the
 /// entries were made in. Two entries of one key with one value are one; with different values,
 /// [`KeptError::TwoValues`].
-pub fn write_set(entries: &mut [(CallKey, SetSource<'_>)]) -> Result<GuardedVec<u8>, KeptError> {
+pub fn write_set(entries: &mut [(CallKey, SetSource<'_>)]) -> Result<Vec<u8>, KeptError> {
     write_set_planted(entries, SetPlant::None)
 }
 
@@ -736,7 +736,7 @@ pub fn write_set(entries: &mut [(CallKey, SetSource<'_>)]) -> Result<GuardedVec<
 pub fn write_set_planted(
     entries: &mut [(CallKey, SetSource<'_>)],
     plant: SetPlant,
-) -> Result<GuardedVec<u8>, KeptError> {
+) -> Result<Vec<u8>, KeptError> {
     narrow(entries.len())?;
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let mut key_storage = CapVec::<CallKey>::new();
@@ -881,5 +881,5 @@ pub fn write_set_planted(
     for column in &columns {
         out.extend_from_slice(&column);
     }
-    Ok(GuardedVec::new(storage))
+    Ok(storage)
 }

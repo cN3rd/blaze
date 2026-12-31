@@ -18,7 +18,7 @@ use blaze_expand::{
     ReadAnswer, ReadKind, Reads, Spacing, Text, TokenKind, TokenOrigin, TokenStream, call_key,
     cfg_predicate, expand, expansion_key, find_calls, lex,
 };
-use blaze_expand::{DefinitionError, DefinitionRecords, GuardedVec, stream_record_id};
+use blaze_expand::{DefinitionError, DefinitionRecords, stream_record_id};
 use blaze_format::Aligned;
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use support::ScratchText;
@@ -91,10 +91,10 @@ const FAILED: HostError = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Fai
 fn proc_output(tokens: TokenStream) -> Produced {
     Produced {
         tokens,
-        origins: GuardedVec::empty(),
+        origins: Vec::new(),
         reads: Reads::new(),
-        diagnostics: GuardedVec::empty(),
-        text: GuardedVec::empty(),
+        diagnostics: Vec::new(),
+        text: Vec::new(),
     }
 }
 
@@ -294,7 +294,7 @@ fn dollar_crate_carries_the_defining_crate() {
 }
 
 fn same_encoding(one: &Expansion, two: &Expansion) -> bool {
-    struct Encoding(GuardedVec<u8>);
+    struct Encoding(Vec<u8>);
 
     impl blaze_expand::Sink for Encoding {
         fn put(&mut self, bytes: &[u8]) {
@@ -302,8 +302,8 @@ fn same_encoding(one: &Expansion, two: &Expansion) -> bool {
         }
     }
 
-    let mut left = { Encoding(GuardedVec::empty()) };
-    let mut right = { Encoding(GuardedVec::empty()) };
+    let mut left = { Encoding(Vec::new()) };
+    let mut right = { Encoding(Vec::new()) };
     one.encode(&mut left);
     two.encode(&mut right);
     left.0 == right.0

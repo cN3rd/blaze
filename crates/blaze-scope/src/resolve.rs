@@ -10437,7 +10437,7 @@ struct EagerFrame {
     name: &'static str,
     input: TokenStream,
     site: CallSite,
-    nested: Option<blaze_expand::GuardedVec<NestedCall>>,
+    nested: Option<Vec<NestedCall>>,
     answers: Vec<TokenStream>,
 }
 

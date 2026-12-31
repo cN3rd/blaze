@@ -1,7 +1,5 @@
 //! Indexed execution of independent, prepared macro calls.
 
-use crate::guarded::GuardedVec;
-
 use alloc::vec::Vec;
 
 use crate::{Call, ExpandCx, ExpandError, Expanded, Prepared, expand_prepared};
@@ -34,7 +32,7 @@ pub enum BatchPlant {
 }
 
 /// Ordered expansion results.
-pub type BatchResults = GuardedVec<Result<Expanded, ExpandError>>;
+pub type BatchResults = Vec<Result<Expanded, ExpandError>>;
 
 pub fn expand_batch_prepared<C: ExpandCx + Sync, P: BatchPar>(
     calls: &[BatchCall<'_>],
@@ -64,7 +62,7 @@ pub fn expand_batch_prepared_with_plant<C: ExpandCx + Sync, P: BatchPar>(
     if plant == BatchPlant::ReverseOutput {
         out.reverse();
     }
-    GuardedVec::new(out)
+    out
 }
 
 #[cfg(test)]

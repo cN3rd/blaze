@@ -395,7 +395,7 @@ pub fn lower_body_with_extensions<'t>(
 
 /// Owns the parser words and ranges borrowed by the feed for a folded `$crate` item.
 struct SpelledWords {
-    words: blaze_expand::GuardedVec<u32>,
+    words: Vec<u32>,
     ranges: Vec<Range>,
 }
 

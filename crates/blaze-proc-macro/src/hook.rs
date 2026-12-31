@@ -806,7 +806,7 @@ impl<'r> ProcMacros<'r> {
     /// load is reported once, as its first call would. Gives how many modules were compiled
     /// (the rest came from their compiled records).
     pub fn load_all(&self, workers: usize) -> Result<u64, RuntimeError> {
-        let mut modules = { blaze_expand::GuardedVec::empty() };
+        let mut modules = { Vec::new() };
         for krate in self.crates.iter() {
             if let Ok(module) = &krate.module {
                 modules.push(module);

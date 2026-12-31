@@ -55,7 +55,6 @@
 use core::fmt::Write as _;
 use std::borrow::Cow;
 
-use blaze_expand::GuardedVec;
 use blaze_expand::{
     Delim, Edition, LitKind, ProcCall, ProcKind, Produced, Raw, Reads, Spacing, SyntaxExtents,
     TokenKind, TokenOrigin, TokenStream, Transparency, lex,
@@ -657,8 +656,8 @@ fn check_source_elision(
             continue;
         }
         let start = at;
-        let mut derives = { GuardedVec::empty() };
-        let mut attrs = { GuardedVec::empty() };
+        let mut derives = { Vec::new() };
+        let mut attrs = { Vec::new() };
         while is_punct(tokens, at, '#') {
             let attr_start = at;
             let inner = is_punct(tokens, at + 1, '!');
@@ -1305,7 +1304,7 @@ pub(crate) enum FieldsShape {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ParsedField {
-    pub(crate) attrs: GuardedVec<RawAttr>,
+    pub(crate) attrs: Vec<RawAttr>,
     pub(crate) name: Option<String>,
     pub(crate) ty: String,
     pub(crate) ty_range: (usize, usize),
@@ -1313,10 +1312,10 @@ pub(crate) struct ParsedField {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ParsedVariant {
-    pub(crate) attrs: GuardedVec<RawAttr>,
+    pub(crate) attrs: Vec<RawAttr>,
     pub(crate) name: String,
     pub(crate) shape: FieldsShape,
-    pub(crate) fields: GuardedVec<ParsedField>,
+    pub(crate) fields: Vec<ParsedField>,
     pub(crate) discriminant: Option<String>,
 }
 
@@ -1338,14 +1337,14 @@ pub(crate) enum GenericParamKind {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ParsedAdt {
-    pub(crate) attrs: GuardedVec<RawAttr>,
+    pub(crate) attrs: Vec<RawAttr>,
     pub(crate) vis: String,
     pub(crate) kind: AdtKind,
     pub(crate) name: String,
-    pub(crate) generics: GuardedVec<GenericParam>,
-    pub(crate) where_predicates: GuardedVec<String>,
+    pub(crate) generics: Vec<GenericParam>,
+    pub(crate) where_predicates: Vec<String>,
     /// For structs: a single variant with `name == adt.name`. For enums: all variants.
-    pub(crate) variants: GuardedVec<ParsedVariant>,
+    pub(crate) variants: Vec<ParsedVariant>,
 }
 
 impl ParsedAdt {
@@ -1618,13 +1617,9 @@ pub(crate) fn is_any_ident(stream: &TokenStream, at: usize) -> bool {
     matches!(stream.tokens().get(at).map(|t| t.kind), Some(TokenKind::Ident { .. }))
 }
 
-pub(crate) fn parse_attrs(
-    stream: &TokenStream,
-    i: &mut usize,
-    end: usize,
-) -> Option<GuardedVec<RawAttr>> {
+pub(crate) fn parse_attrs(stream: &TokenStream, i: &mut usize, end: usize) -> Option<Vec<RawAttr>> {
     let tokens = stream.tokens();
-    let mut attrs = { GuardedVec::empty() };
+    let mut attrs = { Vec::new() };
     while *i < end && is_punct(stream, *i, '#') {
         // Inner attributes `#![...]` are unexpected on derive input: declined.
         if *i + 1 < end && is_punct(stream, *i + 1, '!') {
@@ -1727,15 +1722,15 @@ pub(crate) fn parse_generics(
     stream: &TokenStream,
     i: &mut usize,
     end: usize,
-) -> Option<GuardedVec<GenericParam>> {
+) -> Option<Vec<GenericParam>> {
     if *i >= end || !is_punct(stream, *i, '<') {
-        return Some({ GuardedVec::empty() });
+        return Some({ Vec::new() });
     }
     let close = find_top_level(stream, *i + 1, end, &['>']);
     if close >= end || !is_punct(stream, close, '>') {
         return None;
     }
-    let mut params = { GuardedVec::empty() };
+    let mut params = { Vec::new() };
     let mut p = *i + 1;
     while p < close {
         // Attributes on generic params: declined.
@@ -1777,9 +1772,9 @@ pub(crate) fn parse_where_clause(
     stream: &TokenStream,
     i: &mut usize,
     end: usize,
-) -> Option<GuardedVec<String>> {
+) -> Option<Vec<String>> {
     if *i >= end || !is_ident(stream, *i, "where") {
-        return Some({ GuardedVec::empty() });
+        return Some({ Vec::new() });
     }
     *i += 1;
     let tokens = stream.tokens();
@@ -1808,7 +1803,7 @@ pub(crate) fn parse_where_clause(
         clause_end += 1;
     }
 
-    let mut preds = { GuardedVec::empty() };
+    let mut preds = { Vec::new() };
     let mut p = *i;
     while p < clause_end {
         let comma = find_top_level(stream, p, clause_end, &[',']);
@@ -1827,8 +1822,8 @@ fn parse_fields(
     open: usize,
     close: usize,
     shape: FieldsShape,
-) -> Option<GuardedVec<ParsedField>> {
-    let mut fields = { GuardedVec::empty() };
+) -> Option<Vec<ParsedField>> {
+    let mut fields = { Vec::new() };
     let mut p = open + 1;
     while p < close {
         let attrs = parse_attrs(stream, &mut p, close)?;
@@ -1909,7 +1904,7 @@ pub(crate) fn parse_adt(stream: &TokenStream) -> Option<ParsedAdt> {
             let (shape, fields) = if i + 1 == end && is_punct(stream, i, ';') {
                 match tuple {
                     Some(fields) => (FieldsShape::Tuple, fields),
-                    None => (FieldsShape::Unit, { GuardedVec::empty() }),
+                    None => (FieldsShape::Unit, { Vec::new() }),
                 }
             } else if tuple.is_none()
                 && i < end
@@ -1920,9 +1915,9 @@ pub(crate) fn parse_adt(stream: &TokenStream) -> Option<ParsedAdt> {
             } else {
                 return None;
             };
-            let mut variants = { GuardedVec::empty() };
+            let mut variants = { Vec::new() };
             variants.push(ParsedVariant {
-                attrs: { GuardedVec::empty() },
+                attrs: { Vec::new() },
                 name: name.clone(),
                 shape,
                 fields,
@@ -1939,7 +1934,7 @@ pub(crate) fn parse_adt(stream: &TokenStream) -> Option<ParsedAdt> {
                 return None;
             }
             let mut p = i + 1;
-            let mut variants = { GuardedVec::empty() };
+            let mut variants = { Vec::new() };
             let mut extents = None;
             while p < close {
                 let v_attrs = parse_attrs(stream, &mut p, close)?;
@@ -1964,7 +1959,7 @@ pub(crate) fn parse_adt(stream: &TokenStream) -> Option<ParsedAdt> {
                     ) => FieldsShape::Unit,
                 };
                 let fields = if shape == FieldsShape::Unit {
-                    GuardedVec::empty()
+                    Vec::new()
                 } else {
                     let c = stream.close_of(p)?;
                     let fields = parse_fields(stream, p, c, shape)?;
@@ -2313,7 +2308,7 @@ impl SerdeBounds {
 struct SerdeFieldAttrs {
     rename: Option<String>,
     rename_all: RenameRule,
-    aliases: Option<GuardedVec<String>>,
+    aliases: Option<Vec<String>>,
     default: bool,
     default_path: Option<String>,
     skip_serializing: bool,
@@ -2416,9 +2411,7 @@ fn parse_serde_field_attrs(
                     "rename_all" if variant => {
                         out.rename_all = RenameRule::parse(&unquote_str(v)?)?
                     }
-                    "alias" => {
-                        out.aliases.get_or_insert_with(|| GuardedVec::empty()).push(unquote_str(v)?)
-                    }
+                    "alias" => out.aliases.get_or_insert_with(|| Vec::new()).push(unquote_str(v)?),
                     "default" if !variant => {
                         out.default = true;
                         out.default_path = Some(attribute_path_value(v)?);
@@ -2449,8 +2442,8 @@ fn parse_serde_field_attrs(
 struct SerdePlan {
     adt: ParsedAdt,
     cattrs: SerdeContainerAttrs,
-    variant_attrs: GuardedVec<SerdeFieldAttrs>,
-    field_attrs: GuardedVec<GuardedVec<SerdeFieldAttrs>>,
+    variant_attrs: Vec<SerdeFieldAttrs>,
+    field_attrs: Vec<Vec<SerdeFieldAttrs>>,
     is_deserialize: bool,
 }
 
@@ -2463,7 +2456,7 @@ fn serde_borrowed_lifetimes<'a>(
     adt: &'a ParsedAdt,
     field: &ParsedField,
     attrs: &SerdeFieldAttrs,
-) -> Option<GuardedVec<&'a str>> {
+) -> Option<Vec<&'a str>> {
     let ty = field.ty.trim();
     let implied = ty.strip_prefix('&').map_or(false, |target| {
         let target = target.trim_start();
@@ -2481,7 +2474,7 @@ fn serde_borrowed_lifetimes<'a>(
             .then_some(g.arg.as_str())
     }));
     let Some(explicit) = attrs.borrow.as_deref() else {
-        return Some(if implied { available } else { GuardedVec::empty() });
+        return Some(if implied { available } else { Vec::new() });
     };
     if explicit.is_empty() {
         return (!available.is_empty()).then_some(available);
@@ -2565,7 +2558,7 @@ fn serde_where_clause(
     adt: &ParsedAdt,
     container: &SerdeContainerAttrs,
     variants: &[SerdeFieldAttrs],
-    fields: &[GuardedVec<SerdeFieldAttrs>],
+    fields: &[Vec<SerdeFieldAttrs>],
     deserialize: bool,
     sp: &str,
 ) -> String {
@@ -2688,8 +2681,8 @@ fn plan_serde_with_plant(
     {
         return Err(Declined::Attribute);
     }
-    let mut variant_attrs = { GuardedVec::empty() };
-    let mut field_attrs = { GuardedVec::empty() };
+    let mut variant_attrs = { Vec::new() };
+    let mut field_attrs = { Vec::new() };
     for v in adt.variants.iter() {
         if adt.kind == AdtKind::Enum {
             let va = parse_serde_field_attrs(&v.attrs, true, ignore_unknown)
@@ -2708,7 +2701,7 @@ fn plan_serde_with_plant(
         } else {
             variant_attrs.push(SerdeFieldAttrs::default());
         }
-        let mut v_fattrs = { GuardedVec::empty() };
+        let mut v_fattrs = { Vec::new() };
         for f in v.fields.iter() {
             let fa = parse_serde_field_attrs(&f.attrs, false, ignore_unknown)
                 .ok_or(Declined::Attribute)?;
@@ -2796,8 +2789,8 @@ impl PatchText {
     }
 }
 
-fn collect_column<T>(items: impl Iterator<Item = T>) -> GuardedVec<T> {
-    let mut column = { GuardedVec::empty() };
+fn collect_column<T>(items: impl Iterator<Item = T>) -> Vec<T> {
+    let mut column = { Vec::new() };
     for item in items {
         column.push(item);
     }
@@ -2826,7 +2819,7 @@ fn gen_serde_serialize(
     adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
     vattrs: &[SerdeFieldAttrs],
-    fattrs: &[GuardedVec<SerdeFieldAttrs>],
+    fattrs: &[Vec<SerdeFieldAttrs>],
     sp: &str,
 ) -> Option<String> {
     let name = &adt.name;
@@ -3224,7 +3217,7 @@ fn gen_serde_deserialize(
     adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
     vattrs: &[SerdeFieldAttrs],
-    fattrs: &[GuardedVec<SerdeFieldAttrs>],
+    fattrs: &[Vec<SerdeFieldAttrs>],
     sp: &str,
 ) -> Option<String> {
     let name = &adt.name;
@@ -3907,7 +3900,7 @@ fn gen_serde_enum_deserialize(
     adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
     vattrs: &[SerdeFieldAttrs],
-    fattrs: &[GuardedVec<SerdeFieldAttrs>],
+    fattrs: &[Vec<SerdeFieldAttrs>],
     container_wire: &str,
     impl_g: &str,
     ty_g: &str,
@@ -4476,7 +4469,7 @@ pub(crate) fn generic_inner_range(
 struct ThiserrorPlan {
     adt: ParsedAdt,
     /// One per variant (a struct's one).
-    variants: GuardedVec<ErrVariant>,
+    variants: Vec<ErrVariant>,
 }
 
 /// One variant as thiserror's predicate read it.
@@ -4491,7 +4484,7 @@ struct ErrVariant {
     source: Option<usize>,
     /// Selected backtrace field, with explicitness retained for enum forwarding.
     backtrace: Option<(usize, bool)>,
-    display_fields: GuardedVec<usize>,
+    display_fields: Vec<usize>,
 }
 
 /// thiserror's predicate (module docs' table): validate the fields used for display,
@@ -4524,7 +4517,7 @@ fn plan_thiserror(stream: &TokenStream) -> Result<ThiserrorPlan, Declined> {
     if adt.kind == AdtKind::Enum && adt.variants.is_empty() {
         return Err(Declined::Shape);
     }
-    let mut variants = { GuardedVec::empty() };
+    let mut variants = { Vec::new() };
     for v in adt.variants.iter() {
         let is_struct = adt.kind == AdtKind::Struct;
         if !is_struct && field_only(&v.attrs) {
@@ -4751,8 +4744,8 @@ fn emit_thiserror(plan: &ThiserrorPlan, stream: &TokenStream) -> Option<String> 
     let mut display_arms = String::new();
     let mut source_arms = String::new();
     let mut from_impls = String::new();
-    let mut display_bounds = { GuardedVec::empty() };
-    let mut error_bounds = { GuardedVec::empty() };
+    let mut display_bounds = { Vec::new() };
+    let mut error_bounds = { Vec::new() };
     for (v, ev) in adt.variants.iter().zip(plan.variants.iter()) {
         if ev.from.is_some() {
             from_impls.push_str(&thiserror_from_impl(stream, adt, v, ev)?);
@@ -4887,7 +4880,7 @@ fn parse_thiserror_attr(
     attr: &RawAttr,
     v: &ParsedVariant,
     is_struct: bool,
-) -> Result<(String, bool, GuardedVec<usize>), Declined> {
+) -> Result<(String, bool, Vec<usize>), Declined> {
     let args = attr.args.as_deref().ok_or(Declined::Attribute)?.trim();
     if args == "transparent" {
         let [field] = v.fields.as_slice() else {
@@ -4904,7 +4897,7 @@ fn parse_thiserror_attr(
         } else {
             "__f0".to_owned()
         };
-        let mut fields = { GuardedVec::empty() };
+        let mut fields = { Vec::new() };
         fields.push(0);
         return Ok((format!("::core::fmt::Display::fmt({target}, __f)"), true, fields));
     }
@@ -4917,11 +4910,11 @@ fn format_thiserror(
     args: &str,
     v: &ParsedVariant,
     is_struct: bool,
-) -> Option<(String, bool, GuardedVec<usize>)> {
+) -> Option<(String, bool, Vec<usize>)> {
     let fmt_str = unquote_str(args)?;
     let mut new_fmt = String::new();
-    let mut fmt_args = { GuardedVec::empty() };
-    let mut display_fields = { GuardedVec::empty() };
+    let mut fmt_args = { Vec::new() };
+    let mut display_fields = { Vec::new() };
     let mut chars = fmt_str.chars();
     while let Some(ch) = chars.next() {
         if ch == '{' {

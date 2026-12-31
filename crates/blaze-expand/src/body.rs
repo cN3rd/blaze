@@ -23,7 +23,6 @@ use blaze_ids::Hasher;
 use blaze_ids::id::ContentId;
 
 use crate::atoms::wide;
-use crate::guarded::GuardedVec;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -65,10 +64,10 @@ impl Fragment {
 pub struct ParserWords {
     /// One word per parser token, then [`parser::Tokens::PAD`] words of `EOF`: read with
     /// `parser::Tokens::new(&words, true)`.
-    pub words: GuardedVec<u32>,
+    pub words: Vec<u32>,
     /// For each token of the stream, the word it starts (a lifetime's name and an invisible
     /// group's delimiters start none of their own); one past the last at the stream's length.
-    pub word_at: GuardedVec<u32>,
+    pub word_at: Vec<u32>,
 }
 
 impl ParserWords {
@@ -98,8 +97,8 @@ impl ParserWords {
 pub fn parser_words(stream: &TokenStream) -> ParserWords {
     {
         let count = stream.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
-        let mut words = GuardedVec::new(Vec::with_capacity(count + parser::Tokens::PAD));
-        let mut word_at = GuardedVec::new(Vec::with_capacity(count + 1));
+        let mut words = Vec::with_capacity(count + parser::Tokens::PAD);
+        let mut word_at = Vec::with_capacity(count + 1);
         emit_words(stream, |word| words.push(word), |at| word_at.push(at));
         ParserWords { words, word_at }
     }
@@ -207,15 +206,15 @@ pub struct BodyWord {
 /// them (in order, one each) its source text and local hygiene.
 pub struct BodyWords {
     pub parser: ParserWords,
-    pub words: GuardedVec<BodyWord>,
+    pub words: Vec<BodyWord>,
     pub text: crate::GuardedString,
 }
 
 impl BodyWords {
     pub fn new() -> BodyWords {
         BodyWords {
-            parser: ParserWords { words: GuardedVec::empty(), word_at: GuardedVec::empty() },
-            words: GuardedVec::empty(),
+            parser: ParserWords { words: Vec::new(), word_at: Vec::new() },
+            words: Vec::new(),
             text: crate::GuardedString::new(),
         }
     }
@@ -227,7 +226,7 @@ pub fn body_words(stream: &TokenStream, this: ContentId) -> BodyWords {
     let tokens = stream.tokens();
     {
         let count = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<BodyWord>());
-        let mut words: GuardedVec<BodyWord> = GuardedVec::new(Vec::with_capacity(count));
+        let mut words: Vec<BodyWord> = Vec::with_capacity(count);
         let mut text = crate::GuardedString::new();
         let mut glued = false;
         for range in parser.source_tokens(stream) {

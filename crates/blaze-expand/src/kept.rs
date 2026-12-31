@@ -23,7 +23,7 @@
 use core::fmt;
 
 use crate::atoms::wide;
-use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
 
 use blaze_format::zero_copy::align_up;
@@ -357,7 +357,7 @@ pub fn write_entry(
     asked: &Asked,
     expansion: &Expansion,
     maps: &OriginMaps<'_>,
-) -> Result<GuardedVec<u8>, KeptError> {
+) -> Result<Vec<u8>, KeptError> {
     let columns = expansion.write_columns();
     let tokens = expansion.token_record(maps).map_err(|error| KeptError::TokenRecord { error })?;
     let asked_len = narrow(asked.bytes.len())?;
@@ -386,6 +386,6 @@ pub fn write_entry(
         }
         out.resize(tokens_at, 0);
         out.extend_from_slice(&tokens);
-        Ok(GuardedVec::new(storage))
+        Ok(storage)
     }
 }

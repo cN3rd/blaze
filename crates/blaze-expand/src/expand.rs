@@ -140,9 +140,13 @@ fn proc_macro(kind: ProcKind, out: &mut Out<'_>, cx: &impl ExpandCx) -> Result<(
     for origin in produced.origins.iter() {
         proc_origin(out.call, *origin)?;
     }
-    out.exp.diagnostics.try_reserve(produced.diagnostics.len(), Table::Notes)?;
+    crate::limit::reserve_table(
+        &mut out.exp.diagnostics,
+        produced.diagnostics.len(),
+        Table::Notes,
+    )?;
     out.exp.tokens.try_reserve(tokens, produced.tokens.text_table().len())?;
-    out.exp.origins.try_reserve(tokens, Table::Tokens)?;
+    crate::limit::reserve_table(&mut out.exp.origins, tokens, Table::Tokens)?;
     for (token, origin) in produced.tokens.tokens().iter().zip(produced.origins.iter()) {
         out.push(token.kind, produced.tokens.text_of(token), *origin)?;
     }
@@ -200,7 +204,7 @@ impl Out<'_> {
         origin: TokenOrigin,
     ) -> Result<(), ExpandError> {
         let ctx = self.ctx_for(origin)?;
-        self.exp.origins.try_reserve(1, Table::Tokens)?;
+        crate::limit::reserve_table(&mut self.exp.origins, 1, Table::Tokens)?;
         self.exp.tokens.push(kind, text, ctx)?;
         self.exp.origins.push(origin);
         Ok(())
@@ -215,7 +219,7 @@ impl Out<'_> {
         origin: TokenOrigin,
         ctx: Ctx,
     ) -> Result<(), ExpandError> {
-        self.exp.origins.try_reserve(1, Table::Tokens)?;
+        crate::limit::reserve_table(&mut self.exp.origins, 1, Table::Tokens)?;
         self.exp.tokens.push_whole(kind, text, ctx)?;
         self.exp.origins.push(origin);
         Ok(())
@@ -414,14 +418,15 @@ impl Out<'_> {
 
 #[cfg(test)]
 mod edition_policy_tests {
+    use alloc::vec::Vec;
     use core::cell::Cell;
 
     use blaze_ids::id::{ContentId, CrateItemKey};
 
     use crate::{
-        BuiltinFn, Call, CallSite, DefAt, DefSite, Edition, ExpandCx, Expanded, Export, GuardedVec,
-        HostError, IncludeAs, Included, LocalInner, MacroDefinition, Place, PlaceOf, ProcCall,
-        ProcKind, Produced, Reads, TokenOrigin, TokenStream, Transparency, expand, lex,
+        BuiltinFn, Call, CallSite, DefAt, DefSite, Edition, ExpandCx, Expanded, Export, HostError,
+        IncludeAs, Included, LocalInner, MacroDefinition, Place, PlaceOf, ProcCall, ProcKind,
+        Produced, Reads, TokenOrigin, TokenStream, Transparency, expand, lex,
     };
 
     const SITE: CallSite = CallSite::root(Edition::E2024);
@@ -475,14 +480,14 @@ mod edition_policy_tests {
             self.ran.set(true);
             let tokens = crate::ok(lex("Made", SITE.edition));
             {
-                let mut origins = GuardedVec::empty();
+                let mut origins = Vec::new();
                 origins.push(TokenOrigin::Made(Transparency::Transparent));
                 Ok(Produced {
                     tokens,
                     origins,
                     reads: Reads::new(),
-                    diagnostics: GuardedVec::empty(),
-                    text: GuardedVec::empty(),
+                    diagnostics: Vec::new(),
+                    text: Vec::new(),
                 })
             }
         }
