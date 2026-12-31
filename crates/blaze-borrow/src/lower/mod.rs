@@ -1166,7 +1166,7 @@ enum Task {
     AssignConst(Local, ExprId),
     MatchDispatch(ExprId, Option<Local>),
     FakeBorrow(ExprId, Val),
-    FakeUse(Local, ExprId),
+    FakeUse(ExprId),
     BindPat(PatId, Val),
     /// A guarded arm's bindings before its guard: by-value ones as shared references to their
     /// places (pattern_forms.rs, "Match guards").
@@ -4202,6 +4202,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         Ok(Some((start, want)))
     }
 
+    #[cfg(test)]
     fn origins(&self, p: Place) -> &[Origin] {
         let i = self.info(p);
         &self.origs[crate::index32(i.start)..crate::index32(i.start + i.len)]
@@ -7959,7 +7960,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
                 self.vals.push(Val { at: At::Place(self.place_of(t)), ty });
                 Ok(())
             }
-            Task::FakeUse(_, e) => {
+            Task::FakeUse(e) => {
                 // The guard's fake borrow is used once the guard is done.
                 let v = self.pop(e)?;
                 if let At::Place(p) = v.at {
@@ -11840,93 +11841,92 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
         let value_callee = value_callee && by_type.is_none();
         let mut sc = self.call_done_scratch.take().unwrap_or_else(|| CallDoneScratch::new());
         sc.clear();
-        let res = (|| -> Result<(), Refusal> {
-            let Some(values) = self.vals.get(at + usize::from(by_type.is_some())..) else {
-                return self.refuse(Form::Malformed, e);
-            };
-            sc.vs.extend_from_slice(values);
-            self.vals.truncate(at);
-            // RFC 2025: all call arguments are evaluated BEFORE a pending two-phase borrow activates
-            // at the call (`self.add_tag(entity, self.builtins.prefab)` reads `self.builtins.prefab`
-            // while `self`'s two-phase borrow is still reserved, not after `Activate`). Settle any
-            // non-temporary place operand into a fresh temporary before emitting `Activate`.
-            let pending = self.two_phase.len();
-            if crate::index32(mark) < pending {
-                for v in sc.vs.iter_mut() {
-                    *v = self.settle_value(*v, e, true)?;
+        let res =
+            (|| -> Result<(), Refusal> {
+                let Some(values) = self.vals.get(at + usize::from(by_type.is_some())..) else {
+                    return self.refuse(Form::Malformed, e);
+                };
+                sc.vs.extend_from_slice(values);
+                self.vals.truncate(at);
+                // RFC 2025: all call arguments are evaluated BEFORE a pending two-phase borrow activates
+                // at the call (`self.add_tag(entity, self.builtins.prefab)` reads `self.builtins.prefab`
+                // while `self`'s two-phase borrow is still reserved, not after `Activate`). Settle any
+                // non-temporary place operand into a fresh temporary before emitting `Activate`.
+                let pending = self.two_phase.len();
+                if crate::index32(mark) < pending {
+                    for v in sc.vs.iter_mut() {
+                        *v = self.settle_value(*v, e, true)?;
+                    }
                 }
-            }
-            let ck: &'c Checked<'c> = self.ck;
-            for &arg in ck.call_using_args_of(e) {
-                sc.vs.push(self.using_arg(arg, e)?);
-            }
-            for v in sc.vs.iter().copied() {
-                sc.ops.push(self.operand(v, e)?);
-                if let At::Place(p) = v.at {
-                    sc.ins.push(p);
+                let ck: &'c Checked<'c> = self.ck;
+                for &arg in ck.call_using_args_of(e) {
+                    sc.vs.push(self.using_arg(arg, e)?);
                 }
-            }
-            let t = self.temp(ty, e)?;
-            let tp = self.place_of(t);
-            // RFC 2025: a two-phase borrow is activated at its first use, the call.
-            for i in crate::index32(mark)..pending {
-                let l = self.two_phase[i];
-                self.b.stmt(StmtKind::Activate(l), self.span(e));
-            }
-            self.two_phase.truncate(crate::index32(mark).min(pending));
-            self.b.call(&sc.ops, tp, self.span(e));
-            // Invoking the callable itself observes its invocation mode above.
-            // Passing an erased environment as data has no such contract, even
-            // through a reference or aggregate. No signature proves no escape.
-            if !self.callable_envs.is_empty()
-                && sc
-                    .vs
-                    .iter()
-                    .skip(usize::from(value_callee))
-                    .any(|v| matches!(v.at, At::Place(p) if self.value_envs(p).next().is_some()))
-            {
-                if ty.wrap.is_some()
-                    || !matches!(self.node(ty.ty, e)?, PNode::FnPtr(..))
-                    || !R::RELATES
+                for v in sc.vs.iter().copied() {
+                    sc.ops.push(self.operand(v, e)?);
+                    if let At::Place(p) = v.at {
+                        sc.ins.push(p);
+                    }
+                }
+                let t = self.temp(ty, e)?;
+                let tp = self.place_of(t);
+                // RFC 2025: a two-phase borrow is activated at its first use, the call.
+                for i in crate::index32(mark)..pending {
+                    let l = self.two_phase[i];
+                    self.b.stmt(StmtKind::Activate(l), self.span(e));
+                }
+                self.two_phase.truncate(crate::index32(mark).min(pending));
+                self.b.call(&sc.ops, tp, self.span(e));
+                // Invoking the callable itself observes its invocation mode above.
+                // Passing an erased environment as data has no such contract, even
+                // through a reference or aggregate. No signature proves no escape.
+                if !self.callable_envs.is_empty()
+                    && sc.vs.iter().skip(usize::from(value_callee)).any(
+                        |v| matches!(v.at, At::Place(p) if self.value_envs(p).next().is_some()),
+                    )
                 {
-                    return self.refuse(Form::CalleeValueUnknown, e);
+                    if ty.wrap.is_some()
+                        || !matches!(self.node(ty.ty, e)?, PNode::FnPtr(..))
+                        || !R::RELATES
+                    {
+                        return self.refuse(Form::CalleeValueUnknown, e);
+                    }
+                    self.unproven_call.get_or_insert(Refusal {
+                        form: Form::CalleeValueUnknown,
+                        range: range_of(self.body, e),
+                    });
+                    for &p in sc.ins.iter() {
+                        self.transfer_callable_env(p, tp, EnvTransfer::CallResult);
+                    }
                 }
-                self.unproven_call.get_or_insert(Refusal {
-                    form: Form::CalleeValueUnknown,
-                    range: range_of(self.body, e),
-                });
-                for &p in sc.ins.iter() {
-                    self.transfer_callable_env(p, tp, EnvTransfer::CallResult);
+                let out = self.info(tp);
+                let diverges = ty.wrap.is_none() && matches!(self.node(ty.ty, e)?, PNode::Never);
+                if value_callee {
+                    // Outside the seam, so asked here: the witness lowering relates nothing.
+                    if R::RELATES {
+                        self.call_through_value(e, &sc.vs, tp, ty)?;
+                    }
+                } else {
+                    let callee = by_type.or_else(|| self.callee_of(e));
+                    // THE SEAM (rule 78, D156): the call's regions related by the rule `R`
+                    // (one_call.rs; production's is `one_call::Production`).
+                    let site = one_call::CallSite { e, vs: &sc.vs, tp, ty, out, callee };
+                    self.call_by_rule(&site)?;
+                    // The call an `.await` awaits: its awaited value's positions, made at the call where
+                    // the arguments are live (await_call.rs `awaited_shadow`).
+                    if self.awaiting.last().map_or(false, |&(op, _)| op == e) {
+                        self.awaited_shadow(&site, t)?;
+                    }
                 }
-            }
-            let out = self.info(tp);
-            let diverges = ty.wrap.is_none() && matches!(self.node(ty.ty, e)?, PNode::Never);
-            if value_callee {
-                // Outside the seam, so asked here: the witness lowering relates nothing.
-                if R::RELATES {
-                    self.call_through_value(e, &sc.vs, tp, ty)?;
+                if diverges {
+                    self.b.stmt(StmtKind::Unreachable, self.span(e));
+                    self.fresh();
+                    self.vals.push(Val { at: At::Const, ty });
+                } else {
+                    self.push_place(tp, ty);
                 }
-            } else {
-                let callee = by_type.or_else(|| self.callee_of(e));
-                // THE SEAM (rule 78, D156): the call's regions related by the rule `R`
-                // (one_call.rs; production's is `one_call::Production`).
-                let site = one_call::CallSite { e, vs: &sc.vs, ins: &sc.ins, tp, ty, out, callee };
-                self.call_by_rule(&site)?;
-                // The call an `.await` awaits: its awaited value's positions, made at the call where
-                // the arguments are live (await_call.rs `awaited_shadow`).
-                if self.awaiting.last().map_or(false, |&(op, _)| op == e) {
-                    self.awaited_shadow(&site, t)?;
-                }
-            }
-            if diverges {
-                self.b.stmt(StmtKind::Unreachable, self.span(e));
-                self.fresh();
-                self.vals.push(Val { at: At::Const, ty });
-            } else {
-                self.push_place(tp, ty);
-            }
-            Ok(())
-        })();
+                Ok(())
+            })();
         self.call_done_scratch = Some(sc);
         res
     }
@@ -15248,7 +15248,6 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
                     self.call_by_rule(&crate::lower::one_call::CallSite {
                         e,
                         vs: args,
-                        ins: &[],
                         tp: dest,
                         ty: dest_ty,
                         out,
@@ -16112,7 +16111,7 @@ impl<'b, 'c, F: Facts, R: one_call::CallRule> Lower<'b, 'c, F, R> {
                 if moves {
                     self.tasks.push(Task::GuardMoves(arm.pat, val));
                 }
-                self.tasks.push(Task::FakeUse(Local(0), g));
+                self.tasks.push(Task::FakeUse(g));
                 self.tasks.push(Task::Start(body_b));
                 self.tasks.push(Task::Branch(g, body_b, next));
                 self.tasks.push(Task::FakeBorrow(e, val));

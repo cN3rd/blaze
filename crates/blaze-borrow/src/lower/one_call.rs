@@ -33,8 +33,6 @@ pub struct CallSite<'s> {
     pub(crate) e: ExprId,
     /// The value arguments in source order, receiver first and implicit capabilities last.
     pub(crate) vs: &'s [Val],
-    /// The arguments that are places.
-    pub(crate) ins: &'s [Place],
     /// The destination and its type.
     pub(crate) tp: Place,
     pub(crate) ty: TyD,
@@ -1803,15 +1801,7 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let PNode::FnDef(item, g) = self.node(v.ty.ty, e)? else { return Ok(false) };
         let PNode::FnPtr(..) = self.node(ty.ty, e)? else { return Ok(false) };
         if R::RELATES {
-            let site = CallSite {
-                e,
-                vs: &[],
-                ins: &[],
-                tp,
-                ty,
-                out: self.info(tp),
-                callee: Some((item, g)),
-            };
+            let site = CallSite { e, vs: &[], tp, ty, out: self.info(tp), callee: Some((item, g)) };
             let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new());
             sc.clear();
             let res = self.call_one_in(&site, None, false, true, Some(v), &mut sc);

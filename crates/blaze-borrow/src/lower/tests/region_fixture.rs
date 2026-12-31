@@ -720,7 +720,6 @@ impl<F: LowerFacts> LowerFacts for WithRegions<'_, F> {
 pub(crate) struct Run {
     pub(crate) lines: vec::Vec<String>,
     pub(crate) stats: Stats,
-    pub(crate) flow: String,
     pub(crate) coarse: Option<Refusal>,
 }
 
@@ -750,8 +749,6 @@ pub(crate) fn lower<F: LowerFacts>(
     let regions = decls.lay(fx.t.view(), &mut c.types);
     let with = WithRegions { base: facts, regions: &regions };
     let lowered = crate::lower::lower_planted(view, c, &with, plant)?;
-    let mut flow = String::new();
-    crate::must_ok(lowered.flow.print(&mut flow), "print");
     let rec = crate::must_ok(check(&lowered.flow), "bounded");
     // STRICT RELATIONS REFUSE ONLY ON A FINDING (`Lowered::coarse`), as blaze-ladder's
     // borrows.rs applies it: a region finding (any borrow finding; a move reads no region)
@@ -768,7 +765,7 @@ pub(crate) fn lower<F: LowerFacts>(
     for f in rec.borrows.iter() {
         lines.push(format!("borrow {f:?}"));
     }
-    Ok(Run { lines, stats: lowered.stats, flow, coarse: lowered.coarse })
+    Ok(Run { lines, stats: lowered.stats, coarse: lowered.coarse })
 }
 
 /// `view` checked, lowered under `facts` and `decls`' heads, and its flow checked ([`lower`]).

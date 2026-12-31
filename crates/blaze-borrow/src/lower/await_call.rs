@@ -39,8 +39,7 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
         }
         let vs = [v];
         let out = self.info(dest);
-        let site =
-            CallSite { e, vs: &vs, ins: &[], tp: dest, ty: dest_ty, out, callee: Some((item, g)) };
+        let site = CallSite { e, vs: &vs, tp: dest, ty: dest_ty, out, callee: Some((item, g)) };
         R::call(self, &site)
     }
 
@@ -126,8 +125,7 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
             },
         };
         let out = self.info(dest);
-        let site =
-            CallSite { e, vs, ins: &[], tp: dest, ty: dest_ty, out, callee: Some((item, g)) };
+        let site = CallSite { e, vs, tp: dest, ty: dest_ty, out, callee: Some((item, g)) };
         let output_override = Some(crate::Typed { ty: written, col: slots });
         // Only a written return type that does not line up with the call (two types out of
         // step, a value whose positions are not its slots, a clause the contract cannot hold)
