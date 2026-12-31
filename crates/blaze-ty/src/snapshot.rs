@@ -354,10 +354,6 @@ impl<'a> TySnapshotView<'a> {
         SnapshotWords(&self.sections[ARGS][ix(start) * 4..(ix(start) + ix(len)) * 4])
     }
 
-    pub fn ty_list_at(&self, i: u32) -> Option<TyListId> {
-        if ix(i) < self.ty_slice_count() { Some(TyListId(i)) } else { None }
-    }
-
     pub fn ty_slice(&self, id: TyListId) -> SnapshotWords<'a> {
         let at = ix(id.index()) * 8;
         let start = ix(word(self.sections[SLICES], at));
@@ -751,69 +747,6 @@ fn child_class(tag: u32, k: u8, second: bool, child: u32) -> bool {
     child == expected
 }
 
-impl TySnapshotView<'_> {
-    /// Materialize only when more interning is needed. Merge the four sorted
-    /// classes by depth, preserving the image's ids without a relocation table.
-    pub fn to_tys(&self) -> Result<Tys, SnapshotError> {
-        let mut out = Tys::with_capacity_in(self.type_count());
-        for i in 0..narrow(self.count(ITEMS))? {
-            out.def(self.item_key(Def(i)));
-        }
-        for i in 0..narrow(self.count(SCALARS))? {
-            out.scalar(self.scalar(i));
-        }
-        let mut next = [0u32; 4];
-        loop {
-            let mut first = None;
-            for tag in 0..=TAG_LIST {
-                let i = next[ix(tag)];
-                if ix(i) < self.count(ix(tag)) {
-                    let n = Node(i << 2 | tag);
-                    let key = (self.depth(n), n);
-                    if first.map_or(true, |best| key < best) {
-                        first = Some(key);
-                    }
-                }
-            }
-            let Some((_, n)) = first else { break };
-            let new = if let Some(l) = n.as_list() {
-                let mark = out.list_mark();
-                for bits in self.list(l).iter() {
-                    out.list_push(Arg(bits));
-                }
-                out.list_finish(mark).node()
-            } else {
-                let (k, a, b) = self.raw(n);
-                out.intern_node(n.tag(), k, a, b)
-            };
-            if new != n {
-                return Err(Order);
-            }
-            if let Some(t) = n.as_ty() {
-                for prop in Prop::ALL {
-                    let answer = self.prop_state(t, prop);
-                    if answer != PropState::Unknown && answer != out.prop_state(t, prop) {
-                        out.set_prop(t, prop, answer == PropState::True)
-                            .map_err(SnapshotError::Conflict)?;
-                    }
-                }
-            }
-            next[ix(n.tag())] += 1;
-        }
-        let mut members = Vec::new();
-        for i in 0..narrow(self.ty_slice_count())? {
-            members.clear();
-            for index in self.ty_slice(TyListId(i)).iter() {
-                members.push(Ty(index));
-            }
-            if out.intern_ty_slice(members.as_slice()).index() != i {
-                return Err(Order);
-            }
-        }
-        Ok(out)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -898,14 +831,12 @@ mod tests {
         assert_eq!(view.item_key(view.def_at(0).ok_or(Reference)?), ItemKey(ContentId([0; 32])));
         assert_eq!(view.scalar(0), 0);
         for i in 1..13 {
-            let list = view.ty_slice(view.ty_list_at(i).ok_or(Reference)?);
+            let list = view.ty_slice(TyListId(i));
             let pair = view.ty_at(list.get(0).ok_or(Reference)?).ok_or(Reference)?;
             assert_eq!(list.get(2), Some(Ty::BOOL.index()));
             assert_eq!(list.get(3), None);
             assert!(view.has_params(pair) && view.is_copy(pair));
         }
-        let restored = view.to_tys()?;
-        assert_eq!(restored.snapshot()?.as_bytes(), image.as_bytes());
         for partitions in 1..=5 {
             let mut target = TyInterner::new();
             for lane in (0..partitions).rev() {

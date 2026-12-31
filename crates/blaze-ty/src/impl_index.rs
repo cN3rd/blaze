@@ -275,10 +275,6 @@ impl TraitImplIndex {
             blanket: if self.has_blankets { find(SelfShapeKey::BLANKET) } else { &[] },
         }
     }
-
-    pub fn lookup_ty(&self, tys: &Tys, trait_id: TraitId, self_ty: TyId) -> ImplSlice<'_> {
-        self.lookup(trait_id, SelfShapeKey::from_ty(tys, self_ty))
-    }
 }
 
 // BZIM01 stores the already sorted member array unchanged. Each run contributes
@@ -648,10 +644,6 @@ impl<'a> TraitImplIndexView<'a> {
             blanket: find(SelfShapeKey::BLANKET),
         }
     }
-
-    pub fn lookup_ty(&self, tys: &Tys, id: TraitId, self_ty: TyId) -> FlatImplSlice<'a> {
-        self.lookup(id, SelfShapeKey::from_ty(tys, self_ty))
-    }
 }
 
 #[cfg(test)]
@@ -661,7 +653,7 @@ mod tests {
         TraitImplIndexView,
     };
     use crate::ids::ix;
-    use crate::{FloatTy, IntTy, List, SmallFloat, SubByteInt, Ty, Tys, UintTy};
+    use crate::{FloatTy, IntTy, SmallFloat, SubByteInt, UintTy};
     use arrayvec::ArrayVec;
     use blaze_ids::id::{ContentId, ItemKey};
 
@@ -873,11 +865,7 @@ mod tests {
 
     #[test]
     fn lookup_uses_item_keys_and_numeric_families() {
-        let mut tys = Tys::new();
         let key = ItemKey(ContentId([7; 32]));
-        let _ = tys.def(ItemKey(ContentId([6; 32])));
-        let def = tys.def(key);
-        let adt = tys.adt(def, List::EMPTY);
         let t = TraitId(2);
         let mut builder = TraitImplIndexBuilder::new();
         builder.insert(t, Shape::nominal(key), ImplId(9));
@@ -887,15 +875,10 @@ mod tests {
         builder.insert(t, Shape::small_float(SmallFloat::F16), ImplId(1));
         builder.insert_blanket(t, ImplId(4));
         let db = builder.build();
-        assert_eq!(db.lookup_ty(&tys, t, adt).exact, &[ImplId(9)]);
-        let int = tys.int_var(0);
-        assert_eq!(db.lookup_ty(&tys, t, int).exact, &[ImplId(7), ImplId(8)]);
-        let float = tys.float_var(0);
-        assert_eq!(db.lookup_ty(&tys, t, float).exact, &[ImplId(1), ImplId(2)]);
+        assert_eq!(db.lookup(t, Shape::nominal(key)).exact, &[ImplId(9)]);
+        assert_eq!(db.lookup(t, Shape::ANY_INT).exact, &[ImplId(7), ImplId(8)]);
+        assert_eq!(db.lookup(t, Shape::ANY_FLOAT).exact, &[ImplId(1), ImplId(2)]);
         assert_eq!(db.lookup(t, Shape::float(FloatTy::F16)).exact, &[ImplId(1)]);
-        assert_eq!(
-            db.lookup_ty(&tys, t, Ty::UNIT),
-            ImplSlice { exact: &[], blanket: &[ImplId(4)] }
-        );
+        assert_eq!(db.lookup(t, Shape::BLANKET), ImplSlice { exact: &[], blanket: &[ImplId(4)] });
     }
 }

@@ -560,10 +560,6 @@ impl<'a> InternPoolView<'a> {
         }
     }
 
-    pub fn ty_id_of(&self, id: PoolTyId) -> Option<Ty> {
-        if self.tag(id.0) == Tag::TyLocal { Some(Ty(self.payload(id.0))) } else { None }
-    }
-
     pub fn ty_list(&self, id: PoolTyListId) -> PoolTyList<'a> {
         match self.tag(id.0) {
             Tag::TyListLocal => PoolTyList::Local(TyListId(self.payload(id.0))),
@@ -723,9 +719,6 @@ impl InternPool {
     }
     pub fn ty(&self, id: PoolTyId) -> PoolTyRef<'_> {
         self.view().ty(id)
-    }
-    pub fn ty_id_of(&self, id: PoolTyId) -> Option<Ty> {
-        self.view().ty_id_of(id)
     }
     pub fn ty_list(&self, id: PoolTyListId) -> PoolTyList<'_> {
         self.view().ty_list(id)
@@ -896,30 +889,6 @@ impl InternPool {
         self.finish(tag, p)
     }
 
-    pub fn intern_ty_id(&mut self, ty: crate::TyId) -> PoolTyId {
-        PoolTyId(self.inline(Tag::TyLocal, ty.index()))
-    }
-
-    pub fn intern_ty_from_tys(&mut self, tys: &Tys, ty: crate::TyId) -> PoolTyId {
-        assert!(ix(ty.index()) < tys.type_count());
-        self.intern_ty_id(ty)
-    }
-
-    pub fn intern_ty_list_id(&mut self, list: TyListId) -> PoolTyListId {
-        PoolTyListId(self.inline(Tag::TyListLocal, list.index()))
-    }
-
-    pub fn intern_ty_list_from_tys(&mut self, tys: &Tys, list: TyListId) -> PoolTyListId {
-        let src = tys.ty_slice(list);
-        {
-            let mut ids = Vec::with_capacity(src.len());
-            for &ty in src {
-                ids.push(self.intern_ty_from_tys(tys, ty));
-            }
-            self.intern_ty_list(ids.as_slice())
-        }
-    }
-
     pub fn intern_ty_primitive(&mut self, code: u32) -> PoolTyId {
         PoolTyId(self.inline(Tag::TyPrimitive, code))
     }
@@ -1031,16 +1000,6 @@ impl InternPool {
 
     pub fn intern_zst(&mut self, ty: PoolTyId) -> ConstValId {
         ConstValId(self.inline(Tag::Zst, ty.raw()))
-    }
-
-    pub fn intern_mono_key(
-        &mut self,
-        item: ItemKey,
-        tys: TyListId,
-        consts: ConstListId,
-    ) -> MonoKeyId {
-        let list = self.intern_ty_list_id(tys);
-        self.mono(item, list, consts, &[])
     }
 
     /// Low bit first, one for const. Empty means all types followed by all constants.
@@ -1543,23 +1502,6 @@ mod tests {
     }
 
     #[test]
-    fn local_list_survives_mono_key_remapping() -> Result<(), PoolSnapshotError> {
-        let mut tys = Tys::new();
-        let list = tys.intern_ty_slice(&[Ty::BOOL]);
-        let mut pool = InternPool::new();
-        let local = pool.intern_ty_list_id(list);
-        assert_eq!(pool.ty_list(local), PoolTyList::Local(list));
-        let args = pool.intern_const_list(&[]);
-        let key = pool.intern_mono_key(ItemKey(ContentId([7; 32])), list, args);
-        let (image, map) = pool.encode_snapshot_with_remap();
-        let view = InternPoolView::from_bytes(&image)?;
-        let mapped = map.get(key.index()).ok_or(SnapshotError::Reference)?;
-        let mono = view.mono_key(MonoKeyId(*mapped));
-        assert_eq!(view.ty_list(mono.ty_list), PoolTyList::Local(list));
-        Ok(())
-    }
-
-    #[test]
     fn mono_key_equality_never_drops_a_partial_word() {
         let key = MonoKeyRef {
             item: ItemKey(ContentId([5; 32])),
@@ -1580,20 +1522,9 @@ mod tests {
     }
 
     #[test]
-    fn local_handles_and_portable_nodes_have_distinct_identities() {
-        let mut tys = Tys::new();
+    fn portable_nodes_have_distinct_identities() {
         let mut pool = InternPool::new();
-        let pair = tys.tuple_of(&[Ty::BOOL, Ty::CHAR]);
-        let list = tys.intern_ty_slice(&[pair, Ty::BOOL]);
-        let local = pool.intern_ty_from_tys(&tys, pair);
-        assert_eq!(pool.ty_id_of(local), Some(pair));
-        assert_eq!(pool.intern_ty_id(pair), local);
-        let args = pool.intern_ty_list_from_tys(&tys, list);
-        assert_eq!(pool.ty_list(args).get(0), Some(local.raw()));
-
-        let prim = pool.intern_ty_primitive(pair.index());
-        assert_ne!(local, prim);
-        assert_eq!(pool.ty_id_of(prim), None);
+        let prim = pool.intern_ty_primitive(Ty::BOOL.index());
         let node = pool.intern_ty_node(3, &[prim, prim], &[1, 2]);
         assert_eq!(pool.intern_ty_node(3, &[prim, prim], &[1, 2]), node);
         assert_ne!(pool.intern_ty_node(3, &[prim], &[1, 2]), node);
@@ -1602,9 +1533,9 @@ mod tests {
         let item = ItemKey(ContentId([9; 32]));
         let empty = pool.intern_const_list(&[]);
         assert_eq!(pool.intern_const_list(&[]), empty);
-        let mono = pool.intern_mono_key(item, list, empty);
-        assert_eq!(pool.intern_mono_key(item, list, empty), mono);
-        assert_ne!(pool.intern_mono_key(item, TyListId::EMPTY, empty), mono);
+        let mono = pool.intern_mono_key_pooled(item, &[prim], &[], &[]);
+        assert_eq!(pool.intern_mono_key_pooled(item, &[prim], &[], &[]), mono);
+        assert_ne!(pool.intern_mono_key_pooled(item, &[node], &[], &[]), mono);
     }
 
     #[test]
@@ -1617,13 +1548,13 @@ mod tests {
             (IntTy::I64, 0xffff_ffff_ffff_ffff),
             (IntTy::I128, u128::MAX),
         ] {
-            let ty = pool.intern_ty_id(Ty::int(kind));
+            let ty = pool.intern_ty_primitive(Ty::int(kind).index());
             let id = pool.intern_int(ty, bits);
             assert_eq!(pool.const_val(id), ConstValRef::Int { ty, bits });
             assert_eq!(pool.intern_int(ty, bits).intern_id(), id.intern_id());
         }
-        let unsigned = pool.intern_ty_id(Ty::uint(UintTy::U128));
-        let signed = pool.intern_ty_id(Ty::int(IntTy::I128));
+        let unsigned = pool.intern_ty_primitive(Ty::uint(UintTy::U128).index());
+        let signed = pool.intern_ty_primitive(Ty::int(IntTy::I128).index());
         assert_ne!(pool.intern_int(unsigned, u128::MAX), pool.intern_int(signed, u128::MAX));
         for (kind, sign, bits) in [
             (FloatTy::F16, 1_u128 << 15, 0x7e01_u128),
@@ -1631,7 +1562,7 @@ mod tests {
             (FloatTy::F64, 1 << 63, 0x7ff8_0000_0000_0001),
             (FloatTy::F128, 1 << 127, (0x7fff_8000_u128 << 96) | 1),
         ] {
-            let ty = pool.intern_ty_id(Ty::float(kind));
+            let ty = pool.intern_ty_primitive(Ty::float(kind).index());
             assert_ne!(pool.intern_float(ty, sign), pool.intern_float(ty, 0));
             let nan = pool.intern_float(ty, bits);
             assert_eq!(pool.const_val(nan), ConstValRef::Float { ty, bits });
@@ -1643,7 +1574,7 @@ mod tests {
     #[test]
     fn byte_lengths_and_little_endian_tail_padding() {
         let mut pool = InternPool::new();
-        let ty = pool.intern_ty_id(Ty::STR);
+        let ty = pool.intern_ty_primitive(Ty::STR.index());
         let data = [1, 2, 3, 4, 5, 6, 7, 8];
         for len in 0..=data.len() {
             let id = pool.intern_bytes(ty, &data[..len]);

@@ -473,20 +473,6 @@ impl Tys {
         self.publish(ty, facts)
     }
 
-    /// Install facts for one concrete ADT instantiation. Unknown entries are
-    /// omitted. The argument order is copy, sized, uninhabited, needs-drop.
-    pub fn update_adt_props(
-        &mut self,
-        ty: TyId,
-        copy: PropState,
-        sized: PropState,
-        uninhabited: PropState,
-        needs_drop: PropState,
-    ) -> Result<bool, PropConflict> {
-        assert!(matches!(self.ty_kind(ty), TyKind::Adt(..)), "expected ADT property row");
-        self.publish(ty, [copy, sized, uninhabited, needs_drop])
-    }
-
     pub(crate) fn merge_props(
         &mut self,
         ty: TyId,
@@ -660,36 +646,19 @@ mod tests {
         let ptr = t.ptr(x, Mutability::Not);
         let pair = t.tuple_of(&[shared, unique]);
         assert_eq!(t.prop_state(pair, Prop::IS_UNINHABITED), Unknown);
-        assert_eq!(t.update_adt_props(x, False, True, True, True), Ok(true));
+        for (prop, value) in [
+            (Prop::IS_COPY, false),
+            (Prop::IS_SIZED, true),
+            (Prop::IS_UNINHABITED, true),
+            (Prop::NEEDS_DROP, true),
+        ] {
+            assert!(t.set_prop(x, prop, value).is_ok());
+        }
         assert_eq!(t.props().facts(shared), [True, True, True, False]);
         assert_eq!(t.props().facts(unique), [False, True, True, False]);
         assert!(t.is_uninhabited(pair));
         assert_eq!(t.prop_state(out, Prop::IS_UNINHABITED), False);
         assert_eq!(t.prop_state(ptr, Prop::IS_UNINHABITED), False);
-    }
-
-    #[test]
-    fn late_adt_answers_converge_and_conflicts_are_atomic() {
-        let mut t = Tys::new();
-        let def = t.def(ItemKey(ContentId([7; 32])));
-        let x = t.adt(def, List::EMPTY);
-        let pair = t.tuple_of(&[x, x]);
-        let array = t.array_n(pair, 3);
-        let slice = t.slice(array);
-        assert_eq!(t.prop_state(array, Prop::IS_COPY), Unknown);
-        assert_eq!(t.set_prop(array, Prop::IS_COPY, false), Ok(true));
-        let Err(err) = t.update_adt_props(x, True, True, False, False) else {
-            panic!("missing conflict")
-        };
-        assert_eq!(err.ty, array);
-        assert_eq!(t.prop_state(pair, Prop::IS_COPY), Unknown);
-        assert_eq!(t.prop_state(x, Prop::IS_SIZED), Unknown);
-        assert_eq!(t.update_adt_props(x, False, True, False, True), Ok(true));
-        assert_eq!(t.update_adt_props(x, False, True, False, True), Ok(false));
-        assert!(t.is_sized(array) && t.needs_drop(array) && t.needs_drop(slice));
-        assert_eq!(t.prop_state(pair, Prop::IS_COPY), False);
-        assert!(t.set_prop(x, Prop::NEEDS_DROP, false).is_err());
-        assert!(t.needs_drop(x));
     }
 
     #[test]

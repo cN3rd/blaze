@@ -106,36 +106,6 @@ impl SubByteInt {
         self.signed
     }
 
-    /// Whether this type has width strictly less than one byte (`1..=7` bits) and is eligible
-    /// for automatic bit-granularity packing inside `Soa<T>` columns.
-    #[inline]
-    pub const fn is_sub_byte(self) -> bool {
-        self.bits >= 1 && self.bits < 8
-    }
-
-    /// Number of elements packed per byte in a dense bit-packed column when `bits` divides `8`
-    /// (`1 -> 8`, `2 -> 4`, `4 -> 2`); `None` for non-power-of-two widths (`3, 5, 6, 7`, or `> 8`).
-    #[inline]
-    pub const fn elems_per_byte(self) -> Option<u8> {
-        match self.bits {
-            1 => Some(8),
-            2 => Some(4),
-            4 => Some(2),
-            _ => None,
-        }
-    }
-
-    /// Log2 of [`Self::elems_per_byte`] for shift-based addressing (`1 -> 3`, `2 -> 2`, `4 -> 1`).
-    #[inline]
-    pub const fn pack_stride_shift(self) -> Option<u8> {
-        match self.bits {
-            1 => Some(3),
-            2 => Some(2),
-            4 => Some(1),
-            _ => None,
-        }
-    }
-
     /// Smallest power-of-two machine container width in bits (`8, 16, 32, 64, 128`).
     #[inline]
     pub const fn storage_bits(self) -> u8 {
@@ -161,41 +131,10 @@ impl SubByteInt {
         self.storage_bytes()
     }
 
-    /// Minimum representable value as `i128`: `0` for unsigned, `-2^(bits-1)` for signed.
-    #[inline]
-    pub const fn min_value(self) -> i128 {
-        let bits = self.bit_width();
-        if self.signed { -(1i128 << (bits - 1)) } else { 0 }
-    }
-
-    /// Maximum representable value as `i128`: `2^bits - 1` for unsigned, `2^(bits-1) - 1` for signed.
-    #[inline]
-    pub const fn max_value(self) -> i128 {
-        // Form the mask unsigned so u127 never evaluates i128::MIN - 1.
-        let mask = self.bit_mask();
-        (if self.signed { mask >> 1 } else { mask }).cast_signed()
-    }
-
     /// Low `bits`-wide mask `(1 << bits) - 1`.
     #[inline]
     pub const fn bit_mask(self) -> u128 {
         (1u128 << self.bit_width()) - 1
-    }
-
-    /// Unused niche bit patterns in the standalone container (`2^storage_bits - 2^bits`).
-    ///
-    /// Guarantees `Option<u7>` and `Option<u1>` stay 1 byte, `Option<u12>` stays 2 bytes,
-    /// `Option<u24>` stays 4 bytes.
-    #[inline]
-    pub const fn niche_count(self) -> u128 {
-        let sb = self.storage_bits();
-        let valid = 1u128 << self.bits;
-        if sb >= 128 {
-            // 2^128 - 2^bits = (u128::MAX - valid) + 1
-            (u128::MAX - valid) + 1
-        } else {
-            (1u128 << sb) - valid
-        }
     }
 
     /// Compact payload code stored in `blaze-ty::Tys` column `a`.
@@ -309,65 +248,6 @@ impl SmallFloat {
         }
     }
 
-    /// Exponent bias (`2^(exp_bits - 1) - 1`).
-    #[inline]
-    pub const fn exp_bias(self) -> i32 {
-        match self {
-            Self::F16 => 15,
-            Self::Bf16 => 127,
-            Self::F8E4M3 => 7,
-            Self::F8E5M2 => 15,
-        }
-    }
-
-    /// Whether this format has infinity encodings (`false` for OCP E4M3FN).
-    #[inline]
-    pub const fn has_inf(self) -> bool {
-        !matches!(self, Self::F8E4M3)
-    }
-
-    /// Exact maximum finite positive value as `f32`.
-    #[inline]
-    pub const fn max_finite_f32(self) -> f32 {
-        match self {
-            Self::F16 => 65504.0,
-            // bf16 max finite: 0x7f7f -> 0x7f7f_0000
-            Self::Bf16 => f32::from_bits(0x7f7f_0000),
-            // E4M3FN max finite: 0x7e = 1.75 * 2^8 = 448.0
-            Self::F8E4M3 => 448.0,
-            // E5M2 max finite: 0x7b = 1.75 * 2^15 = 57344.0
-            Self::F8E5M2 => 57344.0,
-        }
-    }
-
-    /// Exact minimum positive normal value as `f32`.
-    #[inline]
-    pub const fn min_positive_normal_f32(self) -> f32 {
-        match self {
-            // 2^-14
-            Self::F16 | Self::F8E5M2 => f32::from_bits((127 - 14) << 23),
-            // 2^-126
-            Self::Bf16 => f32::from_bits(1 << 23),
-            // 2^-6
-            Self::F8E4M3 => f32::from_bits((127 - 6) << 23),
-        }
-    }
-
-    /// Exact minimum positive subnormal value as `f32`.
-    #[inline]
-    pub const fn min_positive_subnormal_f32(self) -> f32 {
-        match self {
-            // 2^-24
-            Self::F16 => f32::from_bits((127 - 24) << 23),
-            // 2^-133
-            Self::Bf16 => f32::from_bits(0x0001_0000),
-            // 2^-9
-            Self::F8E4M3 => f32::from_bits((127 - 9) << 23),
-            // 2^-16
-            Self::F8E5M2 => f32::from_bits((127 - 16) << 23),
-        }
-    }
-
     /// Compact payload code stored in `blaze-ty::Tys` column `a`.
     #[inline]
     pub const fn code(self) -> u32 {
@@ -428,13 +308,7 @@ pub enum CastKind {
     ExplicitIntToFloat,
 }
 
-impl CastKind {
-    /// Whether the cast preserves every possible source value without loss.
-    #[inline]
-    pub const fn is_lossless(self) -> bool {
-        matches!(self, Self::Identity | Self::LosslessWiden)
-    }
-}
+impl CastKind {}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct FloatSpec {
@@ -725,14 +599,6 @@ mod tests {
     }
 
     #[test]
-    fn full_width_unsigned_max_and_niches() {
-        let Some(u127) = SubByteInt::unsigned(127) else { panic!("valid u127 rejected") };
-        assert_eq!(u127.max_value(), i128::MAX);
-        assert_eq!(u127.niche_count(), 1u128 << 127);
-        assert_eq!(SubByteInt::signed(127).map(SubByteInt::max_value), Some(i128::MAX >> 1));
-    }
-
-    #[test]
     fn pointer_casts_follow_target_range() {
         let word = NumericTy::Uint(UintTy::Usize);
         let fixed = NumericTy::Uint(UintTy::U32);
@@ -743,9 +609,9 @@ mod tests {
             classify_cast(word, NumericTy::Int(IntTy::I32), 32),
             CastKind::ExplicitSignChange
         );
-        assert!(
-            classify_cast(NumericTy::Int(IntTy::I64), NumericTy::Int(IntTy::Isize), 64)
-                .is_lossless()
+        assert_eq!(
+            classify_cast(NumericTy::Int(IntTy::I64), NumericTy::Int(IntTy::Isize), 64),
+            CastKind::LosslessWiden
         );
     }
 
@@ -759,7 +625,6 @@ mod tests {
     #[should_panic(expected = "invalid arbitrary integer width")]
     fn invalid_integer_cannot_get_identity_proof() {
         let invalid = SubByteInt { bits: 0, signed: true };
-        assert!(!invalid.is_sub_byte());
         let bad = NumericTy::SubByteInt(invalid);
         classify_cast(bad, bad, 64);
     }
@@ -767,26 +632,23 @@ mod tests {
     #[test]
     fn sub_byte_int_layout_ranges_niches_and_names() {
         let cases = [
-            ("u1", 1, false, 1, 1, 0i128, 1i128, 254u128),
-            ("u2", 2, false, 1, 1, 0, 3, 252),
-            ("u4", 4, false, 1, 1, 0, 15, 240),
-            ("i4", 4, true, 1, 1, -8, 7, 240),
-            ("u7", 7, false, 1, 1, 0, 127, 128),
-            ("i7", 7, true, 1, 1, -64, 63, 128),
-            ("u12", 12, false, 2, 2, 0, 4095, 65536 - 4096),
-            ("i12", 12, true, 2, 2, -2048, 2047, 65536 - 4096),
-            ("u24", 24, false, 4, 4, 0, (1 << 24) - 1, (1u128 << 32) - (1u128 << 24)),
-            ("i24", 24, true, 4, 4, -(1 << 23), (1 << 23) - 1, (1u128 << 32) - (1u128 << 24)),
+            ("u1", 1, false, 1, 1),
+            ("u2", 2, false, 1, 1),
+            ("u4", 4, false, 1, 1),
+            ("i4", 4, true, 1, 1),
+            ("u7", 7, false, 1, 1),
+            ("i7", 7, true, 1, 1),
+            ("u12", 12, false, 2, 2),
+            ("i12", 12, true, 2, 2),
+            ("u24", 24, false, 4, 4),
+            ("i24", 24, true, 4, 4),
         ];
-        for (name, bits, signed, size, align, min_v, max_v, niche) in cases {
+        for (name, bits, signed, size, align) in cases {
             let sb = SubByteInt::from_name(name).unwrap_or_else(|| panic!("parse {name}"));
             assert_eq!(sb.bit_width(), bits, "{name}");
             assert_eq!(sb.is_signed(), signed, "{name}");
             assert_eq!(sb.storage_bytes(), size, "{name}");
             assert_eq!(sb.align(), align, "{name}");
-            assert_eq!(sb.min_value(), min_v, "{name}");
-            assert_eq!(sb.max_value(), max_v, "{name}");
-            assert_eq!(sb.niche_count(), niche, "{name}");
             assert_eq!(SubByteInt::of_code(sb.code()), Some(sb), "{name}");
             assert_eq!(std::format!("{sb}"), name);
         }
@@ -835,11 +697,6 @@ mod tests {
             ),
             (8, 1, 1)
         );
-        assert!(!SmallFloat::F8E4M3.has_inf());
-        assert!(SmallFloat::F8E5M2.has_inf());
-        assert_eq!(SmallFloat::F8E4M3.max_finite_f32(), 448.0);
-        assert_eq!(SmallFloat::F8E5M2.max_finite_f32(), 57344.0);
-        assert_eq!(SmallFloat::F16.max_finite_f32(), 65504.0);
     }
 
     #[test]
@@ -944,13 +801,6 @@ mod tests {
             };
             if SubByteInt::of_code(sb.code()) != Some(sb) {
                 return Err(Broke::Oracle(std::format!("code round-trip mismatch for {sb}")));
-            }
-            if sb.min_value() > sb.max_value() {
-                return Err(Broke::Oracle(std::format!("min > max for {sb}")));
-            }
-            let span = sb.max_value().abs_diff(sb.min_value()) + 1;
-            if span != (1u128 << bits) {
-                return Err(Broke::Oracle(std::format!("value domain count mismatch for {sb}")));
             }
             if sb.storage_bytes() != sb.align() || !sb.align().is_power_of_two() {
                 return Err(Broke::Oracle(std::format!(

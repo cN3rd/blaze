@@ -64,17 +64,6 @@ impl TargetLayout {
         self.ptr_bytes.bits()
     }
 
-    pub const fn int_ty_bits(self, ty: IntTy) -> u32 {
-        match ty {
-            IntTy::Isize => self.ptr_bits(),
-            IntTy::I8 => i8::BITS,
-            IntTy::I16 => i16::BITS,
-            IntTy::I32 => i32::BITS,
-            IntTy::I64 => i64::BITS,
-            IntTy::I128 => i128::BITS,
-        }
-    }
-
     pub const fn uint_ty_bits(self, ty: UintTy) -> u32 {
         match ty {
             UintTy::Usize => self.ptr_bits(),
@@ -86,25 +75,12 @@ impl TargetLayout {
         }
     }
 
-    pub const fn int_ty_bounds(self, ty: IntTy) -> (i128, i128) {
-        signed_bounds(self.int_ty_bits(ty))
-    }
-
     pub const fn uint_ty_max(self, ty: UintTy) -> u128 {
         unsigned_max(self.uint_ty_bits(ty))
     }
 
-    pub const fn domain_fits_int(self, min: i128, max: i128, ty: IntTy) -> bool {
-        self.can_losslessly_widen_int(min, max, true, self.int_ty_bits(ty))
-    }
-
     pub const fn domain_fits_uint(self, min: i128, max: i128, ty: UintTy) -> bool {
         self.can_losslessly_widen_int(min, max, false, self.uint_ty_bits(ty))
-    }
-
-    /// Preserve the upper half of the full u128 domain.
-    pub const fn domain_fits_uint_u128(self, min: u128, max: u128, ty: UintTy) -> bool {
-        min <= max && max <= self.uint_ty_max(ty)
     }
 
     /// Test an inclusive source domain against a resolved destination width.
@@ -172,33 +148,17 @@ mod tests {
         for width in [PtrBytes::B4, PtrBytes::B8] {
             let target = TargetLayout::new(width);
             let wide = width == PtrBytes::B8;
-            assert_eq!(target.int_ty_bits(IntTy::Isize), width.bits());
             assert_eq!(target.uint_ty_bits(UintTy::Usize), width.bits());
             assert!(target.domain_fits_uint(0, u32_max, UintTy::U32));
             assert!(target.domain_fits_uint(0, u32_max, UintTy::Usize));
             assert_eq!(target.domain_fits_uint(0, u64_max, UintTy::Usize), wide);
-            assert_eq!(target.domain_fits_int(0, u32_max, IntTy::Isize), wide);
             assert!(!target.domain_fits_uint(-1, u32_max, UintTy::U32));
-            let usize_max = target.uint_ty_max(UintTy::Usize);
-            assert_eq!(target.domain_fits_uint_u128(0, usize_max, UintTy::U32), !wide);
-            assert!(!target.domain_fits_uint_u128(0, usize_max + 1, UintTy::Usize));
         }
     }
 
     #[test]
     fn integer_bounds_include_both_endpoints() {
         let target = TargetLayout::new(PtrBytes::B4);
-        for (ty, lo, hi) in [
-            (IntTy::I8, i128::from(i8::MIN), i128::from(i8::MAX)),
-            (IntTy::I16, i128::from(i16::MIN), i128::from(i16::MAX)),
-            (IntTy::I32, i128::from(i32::MIN), i128::from(i32::MAX)),
-            (IntTy::I64, i128::from(i64::MIN), i128::from(i64::MAX)),
-        ] {
-            assert_eq!(target.int_ty_bounds(ty), (lo, hi));
-            assert!(target.domain_fits_int(lo, hi, ty));
-            assert!(!target.domain_fits_int(lo - 1, hi, ty));
-            assert!(!target.domain_fits_int(lo, hi + 1, ty));
-        }
         for (ty, hi) in [
             (UintTy::U8, u128::from(u8::MAX)),
             (UintTy::U16, u128::from(u16::MAX)),
@@ -206,13 +166,10 @@ mod tests {
             (UintTy::U64, u128::from(u64::MAX)),
         ] {
             assert_eq!(target.uint_ty_max(ty), hi);
-            assert!(target.domain_fits_uint_u128(0, hi, ty));
-            assert!(!target.domain_fits_uint_u128(0, hi + 1, ty));
+            assert!(target.domain_fits_uint(0, hi as i128, ty));
+            assert!(!target.domain_fits_uint(0, (hi + 1) as i128, ty));
         }
-        assert_eq!(target.int_ty_bounds(IntTy::I128), (i128::MIN, i128::MAX));
-        assert!(target.domain_fits_int(i128::MIN, i128::MAX, IntTy::I128));
         assert!(target.domain_fits_uint(0, i128::MAX, UintTy::U128));
-        assert!(target.domain_fits_uint_u128(0, u128::MAX, UintTy::U128));
     }
 
     #[test]
@@ -224,7 +181,6 @@ mod tests {
             }
             assert!(!target.can_losslessly_widen_int(1, 0, signed, 128));
         }
-        assert!(!target.domain_fits_uint_u128(1, 0, UintTy::U128));
         assert!(target.can_losslessly_widen_int(-1, 0, true, 1));
         assert!(!target.can_losslessly_widen_int(0, 1, true, 1));
         assert!(target.can_losslessly_widen_int(0, 1, false, 1));
