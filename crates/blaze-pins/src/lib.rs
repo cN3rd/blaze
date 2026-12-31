@@ -10,14 +10,14 @@
 //!
 //! - [`RUST`]: `pins/rust.txt`, written by `harness/toolchain_pins.py` from the nightly's channel
 //!   manifest: the toolchain's name ([`TOOLCHAIN`]), `rustc -V` ([`RUSTC_V`]) and its parts
-//!   ([`RUSTC_VERSION`], [`RELEASE`], [`COMMIT_HASH`], [`COMMIT_DATE`]), `cargo -V` ([`CARGO_V`],
-//!   [`CARGO_VERSION`]), and [`ARCHIVES`]: each file blaze downloads with its SHA-256 and size.
+//!   ([`RELEASE`], [`COMMIT_HASH`], [`COMMIT_DATE`]), `cargo -V` ([`CARGO_V`]),
+//!   and [`ARCHIVES`]: each file blaze downloads with its SHA-256 and size.
 //! - [`RUSTC_LLVM`]: the `LLVM version:` of the pinned rustc's `-vV`, from the recorded answers
 //!   (`pins/answers/rustc.json`, written by `harness/answers.py`); only those bytes are kept, not
 //!   the 400 KB file.
 //! - [`LLVM_JSON`], [`CLANG_JSON`]: the LLVM blaze links and the C toolchain native build scripts
 //!   run with, whose readers (vendor/llvm-sys, blaze-build-script `toolchain`) parse them; their
-//!   top-level [`LLVM_VERSION`], [`LLVM_COMMIT`] and [`CLANG_VERSION`] are read here.
+//!   top-level [`LLVM_COMMIT`] is read here.
 //! - The `*_PATH` constants: each file's path from the repository's root, for messages and for
 //!   the tools that read a checkout's files by path (scripts/src/bin/toolchain_cut.rs).
 //!
@@ -45,7 +45,6 @@ pub const ANSWERS_PATH: &str = "pins/answers/rustc.json";
 /// `pins/answers/own_targets.json`: the same answers for blaze's own targets, which no rustc has.
 pub const OWN_TARGETS_PATH: &str = "pins/answers/own_targets.json";
 /// `pins/answers/clang.json`: what the pinned clang answers to a build script's compiler probes.
-pub const CLANG_ANSWERS_PATH: &str = "pins/answers/clang.json";
 
 const TOOLCHAIN_TEXT: &str = include_str!("../../../pins/toolchain");
 /// `pins/rust.txt` as checked in.
@@ -120,14 +119,10 @@ const EMPTY_ARCHIVE: Archive = Archive { host: "", package: "", target: "", file
 pub const RUST: Rust = embedded(try_parse_rust(RUST_PATH, RUST_TXT));
 /// The pinned nightly's name, `nightly-YYYY-MM-DD`.
 pub const TOOLCHAIN: &str = RUST.toolchain;
-/// The nightly's date.
-pub const DATE: &str = RUST.date;
 /// The nightly's channel, `nightly`.
 pub const CHANNEL: &str = RUST.channel;
 /// What `rustc -V` of the pinned nightly prints (without the line feed).
 pub const RUSTC_V: &str = RUST.rustc_v;
-/// [`RUSTC_V`] after `rustc `.
-pub const RUSTC_VERSION: &str = RUST.rustc_version;
 /// `release:` of `rustc -vV`.
 pub const RELEASE: &str = RUST.release;
 /// The pinned rustc's `(major, minor, patch)` release triple, parsed from [`RELEASE`] at compile time.
@@ -139,8 +134,6 @@ pub const COMMIT_HASH: &str = RUST.commit;
 pub const COMMIT_DATE: &str = RUST.commit_date;
 /// What `cargo -V` of the pinned nightly prints (without the line feed).
 pub const CARGO_V: &str = RUST.cargo_v;
-/// [`CARGO_V`] after `cargo `: the form cargo names itself by in its messages.
-pub const CARGO_VERSION: &str = RUST.cargo_version;
 
 /// How many archive rows `pins/rust.txt` has.
 pub const ARCHIVE_COUNT: usize = count_archives(RUST_TXT);
@@ -164,12 +157,8 @@ pub const fn archive(host: &str, package: &str, target: &str) -> Option<Archive>
     None
 }
 
-/// `version` of `pins/llvm.json`.
-pub const LLVM_VERSION: &str = embedded(try_json_str(LLVM_PATH, LLVM_JSON, 2, "version", false));
 /// `commit` of `pins/llvm.json`: the fork's commit.
 pub const LLVM_COMMIT: &str = embedded(try_json_str(LLVM_PATH, LLVM_JSON, 2, "commit", false));
-/// `version` of `pins/clang.json`.
-pub const CLANG_VERSION: &str = embedded(try_json_str(CLANG_PATH, CLANG_JSON, 2, "version", false));
 
 /// The answers' top-level `version` and `verbose` (raw JSON string bodies, escapes kept): they
 /// are the two last keys. The remainder is scanned for shadowing keys.
