@@ -503,8 +503,8 @@ fn largest_node_index_preserves_every_tag() {
 #[cfg(test)]
 #[test]
 #[should_panic(expected = "row exceeds 30-bit node index")]
-fn raw_context_handle_cannot_alias_bool() {
-    crate::context_ty::ty_from_raw(MOST_ROWS + 1).arg();
+fn raw_type_handle_cannot_alias_bool() {
+    Ty(MOST_ROWS + 1).arg();
 }
 
 #[cfg(test)]

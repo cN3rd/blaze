@@ -38,7 +38,6 @@ extern crate alloc;
 extern crate std;
 
 mod canonical;
-pub mod context_ty;
 mod cx;
 mod error;
 mod flags;
@@ -57,7 +56,6 @@ mod properties;
 pub mod quant_ty;
 mod relate;
 mod snapshot;
-mod type_set;
 mod tys;
 pub mod unified;
 pub mod union_ty;
