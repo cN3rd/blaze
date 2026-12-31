@@ -3120,7 +3120,15 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
         lent.commit().expect("commit roots");
     }
 
-    // The old snapshot and its table views no longer hold a lease on unrooted segments.
+    // Age the canary past the store's young-generation safety window. A tiny store
+    // under budget preserves younger records even when no root reaches them.
+    for generation in 0..=blaze_cas::plain::WINDOW {
+        let key = Key(ContentId::of("run ids gc generation", &generation.to_le_bytes()));
+        cmd_store.put(key, b"bump").expect("put gc generation");
+        cmd_store.commit_puts().expect("commit gc generation");
+    }
+    lent.release_lease();
+    lent.commit().expect("release gc lease");
     let _ = lent.compact_foreground(16).expect("compact foreground");
 
     // 4. Verify BOTH v1 (via `keep_program`) and v2 (via `keep_run_ids_anchor`) mount ALL shards cleanly!
