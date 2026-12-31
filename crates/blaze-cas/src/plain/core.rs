@@ -488,6 +488,7 @@ pub(crate) struct TierRow {
 /// the output's length if nothing is dropped, and whether a tier would still be over `K` after
 /// it (another slice has work: [`Sliced::more`]). The store reads the rows; the simulation all.
 pub(crate) struct TierMerge<A: Allocator> {
+    #[expect(dead_code, reason = "owns the caller allocator until the merge plan is dropped")]
     alloc: A,
     pub rows: CapVec<usize>,
     pub out_len: u64,
@@ -1438,7 +1439,14 @@ pub(crate) enum Plant {
     /// The flip builds on the generation this process saw last, not the head it holds the
     /// lock over: a lost update when another process flipped in between.
     StaleBase,
-    /// A segment of another boot is read unchecked.
+    /// A segment of another boot is read unchecked to test proof enforcement.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "planted boot-trust mutation tests rejection of corrupted segments"
+        )
+    )]
     TrustBoot,
     /// A full check is made and not recorded in the manifest: the next open of the boot checks
     /// the segment again.
@@ -1522,6 +1530,10 @@ pub(crate) enum Plant {
     /// Root-LRU eviction evicts newest roots first instead of oldest (DST control).
     LruEvictsNewest,
     /// Old recency-only root eviction, for the S3-FIFO scan-resistance control.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "planted LRU policy tests live scan resistance")
+    )]
     RootLru,
     /// Budget eviction ignores roots touched by the current command (DST control).
     LruEvictsTouched,
@@ -2391,6 +2403,7 @@ enum RecordFrom {
 /// The plan and the writer move these columns together. A rejected plan or an
 /// interrupted write releases both through the same allocator as normal completion.
 struct CommitRows<A: Allocator> {
+    #[expect(dead_code, reason = "keeps the allocator alive for the commit rows' lifetime")]
     alloc: A,
     kept: CapVec<(RecordFrom, u8)>,
     entries: CapVec<Entry>,
@@ -2480,6 +2493,7 @@ struct Laid<A: Allocator + Clone> {
 /// point back into proved input mappings and hold no record bytes. An ordinary copy has
 /// no extent edits. An extent copy has one per location, sealed in `named_copy`.
 struct Copied<A: Allocator + Clone> {
+    #[expect(dead_code, reason = "owns the caller allocator while copy locations remain live")]
     alloc: A,
     locations: CapVec<Location>,
     extents: CapVec<(Key, ExtentLoc)>,
@@ -2837,6 +2851,7 @@ const STREAM_STRIPE_BYTES: usize = 64 * blaze_ids::b3::CHUNK_LEN;
 /// byte length.
 struct StreamHasher<A: Allocator + Clone> {
     key: blaze_ids::b3::ContextKey,
+    #[expect(dead_code, reason = "owns the caller allocator while the streaming hash is live")]
     alloc: A,
     full_cvs: CapVec<[u8; 32]>,
     active: Option<blaze_ids::b3::SubtreeHasher>,

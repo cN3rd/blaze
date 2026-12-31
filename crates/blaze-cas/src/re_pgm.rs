@@ -42,6 +42,7 @@ pub enum Error {
 
 pub struct RePgm<A: Allocator> {
     bytes: Vec<u8>,
+    #[expect(dead_code, reason = "owns the caller allocator until the index image is dropped")]
     alloc: A,
     split: usize,
     len: usize,

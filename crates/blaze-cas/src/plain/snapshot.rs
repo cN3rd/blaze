@@ -518,6 +518,7 @@ pub struct Proved<'s> {
 pub struct Snapshot<A: Allocator> {
     /// In probe order: the namespaces read, in order; within one, the generation's probe order.
     listed: Vec<Listed>,
+    #[expect(dead_code, reason = "owns the caller allocator for the snapshot lifetime")]
     alloc: A,
     /// Only committed manifest rows can supply a proved extent.
     committed_rows: usize,

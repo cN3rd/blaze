@@ -26,6 +26,7 @@ impl Width {
 
 pub struct RibbonFilter<A: Allocator> {
     bytes: Vec<u8>,
+    #[expect(dead_code, reason = "owns the caller allocator until the filter image is dropped")]
     alloc: A,
     starts: usize,
     width: usize,

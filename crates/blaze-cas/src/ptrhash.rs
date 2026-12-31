@@ -14,6 +14,7 @@ const MIXER_TAG: u32 = 0xc000_0000;
 const MAX_BUCKET_MEMBERS: usize = 64;
 
 pub struct PtrHash<A: Allocator> {
+    #[expect(dead_code, reason = "owns the caller allocator until the hash image is dropped")]
     alloc: A,
     bytes: Vec<u8>,
     n: usize,

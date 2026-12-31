@@ -50,6 +50,7 @@ pub enum Error {
 /// One owned flat image. Construction reserves the entire output once.
 pub struct EliasFano<A: Allocator> {
     bytes: Vec<u8>,
+    #[expect(dead_code, reason = "owns the caller allocator until the encoded image is dropped")]
     alloc: A,
     len: usize,
 }

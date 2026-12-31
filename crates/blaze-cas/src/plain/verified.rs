@@ -288,8 +288,7 @@ impl Verified {
         &self.map
     }
 
-    /// The planted bug of `super::tests` (`Plant::TrustBoot`): a segment of an earlier boot
-    /// taken as proved without its check. Only tests can make one this way.
+    /// Deliberately bypasses proof only in the planted boot-corruption test.
     #[cfg(test)]
     pub(crate) fn unchecked_for_a_plant(it: Unverified, boot: Boot) -> Verified {
         Self::from_proof(it, boot)

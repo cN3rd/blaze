@@ -111,9 +111,6 @@ enum ShuffleSource<'a> {
 }
 
 #[cfg(test)]
-const SHUFFLE_TEST_ALLOC: std::alloc::Global = std::alloc::Global;
-
-#[cfg(test)]
 impl<'a> ShuffledPar<'a> {
     /// Creates a deterministic shuffled executor backed by a splitmix64 PRNG seeded with `seed`.
     pub fn from_seed(workers: usize, seed: u64) -> ShuffledPar<'static> {
