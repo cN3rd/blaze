@@ -47,7 +47,7 @@ use alloc::vec::Vec;
 use blaze_zir::UnsafeHazards;
 use edition::{UnsafeHazard, UnsafeHazardSet};
 
-use crate::body::{BodyView, Expr, Pat, Stmt, UnOp};
+use crate::body::{Expr, Pat, Stmt, UnOp};
 use crate::diag::{About, At, DiagCode, UnsafeOp};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
 use crate::ids::{Abi, Edition, ExprId, ItemKey, Mutbl, Name, PatId, Range, Safety};
@@ -56,162 +56,6 @@ use crate::rules::args_inline::TypedFinding;
 use crate::rules::target_feature::Gate;
 use crate::ty::{Ty, TyView, TypeCtx};
 use crate::world::{AdtKind, Def, World};
-
-/// Policy governing `unsafe` code and inline assembly in non-blessed crates.
-///
-/// Folded into body check options/keys (Rule 21) so toggling `--allow-unsafe` never reuses a
-/// cached body verdict built under the opposite policy.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) enum UnsafePolicy {
-    /// Standard Rust semantics: every crate may write `unsafe` blocks, `unsafe fn`, `unsafe impl`,
-    /// `unsafe trait`, and `asm!`.
-    #[default]
-    Allow,
-    /// Default for remote GitHub repositories unless `--allow-unsafe` (or `"allow_unsafe": true`
-    /// in a grant spec) is passed: non-blessed crates are forbidden from writing `unsafe` blocks,
-    /// `unsafe fn`, `unsafe impl`, `unsafe trait`, or `asm!`.
-    ForbidNonBlessed,
-}
-
-impl UnsafePolicy {
-    /// Returns `true` when non-blessed crates are forbidden from using `unsafe` constructs.
-    #[inline]
-    pub(crate) const fn forbids_non_blessed(self) -> bool {
-        matches!(self, UnsafePolicy::ForbidNonBlessed)
-    }
-
-    /// Single-byte tag folded into body check keys (Rule 21).
-    #[inline]
-    pub(crate) const fn tag(self) -> u8 {
-        match self {
-            UnsafePolicy::Allow => 0,
-            UnsafePolicy::ForbidNonBlessed => 1,
-        }
-    }
-}
-
-/// Platform crates blessed to contain `unsafe` under [`UnsafePolicy::ForbidNonBlessed`], ONLY
-/// when verified by trusted toolchain/sysroot origin (never trusting an arbitrary crates.io or
-/// remote crate merely named `"core"` or `"std"`).
-pub(crate) const BLESSED_PLATFORM_CRATES: &[&str] =
-    &["core", "alloc", "std", "proc_macro", "bstd", "blaze_own", "blaze_std"];
-
-/// Anti-spoofing check: returns `true` iff `crate_name` is a blessed platform crate AND
-/// `is_trusted_origin` proves it came from the verified toolchain/sysroot.
-#[inline]
-pub(crate) fn is_blessed_platform_crate(crate_name: &str, is_trusted_origin: bool) -> bool {
-    is_trusted_origin && BLESSED_PLATFORM_CRATES.contains(&crate_name)
-}
-
-/// Which disallowed `unsafe` construct was found in a non-blessed crate under
-/// [`UnsafePolicy::ForbidNonBlessed`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum UnsafeDisallowedKind {
-    UnsafeBlock,
-    UnsafeFn,
-    InlineAsm,
-}
-
-impl UnsafeDisallowedKind {
-    /// Human-readable construct name used in diagnostics.
-    #[inline]
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            UnsafeDisallowedKind::UnsafeBlock => "`unsafe` block",
-            UnsafeDisallowedKind::UnsafeFn => "`unsafe fn`",
-            UnsafeDisallowedKind::InlineAsm => "inline assembly (`asm!`)",
-        }
-    }
-}
-
-/// Stage-2 policy diagnostic for a disallowed `unsafe` construct in a non-blessed crate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct UnsafeDisallowedDiag {
-    pub kind: UnsafeDisallowedKind,
-    pub at: Range,
-}
-
-impl core::fmt::Display for UnsafeDisallowedDiag {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(
-            f,
-            "{} is disallowed in non-blessed crates without `--allow-unsafe`",
-            self.kind.label()
-        )
-    }
-}
-
-/// Scans a lowered [`BodyView`] for Stage-2 disallowed constructs (`unsafe fn`, `unsafe`
-/// blocks, and inline `asm!`) when `policy` forbids `unsafe` in non-blessed crates.
-pub(crate) fn check_body_unsafe_policy(
-    body: &BodyView<'_>,
-    owner_is_unsafe_fn: bool,
-    policy: UnsafePolicy,
-    is_blessed: bool,
-    out: &mut Vec<UnsafeDisallowedDiag>,
-) -> Result<(), CheckError> {
-    if !policy.forbids_non_blessed() || is_blessed {
-        return Ok(());
-    }
-    if owner_is_unsafe_fn {
-        out.push(UnsafeDisallowedDiag {
-            kind: UnsafeDisallowedKind::UnsafeFn,
-            at: Range::default(),
-        });
-    }
-    for (idx, expr) in body.exprs.iter().enumerate() {
-        // Only representable IDs can appear in the block table. Assembly is
-        // carried by the expression itself and must be checked even past it.
-        if u32::try_from(idx).is_ok_and(|raw| body.is_unsafe_block(ExprId(raw))) {
-            out.push(UnsafeDisallowedDiag {
-                kind: UnsafeDisallowedKind::UnsafeBlock,
-                at: body.expr_ranges.get(idx).copied().unwrap_or_default(),
-            });
-        }
-        if matches!(expr, Expr::Asm { .. }) {
-            out.push(UnsafeDisallowedDiag {
-                kind: UnsafeDisallowedKind::InlineAsm,
-                at: body.expr_ranges.get(idx).copied().unwrap_or_default(),
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Zero-allocation closure-verification helper over a lowered [`BodyView`]: returns the first
-/// disallowed construct (`unsafe fn`, `unsafe` block, or inline/naked `asm!`) when `policy`
-/// forbids `unsafe` in non-blessed crates, or `None` when the body is clean (or allowed/blessed).
-pub(crate) fn first_body_unsafe_violation(
-    body: &BodyView<'_>,
-    owner_is_unsafe_fn: bool,
-    policy: UnsafePolicy,
-    is_blessed: bool,
-) -> Option<UnsafeDisallowedDiag> {
-    if !policy.forbids_non_blessed() || is_blessed {
-        return None;
-    }
-    if owner_is_unsafe_fn {
-        return Some(UnsafeDisallowedDiag {
-            kind: UnsafeDisallowedKind::UnsafeFn,
-            at: Range::default(),
-        });
-    }
-    for (idx, expr) in body.exprs.iter().enumerate() {
-        if u32::try_from(idx).is_ok_and(|raw| body.is_unsafe_block(ExprId(raw))) {
-            return Some(UnsafeDisallowedDiag {
-                kind: UnsafeDisallowedKind::UnsafeBlock,
-                at: body.expr_ranges.get(idx).copied().unwrap_or_default(),
-            });
-        }
-        if matches!(expr, Expr::Asm { .. }) {
-            return Some(UnsafeDisallowedDiag {
-                kind: UnsafeDisallowedKind::InlineAsm,
-                at: body.expr_ranges.get(idx).copied().unwrap_or_default(),
-            });
-        }
-    }
-    None
-}
 
 /// What the unsafety pass could not decide in a body: no error and no pass, filed as "not
 /// checked" by the command that prints the body's verdict (rule 3: never quietly a pass).
@@ -300,21 +144,15 @@ struct Visit {
 }
 
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
-    fn unsafe_grant(&mut self, hazards: UnsafeHazards, at: At, forbid: bool) -> UnsafeHazardSet {
-        let about = if forbid {
-            let owner = matches!(at, At::Body).then_some(self.body.owner);
-            About::Unsafe(UnsafeOp::Call(owner))
-        } else {
-            match hazards {
-                UnsafeHazards::Unscoped => return UnsafeHazardSet::ALL,
-                UnsafeHazards::Scoped(_) => About::Rule {
-                    rule: "unsafe.hazards",
-                    says: "this edition does not permit scoped unsafe hazards",
-                },
-                UnsafeHazards::Invalid => About::Rule {
-                    rule: "unsafe.hazards",
-                    says: "invalid unsafe hazard declaration",
-                },
+    fn unsafe_grant(&mut self, hazards: UnsafeHazards, at: At) -> UnsafeHazardSet {
+        let about = match hazards {
+            UnsafeHazards::Unscoped => return UnsafeHazardSet::ALL,
+            UnsafeHazards::Scoped(_) => About::Rule {
+                rule: "unsafe.hazards",
+                says: "this edition does not permit scoped unsafe hazards",
+            },
+            UnsafeHazards::Invalid => {
+                About::Rule { rule: "unsafe.hazards", says: "invalid unsafe hazard declaration" }
             }
         };
         self.diag(DiagCode::RequiresUnsafe, at, about);
@@ -323,23 +161,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// The unsafety pass (the module doc), after the end sequence.
     pub(crate) fn unsafety(&mut self) -> Result<(), Stop> {
-        self.unsafety_with_policy(UnsafePolicy::Allow, false)
-    }
-
-    /// The unsafety pass under an explicit [`UnsafePolicy`] and anti-spoofing `is_blessed` flag.
-    ///
-    /// When `policy.forbids_non_blessed() && !is_blessed`, `unsafe fn`, `unsafe { ... }` blocks,
-    /// and `asm!` (including `naked_asm!`) are refused immediately and `unsafe` blocks do not
-    /// excuse unsafe operations inside them.
-    pub(crate) fn unsafety_with_policy(
-        &mut self,
-        policy: UnsafePolicy,
-        is_blessed: bool,
-    ) -> Result<(), Stop> {
         if self.errors > 0 {
             return Ok(());
         }
-        let forbid_unsafe = policy.forbids_non_blessed() && !is_blessed;
         let body = self.body;
         // The owner's context: an `unsafe fn`'s body ("Unsafe functions"). A const, a static,
         // or a fn with no signature in the world is a safe context.
@@ -361,7 +185,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         None | Some(UnsafeHazards::Unscoped),
                     ) => UnsafeHazards::Unscoped,
                 };
-                Ctx::UnsafeFn(self.unsafe_grant(hazards, At::Body, forbid_unsafe))
+                Ctx::UnsafeFn(self.unsafe_grant(hazards, At::Body))
             }
             Some(_) | None => {
                 if body.fn_hazards().is_some() {
@@ -413,7 +237,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
             let x = body.expr(e)?;
             let ctx = if let Some(hazards) = body.block_hazards(e) {
-                Ctx::Block(self.unsafe_grant(hazards, At::Expr(e), forbid_unsafe))
+                Ctx::Block(self.unsafe_grant(hazards, At::Expr(e)))
             } else {
                 ctx
             };
@@ -488,11 +312,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     self.refuse(ctx, At::Expr(e), UnsafeOp::UnionField)?;
                 }
                 // `naked_asm!` inside a `#[unsafe(naked)]` fn is safe to write without an
-                // enclosing `unsafe` block (RFC 2972: `#[unsafe(naked)]` is the unsafe boundary),
-                // except under `UnsafePolicy::ForbidNonBlessed` where all inline assembly is refused.
-                Expr::Asm { options, .. }
-                    if forbid_unsafe || (open && (options & crate::asm::ASM_NAKED) == 0) =>
-                {
+                // enclosing `unsafe` block (RFC 2972: `#[unsafe(naked)]` is the unsafe boundary).
+                Expr::Asm { options, .. } if open && (options & crate::asm::ASM_NAKED) == 0 => {
                     self.refuse(ctx, At::Expr(e), UnsafeOp::InlineAsm)?;
                 }
                 Expr::Missing
@@ -881,251 +702,5 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             }
         }
         Err(CheckError::Limit(Limit::Table).into())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::ids::ItemKey;
-
-    #[test]
-    fn blessed_platform_crates_require_trusted_origin() {
-        use super::{
-            UnsafeDisallowedDiag, UnsafeDisallowedKind, UnsafePolicy, is_blessed_platform_crate,
-        };
-        use crate::ids::Range;
-
-        assert!(is_blessed_platform_crate("core", true));
-        assert!(is_blessed_platform_crate("std", true));
-        assert!(is_blessed_platform_crate("bstd", true));
-        assert!(is_blessed_platform_crate("blaze_own", true));
-        assert!(is_blessed_platform_crate("blaze_std", true));
-        // Anti-spoofing: a crates.io or remote crate merely named `core` is NEVER blessed.
-        assert!(!is_blessed_platform_crate("core", false));
-        assert!(!is_blessed_platform_crate("std", false));
-        assert!(!is_blessed_platform_crate("bstd", false));
-        assert!(!is_blessed_platform_crate("evil_crate", true));
-
-        assert!(!UnsafePolicy::Allow.forbids_non_blessed());
-        assert!(UnsafePolicy::ForbidNonBlessed.forbids_non_blessed());
-        assert_ne!(UnsafePolicy::Allow.tag(), UnsafePolicy::ForbidNonBlessed.tag());
-
-        let diag = UnsafeDisallowedDiag {
-            kind: UnsafeDisallowedKind::UnsafeBlock,
-            at: Range { start: 0, end: 10 },
-        };
-        let rendered = alloc::format!("{diag}");
-        assert!(rendered.as_str().contains("--allow-unsafe"));
-    }
-
-    #[test]
-    fn check_body_unsafe_policy_covers_unsafe_fn_blocks_and_asm() {
-        use super::{
-            UnsafeDisallowedDiag, UnsafeDisallowedKind, UnsafePolicy, check_body_unsafe_policy,
-            first_body_unsafe_violation,
-        };
-        use crate::asm::{ASM_NAKED, AsmArch};
-        use crate::body::{BodyView, Expr};
-        use crate::ids::{Edition, ExprId, List, Range, ScopeId};
-        use crate::portable::PTys;
-
-        fn body_with<'b>(
-            exprs: &'b [Expr],
-            expr_ranges: &'b [Range],
-            unsafe_blocks: &'b [ExprId],
-        ) -> BodyView<'b> {
-            BodyView {
-                owner: ItemKey(1),
-                edition: Edition::E2024,
-                params: &[],
-                root: ExprId(0),
-                exprs,
-                expr_ranges,
-                pats: &[],
-                pat_ranges: &[],
-                stmts: &[],
-                expr_lists: &[],
-                pat_lists: &[],
-                stmt_lists: &[],
-                arms: &[],
-                field_inits: &[],
-                field_pats: &[],
-                paths: &[],
-                segments: &[],
-                segment_ranges: &[],
-                types: PTys::EMPTY,
-                type_lists: &[],
-                type_list_ranges: &[],
-                method_name_ranges: &[],
-                opt_types: &[],
-                fmt_uses: &[],
-                coroutine: None,
-                super_lets: &[],
-                fn_mode: blaze_zir::FnMode::Exec,
-                source_exprs: &[],
-                source_pats: &[],
-                ghost_lets: &[],
-                ghost_blocks: &[],
-                proof_blocks: &[],
-                decreases: &[],
-                recommends: &[],
-                asm_pieces: &[],
-                asm_operands: &[],
-                asm_clobbers: &[],
-                asm_text: "",
-                call_arg_ints: &[],
-                legacy_args: &[],
-                unsafe_blocks,
-                synthetic_matches: &[],
-                expr_editions: &[],
-                pat_editions: &[],
-                record_expr_schemas: &[],
-                closure_param_regions: &[],
-                loop_marks: &[],
-                for_indices_loops: &[],
-                mut_method_bases: &[],
-                requires: &[],
-                ensures: &[],
-                ensures_ret: None,
-                region_stmts: &[],
-                with_stmts: &[],
-                with_blocks: &[],
-                pat_regions: &[],
-                expr_regions: &[],
-            }
-        }
-
-        let safe_block = Expr::Block { stmts: List::EMPTY, tail: None, scope: ScopeId(0) };
-        let inline_asm = Expr::Asm {
-            pieces: List::EMPTY,
-            operands: List::EMPTY,
-            options: 0,
-            clobber_abis: List::EMPTY,
-            arch: AsmArch::Aarch64,
-        };
-        let naked_asm = Expr::Asm {
-            pieces: List::EMPTY,
-            operands: List::EMPTY,
-            options: ASM_NAKED,
-            clobber_abis: List::EMPTY,
-            arch: AsmArch::Aarch64,
-        };
-
-        // 1. Clean safe body -> zero diagnostics, None first violation.
-        let clean_exprs = [safe_block];
-        let clean_ranges = [Range { start: 0, end: 2 }];
-        let clean_body = body_with(&clean_exprs, &clean_ranges, &[]);
-        let mut out = alloc::vec::Vec::new();
-        assert!(
-            {
-                check_body_unsafe_policy(
-                    &clean_body,
-                    false,
-                    UnsafePolicy::ForbidNonBlessed,
-                    false,
-                    &mut out,
-                )
-            }
-            .is_ok()
-        );
-        assert!(out.is_empty());
-        assert_eq!(
-            first_body_unsafe_violation(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false),
-            None
-        );
-
-        // 2. Body combining unsafe fn, unsafe block, normal asm!, and naked_asm!.
-        let mixed_exprs = [safe_block, inline_asm, naked_asm];
-        let mixed_ranges = [
-            Range { start: 10, end: 20 },
-            Range { start: 25, end: 35 },
-            Range { start: 40, end: 52 },
-        ];
-        let unsafe_blocks = [ExprId(0)];
-        let mixed_body = body_with(&mixed_exprs, &mixed_ranges, &unsafe_blocks);
-
-        assert!(
-            {
-                check_body_unsafe_policy(
-                    &mixed_body,
-                    true,
-                    UnsafePolicy::ForbidNonBlessed,
-                    false,
-                    &mut out,
-                )
-            }
-            .is_ok()
-        );
-        assert_eq!(
-            out.as_slice(),
-            &[
-                UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::UnsafeFn, at: Range::default() },
-                UnsafeDisallowedDiag {
-                    kind: UnsafeDisallowedKind::UnsafeBlock,
-                    at: mixed_ranges[0]
-                },
-                UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::InlineAsm, at: mixed_ranges[1] },
-                UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::InlineAsm, at: mixed_ranges[2] },
-            ]
-        );
-        assert_eq!(
-            first_body_unsafe_violation(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, false),
-            Some(UnsafeDisallowedDiag {
-                kind: UnsafeDisallowedKind::UnsafeFn,
-                at: Range::default()
-            })
-        );
-        assert_eq!(
-            first_body_unsafe_violation(&mixed_body, false, UnsafePolicy::ForbidNonBlessed, false),
-            Some(UnsafeDisallowedDiag {
-                kind: UnsafeDisallowedKind::UnsafeBlock,
-                at: mixed_ranges[0]
-            })
-        );
-
-        // 3. Body with only Expr::Asm (no unsafe fn / block).
-        let asm_only_exprs = [naked_asm];
-        let asm_only_ranges = [Range { start: 5, end: 18 }];
-        let asm_only_body = body_with(&asm_only_exprs, &asm_only_ranges, &[]);
-        assert_eq!(
-            first_body_unsafe_violation(
-                &asm_only_body,
-                false,
-                UnsafePolicy::ForbidNonBlessed,
-                false
-            ),
-            Some(UnsafeDisallowedDiag {
-                kind: UnsafeDisallowedKind::InlineAsm,
-                at: asm_only_ranges[0]
-            })
-        );
-
-        // 4. Blessed crate or UnsafePolicy::Allow produces zero diagnostics.
-        out.clear();
-        assert!(
-            {
-                check_body_unsafe_policy(
-                    &mixed_body,
-                    true,
-                    UnsafePolicy::ForbidNonBlessed,
-                    true,
-                    &mut out,
-                )
-            }
-            .is_ok()
-        );
-        assert!(
-            { check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::Allow, false, &mut out) }
-                .is_ok()
-        );
-        assert!(out.is_empty());
-        assert_eq!(
-            first_body_unsafe_violation(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, true),
-            None
-        );
-        assert_eq!(
-            first_body_unsafe_violation(&mixed_body, true, UnsafePolicy::Allow, false),
-            None
-        );
     }
 }

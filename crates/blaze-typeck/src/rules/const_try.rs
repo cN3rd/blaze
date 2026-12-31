@@ -111,11 +111,6 @@ mod tests {
         fx: Fx,
         item: ItemKey,
         runtime: ItemKey,
-        with_arg: ItemKey,
-        propagate: ItemKey,
-        scalar_fn: ItemKey,
-        result_item: ItemKey,
-        option_item: ItemKey,
     }
 
     fn try_world() -> TryWorld {
@@ -130,7 +125,7 @@ mod tests {
         let some = fx.func("some_fn", 0, &[], option, Default::default());
         let item = fx.func("P", 0, &[], n, Default::default());
         let runtime = fx.func("runtime", 0, &[], n, Default::default());
-        let with_arg = fx.func("with_arg", 0, &[result], n, Default::default());
+        let _ = fx.func("with_arg", 0, &[result], n, Default::default());
         let propagate = fx.func("propagate", 0, &[], result, Default::default());
         let scalar_fn = fx.func("scalar_fn", 0, &[], n, Default::default());
         let result_item = fx.func("RESULT", 0, &[], result, Default::default());
@@ -144,7 +139,7 @@ mod tests {
             fx.set_const_fn(function);
         }
         fx.finish();
-        TryWorld { fx, item, runtime, with_arg, propagate, scalar_fn, result_item, option_item }
+        TryWorld { fx, item, runtime }
     }
 
     // Inspect the transient evidence before writeback consumes the machine.

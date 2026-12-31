@@ -145,12 +145,12 @@ pub use body::{
     Segment, Stmt, StructBase, UnOp, WrittenRegion,
 };
 pub use borrow_air::{BorrowAirOutcome, check_with_borrow_air};
-pub use columns::CoroutineWitness;
 pub use columns::{
     AdjustKind, Adjusts, Callees, CaptureKind, CapturePlaceRows, CaptureProjs, Captures, Checked,
     Closures, ConstArgs, DefaultFields, ExprDefs, Fields, FruFields, PatConstArgs, PatDefs,
     ResolvedUsingArg, UnionPat, UnionPats, UsingPassMode,
 };
+pub use columns::{CoroutineWitness, ReadRows};
 pub use columns::{SigFrom, SupertraitOrigin};
 pub use diag::{
     Because, ConstCallOp, Diag, DiagCode, MOST_PENDING_SHOWN, Node, UndecidedVar, UnmetGoal,
@@ -185,7 +185,6 @@ pub use rules::call_args::{
     is_canonical_symmetric_pair, is_positional_opt_out_name,
 };
 pub use rules::drop_with;
-pub use rules::region_escape::RegionEscapeError;
 pub use rules::semantic_lints;
 /// The fix offered for a name that does not resolve: `Checked::suggests` and `suggest::pick`.
 pub use rules::suggest;

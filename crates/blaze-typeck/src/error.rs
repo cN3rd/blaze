@@ -72,7 +72,6 @@ pub enum Limit {
     Capability(blaze_ty::policy::CapClassifierError),
     RegionAnalysis(blaze_ty::region_ty::RegionAnalysisError),
     RegionLattice(blaze_ty::region_lattice::RegionLatticeError),
-    RegionEscape(crate::rules::region_escape::RegionEscapeError),
     /// The solver's rounds over pending obligations.
     Solver,
     /// The children-first walk of a portable type during lowering.

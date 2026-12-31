@@ -700,6 +700,13 @@ pub(crate) struct Machine<'b, 'w, 'c, W: World, C: TypeCtx> {
     logical_vars: HashMap<Ty, (Ty, At), foldhash::fast::FixedState>,
     pub reads: Reads<'w, W>,
     pub ty: &'c mut C,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "planted inference controls exercise live type checking in tests"
+        )
+    )]
     pub plant: Plant,
     pub common: Common,
     /// The type a finished child left for its parent.

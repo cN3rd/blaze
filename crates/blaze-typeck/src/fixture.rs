@@ -2311,6 +2311,7 @@ impl Bb {
     }
 
     /// Remove the implicit unsafe context from all expressions built so far.
+    #[cfg(test)]
     pub(crate) fn clear_unsafe_blocks(&mut self) {
         self.unsafe_blocks.clear();
     }

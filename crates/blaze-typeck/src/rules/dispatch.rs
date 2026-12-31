@@ -831,7 +831,17 @@ pub(crate) struct LintRun<'s> {
 pub(super) enum Node {
     Expr(ExprId, Expr),
     Pat(PatId, Pat),
-    Stmt(StmtId, Stmt),
+    Stmt(
+        #[cfg_attr(
+            not(test),
+            expect(
+                dead_code,
+                reason = "lint traversal tests verify every statement ID is visited"
+            )
+        )]
+        StmtId,
+        Stmt,
+    ),
 }
 
 #[inline]

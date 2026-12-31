@@ -657,7 +657,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
         fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
             if self.result.is_ok() {
                 let remaining = (MAX_NODES + 1).saturating_sub(self.values.len());
-                self.result = { Ok(self.values.extend(iter.into_iter().take(remaining))) };
+                self.result = Ok(self.values.extend(iter.into_iter().take(remaining)));
             }
         }
     }

@@ -66,7 +66,6 @@ pub(crate) mod opaque_def;
 pub(crate) mod pat;
 pub(crate) mod promote;
 pub(crate) mod qpath_defaults;
-pub(crate) mod region_escape;
 pub(crate) mod reify;
 pub(crate) mod rpitit_use;
 #[cfg(feature = "typed-lints")]

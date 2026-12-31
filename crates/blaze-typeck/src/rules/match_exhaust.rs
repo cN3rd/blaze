@@ -19,7 +19,9 @@ use crate::body::{Arm, Expr, Lit, Pat};
 use crate::columns::UnionPat;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Stop, table_alloc};
-use crate::ids::{ExprId, ItemKey, Name, PatId};
+#[cfg(feature = "regex")]
+use crate::ids::Name;
+use crate::ids::{ExprId, ItemKey, PatId};
 use crate::machine::{Lower, Machine};
 #[cfg(feature = "regex")]
 use crate::regex_dfa::{RegexArm, RegexDfaErrorKind, RegexDfaLimits, check_regex_match};
@@ -120,94 +122,6 @@ impl Domain {
         false
     }
 }
-
-struct ScalarCoverage {
-    intervals: Vec<(u128, u128)>,
-    byte_ranks: [u64; 4],
-    bool_mask: u8,
-    unresolved: bool,
-    rows: usize,
-}
-
-impl ScalarCoverage {
-    fn new() -> Self {
-        Self { intervals: Vec::new(), byte_ranks: [0; 4], bool_mask: 0, unresolved: false, rows: 0 }
-    }
-
-    fn is_complete(&self, domain: Domain) -> bool {
-        self.intervals.as_slice() == [(0, domain.last)]
-    }
-
-    #[cfg(test)]
-    fn cover_range(&mut self, domain: Domain, range: RankedRange) -> Result<bool, Stop> {
-        if domain.last == u128::from(u8::MAX) {
-            return self.cover_byte(range);
-        }
-        match range {
-            RankedRange::Unknown => self.unresolved = true,
-            RankedRange::Empty => {}
-            RankedRange::Closed(lo, hi) => {
-                // Both endpoints increase strictly. The touching intervals form
-                // one contiguous run, even when the new range bridges gaps.
-                let intervals = self.intervals.as_slice();
-                let start = intervals.partition_point(|&(_, b)| b.saturating_add(1) < lo);
-                let end = intervals.partition_point(|&(a, _)| a <= hi.saturating_add(1));
-                if start == end {
-                    self.intervals.try_reserve(1).map_err(table_alloc)?;
-                    self.intervals.insert(start, (lo, hi));
-                } else {
-                    let run = self
-                        .intervals
-                        .get_mut(start..end)
-                        .ok_or(CheckError::Limit(Limit::Table))?;
-                    let &(_, last) = run.last().ok_or(CheckError::Limit(Limit::Table))?;
-                    let first = run.first_mut().ok_or(CheckError::Limit(Limit::Table))?;
-                    *first = (lo.min(first.0), hi.max(last));
-                    if start + 1 < end {
-                        drop(self.intervals.drain(start + 1..end));
-                    }
-                }
-            }
-        }
-        // Only the matrix can resolve an unknown endpoint, including on later rows.
-        Ok(self.unresolved || self.is_complete(domain))
-    }
-
-    fn cover_byte(&mut self, range: RankedRange) -> Result<bool, Stop> {
-        match range {
-            // An unresolved endpoint cannot rule out coverage, even on later rows.
-            RankedRange::Unknown => self.byte_ranks = [u64::MAX; 4],
-            RankedRange::Empty => {}
-            RankedRange::Closed(lo, hi) => {
-                let (Ok(lo), Ok(hi)) = (u8::try_from(lo), u8::try_from(hi)) else {
-                    return Err(CheckError::Limit(Limit::Table).into());
-                };
-                let first = lo >> 6;
-                let last = hi >> 6;
-                let words = self
-                    .byte_ranks
-                    .get_mut(usize::from(first)..=usize::from(last))
-                    .ok_or(CheckError::Limit(Limit::Table))?;
-                for (index, word) in (first..=last).zip(words) {
-                    let lower = if index == first { lo & 63 } else { 0 };
-                    let upper = if index == last { hi & 63 } else { 63 };
-                    *word |= (u64::MAX << lower) & (u64::MAX >> (63 - upper));
-                }
-            }
-        }
-        Ok(self.byte_ranks == [u64::MAX; 4])
-    }
-}
-
-/// A missing column (including a rest gap) is unconstrained for that row.
-/// Only columns still short after every previous row can rule out coverage.
-/// Keep those sparsely so an array rest costs nothing for omitted elements.
-pub(crate) struct PayloadCoverage {
-    scalar: ScalarCoverage,
-    columns: HashMap<u64, ScalarCoverage, foldhash::fast::FixedState>,
-}
-
-impl PayloadCoverage {}
 
 /// One cell in a Maranget pattern matrix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2548,35 +2462,6 @@ mod tests {
         patterns.push(b.wild());
         let checked = check_match_record(fx, union, b, &patterns, &[])?;
         assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-        Ok(())
-    }
-
-    #[test]
-    fn scalar_intervals_merge_duplicates_and_bridge_gaps() -> Result<(), crate::Stop> {
-        let word = present(Domain::integer(16, false));
-        let mut coverage = super::ScalarCoverage::new();
-        for start in 0..100 {
-            assert!(!coverage.cover_range(word, RankedRange::Closed(start, start + 40000))?);
-        }
-        assert_eq!(coverage.intervals.as_slice(), &[(0, 40099)]);
-        let wide = present(Domain::integer(128, false));
-        let mut coverage = super::ScalarCoverage::new();
-        for rank in [u128::MAX, 0, u128::MAX, 0] {
-            assert!(!coverage.cover_range(wide, RankedRange::Closed(rank, rank))?);
-        }
-        assert_eq!(coverage.intervals.as_slice(), &[(0, 0), (u128::MAX, u128::MAX)]);
-        assert!(coverage.cover_range(wide, RankedRange::Closed(1, u128::MAX - 1))?);
-        assert!(coverage.is_complete(wide));
-        Ok(())
-    }
-
-    #[test]
-    fn byte_ranges_count_overlapping_words_once() -> Result<(), crate::Stop> {
-        let mut coverage = super::ScalarCoverage::new();
-        assert!(!coverage.cover_byte(RankedRange::Closed(1, 254))?);
-        assert!(!coverage.cover_byte(RankedRange::Closed(63, 192))?);
-        assert!(!coverage.cover_byte(RankedRange::Closed(0, 0))?);
-        assert!(coverage.cover_byte(RankedRange::Closed(255, 255))?);
         Ok(())
     }
 
