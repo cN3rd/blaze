@@ -509,11 +509,6 @@ impl<'d> MacroWrites<'d> {
         &self.names
     }
 
-    /// Whether a name it writes may be an identifier of the call's input.
-    pub fn from_input(&self) -> bool {
-        self.from_input
-    }
-
     /// The nested calls not folded ([`MacroWrites::close`] folds them).
     pub fn open_calls(&self) -> &[Nested<'d>] {
         &self.nested
