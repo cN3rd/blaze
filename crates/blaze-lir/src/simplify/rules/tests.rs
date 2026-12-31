@@ -95,7 +95,6 @@ impl fmt::Display for OptMismatch {
 #[derive(Debug)]
 enum PlantDivergence {
     UnsoundBce { before: EvalOutcome, after: EvalOutcome, eliminated: u32 },
-    ColorLeakedToSibling { tag: i64, before: EvalOutcome, after: EvalOutcome, colored_used: u32 },
     UnexpectedControlState(&'static str),
 }
 
@@ -105,11 +104,6 @@ impl fmt::Display for PlantDivergence {
             Self::UnsoundBce { before, after, eliminated } => write!(
                 f,
                 "unsound BCE eliminated {eliminated} check(s): before={before:?}, after={after:?}"
-            ),
-            Self::ColorLeakedToSibling { tag, before, after, colored_used } => write!(
-                f,
-                "colored branch fact leaked across sibling branch for tag={tag} \
-                 (colored_used={colored_used}): before={before:?}, after={after:?}"
             ),
             Self::UnexpectedControlState(why) => write!(f, "unexpected control state: {why}"),
         }

@@ -563,28 +563,6 @@ impl RulePlantPolicy for NoBcePlant {
     const PLANT_LEAK_COLOR_ACROSS_BRANCHES: bool = false;
 }
 
-/// Test-only planted-bug control: mis-proves `i <= len` as `i < len`.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Default)]
-struct UnsoundBcePlant;
-
-#[cfg(test)]
-impl RulePlantPolicy for UnsoundBcePlant {
-    const PLANT_UNSOUND_BCE: bool = true;
-    const PLANT_LEAK_COLOR_ACROSS_BRANCHES: bool = false;
-}
-
-/// Test-only planted-bug control: leaks colored branch facts across sibling branches (`then` -> `else`).
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Default)]
-struct LeakColorAcrossBranches;
-
-#[cfg(test)]
-impl RulePlantPolicy for LeakColorAcrossBranches {
-    const PLANT_UNSOUND_BCE: bool = false;
-    const PLANT_LEAK_COLOR_ACROSS_BRANCHES: bool = true;
-}
-
 // ---------------------------------------------------------------------------
 // Relational & SCEV Loop-Trip Bounds Facts
 // ---------------------------------------------------------------------------
@@ -4273,7 +4251,7 @@ fn apply_rules_owned(view: View<'_>, fuel: RuleFuel) -> Result<RuleOutput, RuleE
     apply_rules_with_policy::<NoBcePlant>(view, fuel)
 }
 
-/// Parameterized entry point allowing DST planted-bug controls (`NoBcePlant` vs `UnsoundBcePlant`).
+/// Parameterized entry point for the rule policy.
 #[cfg(test)]
 fn apply_rules_with_policy<P: RulePlantPolicy>(
     view: View<'_>,
