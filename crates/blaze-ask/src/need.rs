@@ -49,18 +49,6 @@ pub enum Record {
     Body,
 }
 
-/// The engine kind that makes a fact, by name (blaze-drive `Kind`): the ask is this crate's,
-/// the producer the engine's. `None`: no kind makes it yet (D161 asks the engine for one).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EngineKind {
-    Signature,
-    ImplBucket,
-    FileItems,
-    BodyCheck,
-    /// Not a kind today: lang items are read from the crate's names (`CrateScope`).
-    NoneYet,
-}
-
 impl Fact {
     pub const ALL: [Fact; FACTS] = [
         Fact::Head,
@@ -143,18 +131,6 @@ impl Fact {
             | Fact::Inherent
             | Fact::Lang
             | Fact::Outline => Record::Item,
-        }
-    }
-
-    /// The engine kind that makes it. A constant's value is made by a body check today
-    /// (blaze-consteval inside head making, audit B2 F7): D161 wants a `ConstValue` kind.
-    pub const fn engine_kind(self) -> EngineKind {
-        match self {
-            Fact::Head | Fact::Members => EngineKind::Signature,
-            Fact::ImplsOf | Fact::Inherent => EngineKind::ImplBucket,
-            Fact::Outline => EngineKind::FileItems,
-            Fact::HiddenType | Fact::ConstValue => EngineKind::BodyCheck,
-            Fact::Lang => EngineKind::NoneYet,
         }
     }
 }

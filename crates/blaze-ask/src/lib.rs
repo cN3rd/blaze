@@ -42,7 +42,7 @@ pub mod need;
 pub use ask::{AskError, Asked, Asker, AskerOpts, Board, Given, Maker, Plant, Step};
 pub use counts::{Census, Counts};
 pub use gate::{After, GateSet, Settled, Unsettled};
-pub use need::{Detail, EngineKind, FACTS, Fact, Need, NeedKey, Record, Subject};
+pub use need::{Detail, FACTS, Fact, Need, NeedKey, Record, Subject};
 
 #[cfg(test)]
 mod sim_tests;
