@@ -120,8 +120,6 @@ a file under `crates/` that names SipHash, `DefaultHasher`, `RandomState`, `FxHa
 | `crates/blaze-session/src/producers.rs` | four FNV-1a lanes, 256 bits | identity | Fallback code identity derived from a function's type name. |
 | `crates/blaze-solve/src/fnv.rs` | FNV-1a, 64 bits | identity | Persisted solver-key fingerprints. |
 | `crates/blaze-typeck/src/hash.rs` | FNV-1a, 64 bits | identity | Stable hashes of type-checking answers and read lists. |
-| `crates/blaze-ty/src/type_desc.rs` | FNV-1a, 64 bits | identity | record schema digest folded from field-name hashes; no full-name comparison at this site |
-| `crates/blaze-ty/src/pat_ty.rs` | FNV-1a, 128 bits | probe | `const fn` 128-bit digest of `ConstMember` bytes for in-memory `ConstSetPatTy` interning |
 | `crates/blaze-zir/src/body/form.rs` | FNV-1a, 64 bits | identity | Stable name IDs from source bytes. |
 
 Not held by the script, required by others: SHA-256 for crates.io checksums, lock files and

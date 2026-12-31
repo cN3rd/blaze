@@ -133,6 +133,7 @@ crates/blaze-format/src/wire_codec.rs	SCHEMA	none
 crates/blaze-format/src/wire_codec.rs	VERSION	test previous_magic_and_version_are_refused
 crates/blaze-format/src/zero_copy.rs	MAGIC	not persisted: unit test table identifier
 crates/blaze-format/src/zero_copy.rs	VERSION	none
+crates/blaze-grant-spec/src/wire.rs	VERSION_PREFIX	none
 crates/blaze-ids/src/extent.rs	MANIFEST_MAGIC	none
 crates/blaze-keyed/src/kind.rs	LAYOUT	none
 crates/blaze-keyed/src/kind.rs	VERSION	none
