@@ -331,8 +331,6 @@ pub(crate) enum BaseError {
     NoCommit { base: String, why: String },
     /// A git command about `base` failed: `what` it was to do, and git's message.
     Git { base: String, what: &'static str, why: String },
-    /// The base's list does not read.
-    List { base: String, error: ListError },
     /// A hunk header of git's diff that is not one.
     Hunk { text: String },
     /// A path git's diff quoted (a byte it does not print bare), which is not read.
@@ -354,7 +352,6 @@ impl fmt::Display for BaseError {
             BaseError::Git { base, what, why } => {
                 write!(f, "git could not {what} at the base {base}: {why}")
             }
-            BaseError::List { base, error } => write!(f, "at the base {base}: {error}"),
             BaseError::Hunk { text } => {
                 write!(f, "git diff's hunk {text:?} is not `@@ -<line>[,<n>] +<line>[,<n>] @@`")
             }

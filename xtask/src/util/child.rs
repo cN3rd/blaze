@@ -92,6 +92,13 @@ fn kill_group(pid: u32) -> Result<(), String> {
 /// Only an isolated run owns a group that cleanup can signal.
 #[derive(Clone, Copy)]
 pub(crate) enum GroupMode {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the process-cleanup interleaving test verifies inherited children are not signalled as a group"
+        )
+    )]
     Inherited,
     Isolated,
 }

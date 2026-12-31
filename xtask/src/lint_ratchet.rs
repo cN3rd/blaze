@@ -117,8 +117,6 @@ enum Held {
     Compiler,
     /// Compiler crates and blaze-cli's `engine_*.rs`, outside test code.
     CompilerAndEngine,
-    /// Every workspace member, test code too.
-    Everywhere,
     /// Every workspace member that depends on bstd (`blaze-std`), test code too.
     OnBstd,
 }
@@ -532,7 +530,6 @@ fn count(spec: &LintSpec, root: &Path, tests: &Tests) -> Counts<String> {
                 },
             )
         }
-        Held::Everywhere => every_file(spec.rule, spec.read_marks, root, false),
         Held::OnBstd => every_file(spec.rule, spec.read_marks, root, true),
     };
     if matches!(spec.held, Held::Compiler | Held::CompilerAndEngine) {
@@ -2209,13 +2206,13 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
                 Held::AllDirsNonTest => skip_all.contains(path),
                 Held::Compiler => skip_comp.contains(path),
                 Held::CompilerAndEngine => skip_comp_eng.contains(path),
-                Held::Everywhere | Held::OnBstd => false,
+                Held::OnBstd => false,
             };
             if is_skipped {
                 continue;
             }
             let krate = match spec.held {
-                Held::Everywhere | Held::OnBstd => ratchet::package_of(root, parts, &mut pkg_cache),
+                Held::OnBstd => ratchet::package_of(root, parts, &mut pkg_cache),
                 Held::MembersNonTest
                 | Held::AllDirsNonTest
                 | Held::Compiler

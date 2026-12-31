@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Counts, FileTests, Hit, Tests};
+use super::{Counts, Hit, Tests};
 use crate::util::{fail, read_text, universal_newlines};
 
 const TEST_DIRS: [&str; 2] = ["tests", "benches"];
@@ -30,8 +30,6 @@ pub(crate) struct File<'a> {
     pub parts: &'a [String],
     /// The file's text (universal newlines, invalid UTF-8 replaced).
     pub text: &'a str,
-    /// Test lines and out-of-line modules found in this file.
-    pub tests: &'a FileTests,
 }
 
 /// Each crate's sites outside test code, in file and line order; a crate with none is absent.
@@ -97,7 +95,7 @@ pub(crate) fn walk_with<T>(
         };
         let text = universal_newlines(String::from_utf8_lossy(&bytes).into_owned());
         let found = tests.of(&text);
-        let file = File { parts: &parts, text: &text, tests: &found };
+        let file = File { parts: &parts, text: &text };
         let is_skipped = test_path(&parts) || found.whole || skip(&file);
         if is_skipped {
             skipped.insert(path.clone());
@@ -290,6 +288,7 @@ impl Members {
     /// (supporting arbitrary multi-segment `*` globs such as `crates/*`, `crates/std/*`,
     /// `crates/blaze/*/*`, `crates/*/*/*`), honoring `exclude`. Literal entries are kept when
     /// held; globbed entries keep only directories that contain a `Cargo.toml`.
+    #[cfg(test)]
     pub(crate) fn expand_dirs(&self, root: &Path) -> Result<BTreeSet<String>, std::io::Error> {
         let mut out = BTreeSet::new();
         for glob in &self.globs {
@@ -389,6 +388,7 @@ impl Workspaces {
     }
 
     /// Either workspace holds the directory `dir` (a path from the checkout root).
+    #[cfg(test)]
     pub(crate) fn holds(&self, dir: &str) -> bool {
         self.root.holds(dir) || self.apps.as_ref().is_some_and(|apps| apps.holds(dir))
     }
@@ -399,6 +399,7 @@ impl Workspaces {
     }
 
     /// Expands all member directories across Workspace 1 and (when present) Workspace 2.
+    #[cfg(test)]
     pub(crate) fn expand_dirs(&self, root: &Path) -> Result<BTreeSet<String>, std::io::Error> {
         let mut out = self.root.expand_dirs(root)?;
         if let Some(apps) = &self.apps {
