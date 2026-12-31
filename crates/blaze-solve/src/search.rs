@@ -179,8 +179,7 @@ pub struct Inputs {
     /// (available frames, deepest descendant distance) at the original solve.
     prov_depth: CapVec<(u32, u32)>,
     /// Per input: `(head, tail)` indices into `prov` (or `(NONE, NONE)`), chained via `prov_next`
-    /// in FIFO order so provisional lookup only inspects entries belonging to `input` and
-    /// `push_provisional` appends in strict `O(1)`.
+    /// in FIFO order so provisional lookup only inspects entries belonging to `input`.
     prov_ends: Vec<(u32, u32)>,
     prov_next: CapVec<u32>,
     /// Maximum `p.highest` across all entries currently in `prov` (0 when `prov` is empty),
@@ -453,12 +452,6 @@ impl Inputs {
     #[inline]
     pub fn prov_next(&self, idx: u32) -> u32 {
         self.prov_next.get(crate::index(idx)).copied().unwrap_or(NONE)
-    }
-
-    /// Appends a provisional entry and links it at the tail of `p.input`'s chain in `O(1)`
-    /// (preserving exact FIFO lookup order).
-    pub fn push_provisional(&mut self, p: Prov) {
-        self.push_at_depth(p, MAX_DEPTH, 0);
     }
 
     pub(crate) fn provisional_requirement(&self, idx: u32, available: u32) -> Option<u32> {
@@ -751,10 +744,10 @@ mod tests {
             ans: None,
             overflow: false,
         };
-        inputs.push_provisional(mk(a, 1, PathKind::Coinductive));
-        inputs.push_provisional(mk(b, 3, PathKind::Unknown));
-        inputs.push_provisional(mk(a, 2, PathKind::ForcedAmbiguity));
-        inputs.push_provisional(mk(a, 3, PathKind::Inductive));
+        inputs.push_at_depth(mk(a, 1, PathKind::Coinductive), super::MAX_DEPTH, 0);
+        inputs.push_at_depth(mk(b, 3, PathKind::Unknown), super::MAX_DEPTH, 0);
+        inputs.push_at_depth(mk(a, 2, PathKind::ForcedAmbiguity), super::MAX_DEPTH, 0);
+        inputs.push_at_depth(mk(a, 3, PathKind::Inductive), super::MAX_DEPTH, 0);
 
         let chain = |inp: &Inputs, id: u32| -> alloc::vec::Vec<(u32, PathKind)> {
             let mut out = alloc::vec::Vec::with_capacity(4);
@@ -808,22 +801,30 @@ mod tests {
         let mut heads_outer = Heads::default();
         heads_outer.insert(1);
 
-        inputs.push_provisional(Prov {
-            input: a,
-            heads: heads_ab,
-            highest: 3,
-            path: PathKind::Unknown,
-            ans: None,
-            overflow: false,
-        });
-        inputs.push_provisional(Prov {
-            input: b,
-            heads: heads_outer,
-            highest: 1,
-            path: PathKind::Coinductive,
-            ans: None,
-            overflow: false,
-        });
+        inputs.push_at_depth(
+            Prov {
+                input: a,
+                heads: heads_ab,
+                highest: 3,
+                path: PathKind::Unknown,
+                ans: None,
+                overflow: false,
+            },
+            super::MAX_DEPTH,
+            0,
+        );
+        inputs.push_at_depth(
+            Prov {
+                input: b,
+                heads: heads_outer,
+                highest: 1,
+                path: PathKind::Coinductive,
+                ans: None,
+                overflow: false,
+            },
+            super::MAX_DEPTH,
+            0,
+        );
 
         // Rebase head 3 onto outer head 1 via ForcedAmbiguity path with overflow=true.
         inputs.rebase_provisional(3, &heads_outer, 1, PathKind::ForcedAmbiguity, true);

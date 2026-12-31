@@ -147,8 +147,6 @@ impl TraitFlags {
     pub const UNSAFE: u16 = 1 << 7;
     /// blaze's `#[blaze::sealed]`: no crate but the trait's own implements it.
     pub const SEALED: u16 = 1 << 8;
-    /// The trait is `#[rustc_deny_explicit_impl]` (only builtin impls exist).
-    pub const DENY_EXPLICIT_IMPL: u16 = 1 << 9;
     /// The world could not decide the trait's dyn compatibility (a member or supertrait it did
     /// not read: blaze-typeck dyn_compat.rs `Verdict::Gap`). Neither compatible nor not: a goal
     /// whose answer depends on it stops with [`crate::error::Unsupported::DynUndecided`], never

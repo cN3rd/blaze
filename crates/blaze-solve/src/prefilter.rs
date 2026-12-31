@@ -234,14 +234,6 @@ pub fn impl_head_hash(k: TyKind) -> Option<u64> {
     head(k, true)
 }
 
-/// A single impl-side fingerprint byte (`0` for a wildcard, else `1 + mix(head) % 255`),
-/// allowing callers over portable type tables to compute exact [`Fingerprint`]s without
-/// allocating a [`Portable`] node/list table.
-#[inline]
-pub fn impl_head_byte(k: TyKind) -> u8 {
-    byte(head(k, true))
-}
-
 /// Mixes a child value into an accumulating deep ground-type hash.
 #[inline]
 pub fn mix_deep(acc: u64, v: u64) -> u64 {
@@ -651,7 +643,7 @@ pub fn filter(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32>) {
 #[cfg(test)]
 mod head_byte_tests {
 
-    use super::{Portable, fingerprint_impl, impl_head_byte};
+    use super::{Portable, fingerprint_impl};
     use crate::term::{
         AliasKind, Def, FnPtrHeader, IntTy, List, Mutbl, Rigid, Ty, TyKind, UintTy, ValTy,
     };
@@ -730,7 +722,7 @@ mod head_byte_tests {
                 Portable { nodes: &nodes, lists: &lists },
                 List { start: 0, len: 1 },
             );
-            assert_eq!(fp[0], impl_head_byte(k), "mismatch for node {k:?}");
+            assert_eq!(fp[0], super::byte(super::impl_head_hash(k)), "mismatch for node {k:?}");
         }
     }
 
