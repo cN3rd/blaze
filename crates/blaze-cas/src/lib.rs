@@ -14,6 +14,7 @@
 // #![deny(blaze::discarded_error)]
 #![feature(allocator_ext)]
 #![feature(btreemap_alloc)]
+#![deny(unsafe_code)]
 
 // Round unsigned sizes up without overflowing the numerator, including in const layouts.
 const fn ceil_ratio(size: usize, unit: usize) -> usize {

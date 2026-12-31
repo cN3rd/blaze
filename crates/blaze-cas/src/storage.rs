@@ -13,6 +13,7 @@ pub use blaze_core::{Boot, Extent, LockMode, NoBoot};
 mod every_cut;
 mod executor;
 pub mod fault;
+#[allow(unsafe_code)]
 pub mod standard;
 pub use executor::StorageExecutor;
 pub use executor::StoreIo;

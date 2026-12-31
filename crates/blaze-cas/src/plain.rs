@@ -189,10 +189,13 @@
 
 pub mod settings;
 
+#[allow(unsafe_code)]
 mod arena;
 pub mod bottom;
 mod core;
+#[allow(unsafe_code)]
 mod driven;
+#[allow(unsafe_code)]
 pub mod extent;
 mod extent_directory;
 mod extent_frames;
@@ -200,8 +203,10 @@ pub use extent::{AdmittedExtent, ExtentError, ExtentFamily, ExtentLend, ExtentSp
 #[cfg(test)]
 mod extent_tests;
 mod format;
+#[allow(unsafe_code)]
 mod handle;
 mod image;
+#[allow(unsafe_code)]
 mod lent;
 pub mod par;
 mod sidecar;
