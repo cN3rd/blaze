@@ -942,7 +942,7 @@ impl Layout {
         {
             // A single-scalar enum (such as niche-encoded `Result<(), Error>` where
             // `struct Error(NonZeroI32)` is a plain newtype without `#[repr(transparent)]`, as
-            // in `getrandom 0.3/0.4`'s `extern "Rust"` backend linked against `wasi_rt`'s
+            // in `getrandom 0.3/0.4`'s `extern "Rust"` backend returning
             // `Result<(), NonZeroI32>`, or `Option<FieldlessEnum>`, and any `#[repr(transparent)]`
             // wrapper around one such as `ManuallyDrop<E>`) crosses Rust calls as its one scalar
             // register, matching rustc's `BackendRepr::Scalar` ABI.

@@ -2975,7 +2975,7 @@ mod dir_fd_tests {
 
     /// Codex Round 3 P2 #1 (`fd_fdstat_get` retained rights): `fd_fdstat` returns the exact
     /// retained `rights_base` and `rights_inheriting` on a restricted directory fd, so a guest
-    /// following `wasi_rt::open_under` (`max & dir.rights_inheriting`) succeeds on permitted
+    /// requesting at most `dir.rights_inheriting` succeeds on permitted
     /// children while requesting rights beyond `rights_inheriting` fails with `Errno::NOTCAPABLE`.
     #[test]
     fn fd_fdstat_returns_retained_rights_and_matches_libc_open_under_flow() {
@@ -3009,7 +3009,7 @@ mod dir_fd_tests {
         assert_eq!(dir_stat.rights_base, restricted_base);
         assert_eq!(dir_stat.rights_inheriting, restricted_inheriting);
 
-        // Simulate `wasi_rt::open_under` using the advertised `dir_stat.rights_inheriting`: succeeds!
+        // Request only the advertised `dir_stat.rights_inheriting`.
         let advertised = Open {
             dirflags: 1,
             oflags: 0,

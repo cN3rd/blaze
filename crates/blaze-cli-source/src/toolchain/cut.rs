@@ -39,7 +39,6 @@ const CANONICAL_RELEASE_TARGETS: &[&str] = &[
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc",
-    "wasm64-blaze-wasip1",
 ];
 
 /// Features asked of `sysroot` beyond its default (`panic-unwind`), for sysroot builds.

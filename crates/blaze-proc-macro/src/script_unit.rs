@@ -337,7 +337,7 @@ impl<E: core::fmt::Debug + core::fmt::Display> core::error::Error for DepsDigest
 /// `Cargo.lock`, rules 21 & 60).
 ///
 /// When `wasm_graph` is absent (e.g. native build scripts or minimal toolchains without
-/// `wasm64-blaze-wasip1`) or does not contain a unique side-and-feature match for `script`, falls
+/// a WASI target) or does not contain a unique side-and-feature match for `script`, falls
 /// back to supplementing host `graph` build-deps with lock-pinned (non-path) `Cargo.lock` metadata
 /// so registry/git WASI-only deps still invalidate the digest while unkeyed normal/dev checkout
 /// path files are never read into `UnitGraph`'s sealed `CrateList` (Rule 21: prevents `TwoValues`).
@@ -473,7 +473,7 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
         |id: LockId| lock.packages.get(id.index()).ok_or(DepsDigestError::<E>::InvalidPackage(id));
     let root_package = package(root.package)?;
     {
-        // When the resolved `wasm64-blaze-wasip1` host-unit graph is available and contains a unique
+        // When the resolved WASI host-unit graph is available and contains a unique
         // side-and-feature match for `script` (preferring an exact feature match, else accepting a
         // unique feature superset when WASI target-gated deps unify extra features onto the script's
         // host-feature side), walk its exact build-dependency closure and fold any WASI-added root
@@ -2659,7 +2659,7 @@ mod tests {
     }
 
     #[test]
-    fn script_deps_digest_covers_wasm64_only_lock_closure_deps() {
+    fn script_deps_digest_covers_wasi_only_lock_closure_deps() {
         use blaze_manifest::lock::{Lock, LockId};
         use blaze_unit_graph::{Resolver, Unit, UnitDep, UnitGraph, UnitKind};
 
@@ -2725,7 +2725,7 @@ mod tests {
             .required("digest b");
         assert_ne!(
             d1, d2,
-            "script_deps_digest must change when a wasm64-only transitive locked dep (`errno`) changes"
+            "script_deps_digest must change when a WASI-only transitive locked dep (`errno`) changes"
         );
 
         let mut graph = graph;

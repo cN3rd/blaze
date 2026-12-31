@@ -245,7 +245,7 @@ fn probe_ask_an_unknown_flag_is_refused_by_name() {
         Some(Refused { at: 1, why: Why::Repeated })
     );
     assert!(crate::probe::target_features_list("x86_64-not-a-target").is_none());
-    assert!(crate::probe::target_features_list("wasm64-blaze-wasip1").is_some());
+    assert!(crate::probe::target_features_list("wasm32-wasip1").is_some());
     assert!(matches!(
         classify(&["--print", "cfg", "--target", WASM]),
         Ok(Ask::Print { what: "cfg", target: Some(WASM) })
