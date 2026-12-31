@@ -17,6 +17,7 @@ doctest = false
 [dependencies]
 blaze-compile-stats.workspace = true
 blaze-grant-spec.workspace = true
+blaze-test-args.workspace = true
 arrayvec.workspace = true
 bytemuck = "1"
 crossbeam-utils = "0.8"

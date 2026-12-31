@@ -219,6 +219,7 @@ blaze-ids = { path = "crates/blaze-ids", features = ["serde", "roots"] }
 indicatif = { version = "0.18", default-features = false }
 blaze-compile-stats = { path = "crates/blaze-compile-stats" }
 blaze-grant-spec = { path = "crates/blaze-grant-spec" }
+blaze-test-args = { path = "crates/blaze-test-args" }
 blaze-keyed = { path = "crates/blaze-keyed" }
 blaze-ladder = { path = "crates/blaze-ladder" }
 blaze-launch = { path = "crates/blaze-launch" }

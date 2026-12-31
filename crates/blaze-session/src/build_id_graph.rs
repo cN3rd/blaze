@@ -95,7 +95,7 @@ pub(crate) const SPECS: &[StageSpec] = &[
             "crates/blaze-driver/src/edition.rs",
             "crates/blaze-driver/src/plan_cfg.rs",
             "crates/blaze-cli/src/engine_script_reads.rs",
-            "crates/blaze-cli/src/test_args.rs",
+            "crates/blaze-test-args/src/lib.rs",
             "crates/blaze-cli/src/test_drive.rs",
             "crates/blaze-cli/src/test_loop.rs",
             "crates/blaze-cli/src/test_cache.rs",

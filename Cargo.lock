@@ -1091,6 +1091,7 @@ dependencies = [
  "blaze-scope",
  "blaze-sim",
  "blaze-surface",
+ "blaze-test-args",
  "blaze-tier",
  "blaze-tool-rt",
  "blaze-toolchain",
@@ -1161,6 +1162,13 @@ dependencies = [
  "foldhash",
  "hashbrown",
  "unicode-normalization",
+]
+
+[[package]]
+name = "blaze-test-args"
+version = "0.0.0"
+dependencies = [
+ "blaze-run",
 ]
 
 [[package]]

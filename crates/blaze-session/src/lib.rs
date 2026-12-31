@@ -163,7 +163,7 @@ mod journal_sweep;
 pub(crate) use blaze_cli_inputs::graph_payload;
 mod doctest;
 mod jit_test_runner;
-mod test_args;
+use blaze_test_args as test_args;
 pub mod test_bins;
 mod test_cache;
 pub mod test_drive;

@@ -1,0 +1,15 @@
+[package]
+name = "blaze-test-args"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+blaze-run.workspace = true
+
+[lints]
+workspace = true

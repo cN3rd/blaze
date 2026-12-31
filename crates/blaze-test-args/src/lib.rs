@@ -32,18 +32,18 @@ use blaze_run::report::Format;
 use blaze_run::zygote::{self, PoolError, ProcessMode};
 
 /// A test's bound when `--deadline` is not given (test.md, "One process per test": 60 s).
-pub(crate) const DEFAULT_DEADLINE: Nanos = Nanos(60_000_000_000);
+pub const DEFAULT_DEADLINE: Nanos = Nanos(60_000_000_000);
 
 /// Target-level filter for `blaze test` before `--` (`--lib`, `--doc`, `--test <name>`, `--bin <name>`).
 /// Empty (`!lib && !doc && tests.is_empty() && bins.is_empty()`) selects every test target and
 /// library doctest of the chosen package(s); non-empty selects ONLY the union of the named
 /// target(s) so unchecked sibling targets in the same package are never checked, walked, or built.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct TestTargetFilter<'w> {
-    pub(crate) lib: bool,
-    pub(crate) doc: bool,
-    pub(crate) tests: &'w [&'w str],
-    pub(crate) bins: &'w [&'w str],
+pub struct TestTargetFilter<'w> {
+    pub lib: bool,
+    pub doc: bool,
+    pub tests: &'w [&'w str],
+    pub bins: &'w [&'w str],
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
@@ -51,29 +51,29 @@ const _: () = assert!(core::mem::size_of::<TestTargetFilter<'_>>() == 40);
 
 impl<'w> TestTargetFilter<'w> {
     #[cfg(test)]
-    pub(crate) const ALL: TestTargetFilter<'static> =
+    pub const ALL: TestTargetFilter<'static> =
         TestTargetFilter { lib: false, doc: false, tests: &[], bins: &[] };
 
-    pub(crate) const fn is_empty(self) -> bool {
+    pub const fn is_empty(self) -> bool {
         !self.lib && !self.doc && self.tests.is_empty() && self.bins.is_empty()
     }
 
     /// Whether doctests for selected library crates should run: true by default (when no explicit
     /// target flag narrows the run) or whenever `--doc` is passed. Explicitly passing `--lib`,
     /// `--test <name>`, or `--bin <name>` without `--doc` excludes doctests.
-    pub(crate) const fn include_doctests(self) -> bool {
+    pub const fn include_doctests(self) -> bool {
         self.is_empty() || self.doc
     }
 
     /// Whether ONLY doctests were requested (`--doc` without `--lib`, `--test`, or `--bin`).
-    pub(crate) const fn doc_only(self) -> bool {
+    pub const fn doc_only(self) -> bool {
         self.doc && !self.lib && self.tests.is_empty() && self.bins.is_empty()
     }
 
     /// Single `--bin <name>` tag preserved for `CheckScope::Test::bin` when only one binary target
     /// is asked (no `--lib`, no `--doc`, no `--test`, one `--bin`); `None` otherwise (where
     /// `bin_roots` carries the exact sorted target root paths).
-    pub(crate) const fn single_bin(self) -> Option<&'w str> {
+    pub const fn single_bin(self) -> Option<&'w str> {
         let [bin] = self.bins else { return None };
         if !self.lib && !self.doc && self.tests.is_empty() { Some(*bin) } else { None }
     }
@@ -81,7 +81,7 @@ impl<'w> TestTargetFilter<'w> {
     #[cfg(test)]
     /// Whether a Cargo test target `(kind, name)` (`"lib"`, `"bin"`, `"test"`, `"example"`,
     /// `"bench"`) passes this target filter.
-    pub(crate) fn matches_target(self, kind: &str, name: &str) -> bool {
+    pub fn matches_target(self, kind: &str, name: &str) -> bool {
         if self.is_empty() {
             return true;
         }
@@ -99,7 +99,7 @@ const TAKEN: &str = "FILTER, --exact, --skip, --ignored, --include-ignored, --li
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-pub(crate) enum OutputMode {
+pub enum OutputMode {
     Quiet,
     Show,
     NoCapture,
@@ -107,37 +107,37 @@ pub(crate) enum OutputMode {
 
 /// `blaze test`'s arguments, parsed. Borrows the words (`'w`); the skip list is in `'a`.
 #[derive(Debug)]
-pub(crate) struct TestArgs<'w> {
-    pub(crate) filter: Filter<'w>,
-    pub(crate) skip: Vec<&'w str>,
-    pub(crate) ignored: Ignored,
-    pub(crate) benches: bool,
-    pub(crate) list: bool,
-    pub(crate) format: Format,
+pub struct TestArgs<'w> {
+    pub filter: Filter<'w>,
+    pub skip: Vec<&'w str>,
+    pub ignored: Ignored,
+    pub benches: bool,
+    pub list: bool,
+    pub format: Format,
     /// `--test-threads`: at most this many at once.
-    pub(crate) threads: Option<u32>,
+    pub threads: Option<u32>,
     /// `--nocapture`: one at a time, showing output.
-    pub(crate) nocapture: bool,
+    pub nocapture: bool,
     /// `--show-output`: show output from passing tests.
-    pub(crate) show_output: bool,
-    pub(crate) deadline: Nanos,
+    pub show_output: bool,
+    pub deadline: Nanos,
     /// Whether `--deadline` was explicitly given on the command line (overrides `BLAZE_TEST_TIMEOUT`).
-    pub(crate) deadline_explicit: bool,
+    pub deadline_explicit: bool,
     /// `--fail-fast` / `--no-fail-fast`: whether a failure stops starting queued tests.
-    pub(crate) fail_fast: FailFast,
+    pub fail_fast: FailFast,
     /// Explicitly chosen `--fail-fast` / `--no-fail-fast` after `--`, for cross-checking against
     /// pre-`--` CLI flags.
-    pub(crate) fail_fast_explicit: Option<FailFast>,
+    pub fail_fast_explicit: Option<FailFast>,
     /// Process isolation mode (default: [`ProcessMode::PerTest`]; `BLAZE_TEST_PROCESSES=one` opts out).
-    pub(crate) process_mode: ProcessMode,
+    pub process_mode: ProcessMode,
     /// An explicit nonempty process-mode environment value.
-    pub(crate) explicit_process_mode: bool,
+    pub explicit_process_mode: bool,
     /// Every word, as given: a `harness = false` target's own arguments, in its key.
-    pub(crate) passed: &'w [&'w str],
+    pub passed: &'w [&'w str],
 }
 
 impl TestArgs<'_> {
-    pub(crate) fn output_mode(&self) -> OutputMode {
+    pub fn output_mode(&self) -> OutputMode {
         match (self.nocapture, self.show_output) {
             (true, _) => OutputMode::NoCapture,
             (false, true) => OutputMode::Show,
@@ -147,7 +147,7 @@ impl TestArgs<'_> {
 
     /// The width asked for: `--nocapture` or `BLAZE_TEST_PROCESSES=one` asks for one at a time,
     /// `--test-threads N` for `N`, else nothing (`parse` / `apply_env` refuse conflicting settings).
-    pub(crate) fn asked_width(&self) -> Option<u32> {
+    pub fn asked_width(&self) -> Option<u32> {
         if self.nocapture || (self.explicit_process_mode && self.process_mode == ProcessMode::One) {
             Some(1)
         } else {
@@ -157,7 +157,7 @@ impl TestArgs<'_> {
 
     /// The plan's settings on a machine of `cores` performance cores. The width is
     /// [`zygote::width`]'s, the one rule the test pool uses too.
-    pub(crate) fn config(&self, cores: u32) -> Result<Config<'_>, PoolError> {
+    pub fn config(&self, cores: u32) -> Result<Config<'_>, PoolError> {
         Ok(Config {
             width: zygote::width(cores, self.asked_width())?,
             deadline: self.deadline,
@@ -173,7 +173,7 @@ impl TestArgs<'_> {
 
 /// Why `blaze test`'s arguments were refused. Each names the word and the rule.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum TestWordError<'w> {
+pub enum TestWordError<'w> {
     /// A flag the design does not take: refused by name, never ignored (rule 3).
     NotTaken { flag: &'w str },
     /// A flag that takes a value came last.
@@ -242,7 +242,7 @@ fn value<'w>(
 }
 
 /// `30`, `30s` (seconds) or `500ms`: at least one millisecond.
-pub(crate) fn parse_deadline(text: &str) -> Option<Nanos> {
+pub fn parse_deadline(text: &str) -> Option<Nanos> {
     let (digits, unit) = match (text.strip_suffix("ms"), text.strip_suffix('s')) {
         (Some(digits), _) => (digits, 1_000_000u64),
         (None, Some(digits)) => (digits, 1_000_000_000),
@@ -272,7 +272,7 @@ fn once<'w, T>(
 }
 
 /// Parses the words after `--`, borrowing their text.
-pub(crate) fn parse<'w>(words: &'w [&'w str]) -> Result<TestArgs<'w>, TestWordError<'w>> {
+pub fn parse<'w>(words: &'w [&'w str]) -> Result<TestArgs<'w>, TestWordError<'w>> {
     let mut filter: Option<&'w str> = None;
     let mut exact = false;
     let mut skip = Vec::new();
@@ -392,7 +392,7 @@ pub(crate) fn parse<'w>(words: &'w [&'w str]) -> Result<TestArgs<'w>, TestWordEr
 /// pre-`--` CLI `--fail-fast` / `--no-fail-fast` flags to parsed [`TestArgs`] (Rule 75: read once
 /// at the command edge, never ambiently). Refuses invalid env values and conflicting flags by name
 /// (Rule 3).
-pub(crate) fn apply_env<'w>(
+pub fn apply_env<'w>(
     args: &mut TestArgs<'_>,
     processes_env: Option<&'w str>,
     timeout_env: Option<&'w str>,
