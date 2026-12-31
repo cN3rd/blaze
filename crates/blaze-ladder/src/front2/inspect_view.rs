@@ -109,7 +109,6 @@ fn parse_line_num(s: &str) -> Option<u32> {
 /// Which slice of a target file [`inspect_file_view`] renders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InspectTarget<'a> {
-    WholeFile,
     Lines(LineRange),
     Item(&'a str),
 }
@@ -323,7 +322,6 @@ pub(crate) fn inspect_file_view(
 
     // 2. Resolve target slice (`WholeFile`, `Lines`, or `Item` matching ANY item kind).
     let (view_range, item_filter_for_typeck) = match target {
-        InspectTarget::WholeFile => (LineRange { start: 1, end: total_lines }, None),
         InspectTarget::Lines(r) => (r.clamp(total_lines), None),
         InspectTarget::Item(wanted) => {
             let found = find_outline_item(all_outline.as_slice(), wanted).ok_or(InspectError::ItemNotFound)?;
