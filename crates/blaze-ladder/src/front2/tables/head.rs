@@ -62,9 +62,7 @@
 use blaze_drive::cells::Cell;
 #[cfg(test)]
 use blaze_drive::key::{self, Tool};
-#[cfg(test)]
-use blaze_drive::key::{ABSENT, Key};
-use blaze_drive::key::{Kind, Name};
+use blaze_drive::key::{ABSENT, Key, Kind, Name};
 use blaze_engine::CellId;
 use blaze_ids::ContentId;
 use blaze_ids::id::ItemKey as LibKey;
@@ -527,13 +525,11 @@ impl<'n, S: NamesSource<'n>> ConstValues<'n> for StoreConsts<'_, 'n, S> {
 /// of `c`'s own `Signature` other than the whole head (part 0, [`cell_id`]), so an edit that
 /// moves the value moves the read and one that keeps it (a comment) does not. Its digest is
 /// [`const_value_digest`] of the bits.
-#[cfg(test)]
 pub(crate) fn const_value_cell(c: LibKey) -> CellId {
     CellId { of: signature_name(checker_of(c).0.to_be_bytes()), cell: Cell(CONST_VALUE_PART) }
 }
 
 /// The part of a constant's `Signature` its value is ([`const_value_cell`]).
-#[cfg(test)]
 const CONST_VALUE_PART: [u8; 16] = *b"constant value\0\0";
 
 /// The digest a reader of [`const_value_cell`] records: of the value's bits alone.
@@ -2743,7 +2739,6 @@ pub(crate) trait ConstSource<'n>: HeadSource {
 
 /// The digest seen for each cell of `reads` ([`Frozen::reads`]), from `source`: a head task's
 /// read list (blaze-engine `Done::reads`, each cell named there as a `CellId`).
-#[cfg(test)]
 pub(crate) fn reads_seen<H: HeadSource>(
     reads: &[Want],
     source: &mut H,
@@ -2766,7 +2761,6 @@ const HEAD_NO_TEXT: &str = "blaze head task source: no text, by cell";
 /// One head task's result, in the shape of blaze-engine `Done` (engine.rs): a failed head is a
 /// result too, carrying its typed reason, its `out` [`ABSENT`] and its `defines` and `reads`
 /// empty (invariant 7: its row is the failure).
-#[cfg(test)]
 #[derive(Debug)]
 pub struct HeadDone {
     /// The cell's [`signature_name`] ([`cell_id`]).
@@ -2806,7 +2800,17 @@ pub(crate) fn head_task<'n, N: NamesSource<'n>, H: HeadCells>(
     head_result(source, want, id, key, text.is_some())
 }
 
-#[cfg(test)]
+/// A planned CLI task already has the source key from its physical file's outline.
+/// Checking for the row here lets the producer report a missing definition on either path.
+pub fn head_task_with_key<'n, N: NamesSource<'n>, H: HeadCells>(
+    names: N,
+    source: &mut H,
+    want: Want,
+    key: Key,
+) -> HeadDone {
+    head_result(source, want, cell_id(want), key, names.seeded_text_of(want.key()).is_some())
+}
+
 fn head_result<H: HeadCells>(
     source: &mut H,
     want: Want,
@@ -2837,12 +2841,10 @@ fn head_result<H: HeadCells>(
     }
 }
 
-#[cfg(test)]
 type HeadTaskMade<'a> =
     (ContentId, RecordBytes, CapVec<(Cell, ContentId)>, CapVec<(CellId, ContentId)>);
 
 /// What [`head_task`] made of `want`: its meaning, bytes, defines and sorted reads.
-#[cfg(test)]
 fn head_task_made<'a, H: HeadCells>(
     source: &mut H,
     want: Want,

@@ -6653,7 +6653,6 @@ pub(crate) const EXTENDED_HEAD_MAGIC: [u8; 4] = *b"BZHV";
 /// Version 6 uses byte 26 of each variant row for its non-exhaustive marker.
 /// Version 7 stores the CTFE capability summary in bytes 24–25 of each function row.
 /// Version 8 includes packed legacy capabilities in the same summary.
-#[cfg(test)]
 pub const EXTENDED_HEAD_VERSION: u32 = 8;
 
 /// Self-describing item origin carried in `BZFZ` / `HeadView` so codegen never inverts 128-bit
