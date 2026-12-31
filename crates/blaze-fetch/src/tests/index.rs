@@ -14,7 +14,6 @@
 //! nothing and writes nothing ("rewritten on a warm run"); every run ends ("hang"). The planted
 //! [`IndexPlant::NoValidator`] is caught by counting bytes fetched.
 
-use alloc::alloc::Global;
 use core::fmt::Write as _;
 use std::collections::BTreeMap;
 

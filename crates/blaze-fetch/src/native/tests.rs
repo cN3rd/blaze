@@ -1,7 +1,6 @@
 //! A native input's archive: each trust check refuses its planted fault, and an honest archive
 //! makes a record whose tree is the pin's. Each test flips by the one byte or field it plants.
 
-use alloc::alloc::Global;
 use alloc::vec::Vec;
 use blaze_manifest::native::{Archive, TreePin};
 
