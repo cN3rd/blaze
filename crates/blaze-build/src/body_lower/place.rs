@@ -90,7 +90,7 @@ fn all_fields_trivial(
     no_drop: bool,
     adt_is_copy: Option<&mut dyn FnMut(PTy) -> bool>,
 ) -> Result<bool, BuildError> {
-    { trivial_fields(tys, ty, no_drop, adt_is_copy) }
+    trivial_fields(tys, ty, no_drop, adt_is_copy)
 }
 
 fn trivial_fields(
@@ -575,7 +575,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     pub(super) fn contains_interior_mut(&self, ty: PTy) -> Result<bool, BuildError> {
-        { self.check_interior_mut(ty) }
+        self.check_interior_mut(ty)
     }
 
     fn check_interior_mut(&self, ty: PTy) -> Result<bool, BuildError> {

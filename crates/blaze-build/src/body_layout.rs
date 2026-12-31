@@ -819,26 +819,6 @@ pub(crate) fn build_pre_split_machine(
     Ok((func.into_func(), shape))
 }
 
-#[cfg(test)]
-pub(crate) fn owned_pre_split(
-    air: &LoweredAir,
-    subst: &mut Subst<'_, '_>,
-    adts: &dyn Adts,
-    coroutine: AirCoroutine,
-) -> (VerifiedFunc, blaze_lir::coroutine_machine::MachineShape) {
-    let mut cx = match LowerCx::owned(air, subst, adts, Some(coroutine)) {
-        Ok(cx) => cx,
-        Err(err) => panic!("prepare coroutine lowering: {err:?}"),
-    };
-    let opts = cx.stage_opts();
-    let result = lower_do_machine_to_lir_with_allocator(cx.body, cx.hints, &mut cx, opts);
-    assert!(cx.failure.is_none(), "{:?}", cx.failure);
-    match result {
-        Ok(machine) => machine,
-        Err(err) => panic!("lower coroutine machine: {err:?}"),
-    }
-}
-
 pub(crate) fn build_from_stage_b(
     func: VerifiedFunc,
     refs: Vec<Instance>,

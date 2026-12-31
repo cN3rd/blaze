@@ -376,7 +376,6 @@ struct TestWorld {
     /// What [`Adts::ub_checks`] answers.
     ub: crate::UbChecks,
     fns: alloc::vec::Vec<Fun>,
-    call_report: Option<blaze_typeck::CheckExtrasReport>,
     structs: alloc::vec::Vec<Struct>,
     /// The fns declared `extern "C"`; every other is of the Rust ABI.
     c_abi: alloc::vec::Vec<ItemKey>,
@@ -487,7 +486,6 @@ impl TestWorld {
             // assertions.
             ub: crate::UbChecks::Off,
             fns: alloc::vec::Vec::new(),
-            call_report: None,
             structs: alloc::vec::Vec::new(),
             c_abi: alloc::vec::Vec::new(),
             rust_call: alloc::vec::Vec::new(),

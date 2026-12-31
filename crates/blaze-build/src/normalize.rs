@@ -73,7 +73,7 @@ fn normalize_ground_steps(
     top: PTy,
     facts: &dyn LayoutFacts,
 ) -> Result<(PTy, u32), BuildError> {
-    { normalize_rounds(ground, top, facts) }
+    normalize_rounds(ground, top, facts)
 }
 
 fn normalize_rounds(
