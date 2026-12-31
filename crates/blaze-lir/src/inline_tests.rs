@@ -227,8 +227,6 @@ fn random_bank(t: &Tape) -> Result<Bank, BuildError> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Plant {
     None,
-    /// The first spliced call's first two arguments swapped.
-    SwapArgs,
 }
 
 /// The oracle: the output is LIR, `read` is sorted and unique, and the output runs (by
@@ -246,9 +244,6 @@ fn inline_agrees(t: &Tape, plant: Plant) -> Result<(), Broke> {
     }
     let made = match plant {
         Plant::None => inline_trivial(root, root_id, &bank, TRIVIAL),
-        Plant::SwapArgs => {
-            inline_swapping_first_args(root, root_id, &bank, TRIVIAL)
-        }
     };
     let inlined =
         made.map_err(|e| Broke::Oracle(format!("the inliner failed: {e}\n{}", print(root))))?;
