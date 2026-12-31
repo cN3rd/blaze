@@ -53,15 +53,6 @@ impl CellRead {
     }
 }
 
-/// The reverse entry: `reader` read `cell` of the row's name and saw `saw`. Kept in the read
-/// name's row, so a change finds which readers moved without loading a reader's row.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub struct CellReader {
-    pub reader: Name,
-    pub cell: Cell,
-    pub saw: ContentId,
-}
-
 /// A kind's record refused a cell lookup: its payload is not of the form the kind's
 /// [`CellOf`] reads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

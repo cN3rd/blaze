@@ -128,14 +128,6 @@ fn lasting(unit: &Unit<'_>, why: &Why) -> bool {
     }
 }
 
-/// The finding of a build that cannot fetch (blaze-cli without its `fetch` feature) for `unit`,
-/// whose record the store lacks. Not lasting: a build with the feature fetches it.
-pub fn cannot_fetch(unit: &Unit<'_>) -> Made {
-    let suffix =
-        ": its sources are not in the store, and this build cannot fetch (built without `fetch`)";
-    Made::Failed { message: alloc::format!("{unit}{suffix}"), lasting: false }
-}
-
 #[cfg(test)]
 mod tests {
     use alloc::string::String;
@@ -174,11 +166,6 @@ mod tests {
             Unit::Git { repo: "https://example.test/a.git", commit: Oid([2; 20]), packages: 3 },
         ];
         let index = index(&units);
-        assert!(matches!(
-            super::cannot_fetch(&units[0]),
-            Made::Failed { message, lasting: false }
-                if message.contains("crate serde 1.0.0") && message.contains("cannot fetch")
-        ));
         assert_eq!(unit_of(&[], name(&units[0])), None);
         for (at, unit) in units.iter().enumerate() {
             assert_eq!(

@@ -66,15 +66,9 @@ pub struct Profile {
     pub batches: u32,
     pub steps: u32,
     pub in_place: u32,
-    /// Jobs by how many times they were entered when they settled: 0, 1, 2, 3, 4, 5-8, 9-16,
-    /// more. A cold body's expected count is 1 or 2 (drive.md); a warm one's 1.
-    pub entries_hist: [u32; 8],
     /// The caller's: nanoseconds the coordinator spent in `step`, and workers spent idle.
     pub coordinator_ns: u64,
     pub idle_ns: u64,
-    /// Items by how many conditions they were checked under: 1, 2, 3-4, 5 or more
-    /// (drive.md, "One check covers every configuration").
-    pub conditions_hist: [u32; 4],
     /// The gate (drive.md, "The gate"), the caller's clock: from the request's start to the
     /// program's start and to the verdict; items the gate checked while the program ran.
     pub start_ns: u64,
@@ -83,34 +77,6 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// An item settled under `conditions` conditions.
-    pub fn conditions_seen(&mut self, conditions: u32) {
-        let [one, two, few, more] = &mut self.conditions_hist;
-        let bucket = match conditions {
-            0 | 1 => one,
-            2 => two,
-            3 | 4 => few,
-            _ => more,
-        };
-        *bucket = bucket.saturating_add(1);
-    }
-
-    /// A job settled after `entries` entries.
-    pub fn entries_seen(&mut self, entries: u32) {
-        let [zero, one, two, three, four, eight, sixteen, more] = &mut self.entries_hist;
-        let bucket = match entries {
-            0 => zero,
-            1 => one,
-            2 => two,
-            3 => three,
-            4 => four,
-            5..=8 => eight,
-            9..=16 => sixteen,
-            _ => more,
-        };
-        *bucket = bucket.saturating_add(1);
-    }
-
     pub fn of(&mut self, kind: Kind) -> &mut KindCounts {
         kind.slot_mut(&mut self.kinds)
     }
@@ -131,15 +97,9 @@ impl Profile {
 #[test]
 fn profile_totals_saturate() {
     let mut profile = Profile::default();
-    profile.conditions_hist[3] = u32::MAX;
-    profile.entries_hist[7] = u32::MAX;
-    profile.conditions_seen(5);
-    profile.entries_seen(17);
     profile.of(Kind::Units).entries = u32::MAX;
     profile.of(Kind::Fetch).entries = 1;
     assert_eq!(profile.runs(), u32::MAX);
-    assert_eq!(profile.conditions_hist[3], u32::MAX);
-    assert_eq!(profile.entries_hist[7], u32::MAX);
 }
 
 /// One line per kind with any count, then the store's line: what `blaze` writes to its profile
@@ -207,7 +167,7 @@ impl fmt::Display for Profile {
         )?;
         writeln!(
             f,
-            "schedule     tasks {} batches {} steps {} in place {} coordinator {}.{:03} ms idle {}.{:03} ms; entries 0|1|2|3|4|5-8|9-16|more {:?}",
+            "schedule     tasks {} batches {} steps {} in place {} coordinator {}.{:03} ms idle {}.{:03} ms",
             self.tasks,
             self.batches,
             self.steps,
@@ -216,17 +176,15 @@ impl fmt::Display for Profile {
             micros(self.coordinator_ns) % 1000,
             micros(self.idle_ns) / 1000,
             micros(self.idle_ns) % 1000,
-            self.entries_hist,
         )?;
         writeln!(
             f,
-            "gate         start {}.{:03} ms verdict {}.{:03} ms checked beside {}; items by conditions 1|2|3-4|5+ {:?}",
+            "gate         start {}.{:03} ms verdict {}.{:03} ms checked beside {}",
             micros(self.start_ns) / 1000,
             micros(self.start_ns) % 1000,
             micros(self.verdict_ns) / 1000,
             micros(self.verdict_ns) % 1000,
             self.checked_beside,
-            self.conditions_hist,
         )
     }
 }
