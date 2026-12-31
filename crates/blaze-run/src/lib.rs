@@ -42,7 +42,6 @@ pub mod first_call;
 pub mod head;
 pub mod heat;
 pub mod jit_sched;
-pub mod judge;
 pub mod offer;
 pub mod oscall;
 pub mod parent;
