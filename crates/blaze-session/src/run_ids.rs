@@ -3002,9 +3002,6 @@ impl<'a> ShardTable<'a> {
         }
     }
 
-    fn mounted_count(&self) -> usize {
-        self.slots.iter().filter(|s| s.get().is_some()).count()
-    }
 
     fn body_bytes_of(&self, item: ItemKey) -> Option<&'a [u8]> {
         let shard = lookup_row(self.mount_bucket(body_bucket(item)))??;

@@ -141,11 +141,6 @@ impl Cores {
         !matches!(self.setting, Setting::All)
     }
 
-    /// One of `parts` equal shares of the budget, at least 1: what each of `parts` children
-    /// that run at once gets for parallel work of its own.
-    pub(crate) fn split(&self, parts: usize) -> NonZero<usize> {
-        split(self.budget, parts)
-    }
 
     /// Whether a process with `other` runs work the same way: the same budget at the same
     /// priority (`BLAZE_CORES` unset and `BLAZE_CORES=<the default budget>` agree).

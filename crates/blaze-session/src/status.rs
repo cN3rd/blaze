@@ -159,12 +159,6 @@ pub(crate) enum WaitReason {
     None,
 }
 
-impl WaitReason {
-
-    pub(crate) const fn is_blocked(&self) -> bool {
-        !matches!(self, WaitReason::None)
-    }
-}
 
 /// Progress or frontier wait state of one crate in the left pane.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -530,9 +524,6 @@ pub(crate) struct WorkerDutyTracker {
 impl WorkerDutyTracker {
     pub(crate) const EMPTY: Self = Self { history: [0; MAX_WORKERS], slot_count: 0, samples: 0 };
 
-    pub(crate) const fn new() -> Self {
-        Self::EMPTY
-    }
 
     fn record_slots(&mut self, count: usize, busy: impl Fn(usize) -> bool) {
         if count == 0 {

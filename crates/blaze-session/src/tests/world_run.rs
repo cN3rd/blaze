@@ -313,20 +313,7 @@ impl World {
         CheckSaid { status: checked.status, findings, words, noted: noted(&self.io) }
     }
 
-    /// This world with the bytes `bytes` written at `path` of the checkout (a file that is not
-    /// text, which [`World::file`] cannot write).
-    pub(super) fn bytes(self, path: &str, bytes: &[u8]) -> World {
-        let destination = self.io.root().join(path);
-        std::fs::create_dir_all(destination.parent().expect("a file has a parent")).expect("create fixture directory");
-        std::fs::write(destination, bytes).expect("write fixture bytes");
-        self
-    }
 
-    /// The world's machine: for a test that drives the command itself (the views a person or
-    /// an agent reads) and asks the records with [`noted`].
-    pub(super) fn io(&self) -> &TestWorld {
-        &self.io
-    }
 
     /// THE GATE of fn `function` of `path` (a top-level fn in ZIR's outline), after
     /// [`World::check`]: its verdict in the engine's stored answer, read as the run path reads
@@ -645,9 +632,6 @@ const F: BodyId = BodyId([2; 32]);
 /// The checker key a refusal names in [`TwoCalls`].
 const F_KEY: ItemKey = ItemKey(0xf);
 
-fn alloc() -> std::alloc::Global {
-    std::alloc::Global
-}
 
 /// `fn main() { loop {} }` as its LIR: an entry block that jumps to a block that jumps to
 /// itself.
