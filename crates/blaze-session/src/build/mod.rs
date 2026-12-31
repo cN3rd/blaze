@@ -605,7 +605,17 @@ fn run_walk_and_completeness<'r, 'f, 'n, 'm>(
     let completeness_error = |shown| box_err(ExportCliError::Completeness { shown });
     let drain_all_target_bodies = defer_target_bodies
         && matches!(demand, crate::engine_check::CheckDemand::AllWorkspaceBodies);
+    let clock = std::time::Instant::now();
+    let spans = crate::engine_times::SpanTimes::new();
+    let dispatch = spans.dispatch();
+    let subscriber = tracing::dispatcher::set_default(&dispatch);
     let walk_result = run_export_walk_phase(walk_inputs, walk_state);
+    drop(subscriber);
+    let walk_result = walk_result.map(|_| {
+        let (start, end) =
+            spans.take("compile_walk", &clock).expect("compile timing subscriber installed");
+        end.saturating_sub(start)
+    });
     let mut drain = completeness::Drain {
         root: walk_inputs.root,
         crates: walk_inputs.crates,

@@ -1,8 +1,7 @@
-//! Where an `engine-check` phase's time went (rule 16: the profile names it): each phase's wall,
-//! the summed time of its tasks each timed on its worker, the merge and the put, and its five
-//! slowest tasks by name; per stage the totals. Wanted after the first engine run over tempo's
-//! workspace (tag g105938: 95 s of wall and 360 s of CPU for the names, with no row saying which
-//! phase or crate took it).
+//! Where an `engine-check` phase's time went: a tracing subscriber measures phase, merge and put
+//! spans, while bounded plain counters retain task duration, concurrency and critical-path facts.
+//! The profile prints each phase's wall, summed task time and five slowest tasks by name, plus
+//! per-stage totals.
 //!
 //! Scripts and Names record worker start and end on the same monotonic clock. Stage wall
 //! spans the first start through the last end. Time spent together is the intersection of
@@ -34,6 +33,9 @@ use blaze_drive::Name;
 use blaze_engine::{Phase, STAGES, SVec, Stage};
 
 use blaze_cli_store_ops::util::{adjacent_runs, metric};
+
+mod spans;
+pub use spans::SpanTimes;
 
 /// How many of a phase's slowest tasks the profile names.
 pub const SLOWEST: usize = 5;

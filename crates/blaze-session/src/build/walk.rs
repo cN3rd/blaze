@@ -2406,6 +2406,8 @@ pub(super) fn stage_export_walk(
     let mut serial_made_buf = body_ids::EntryBuffer::new();
     let failures = WalkFailureCollector::new();
     let walk_began = inputs.phases.now();
+    let compile_span = tracing::info_span!(target: "blaze::phase", "compile_walk");
+    let _entered_compile = compile_span.enter();
     // A multi-item handoff already paid for the shared front. Let deferred
     // checks and ready instances share workers from the first wide frontier.
     let staged = inputs.shared_front.typed_len() >= EXPORT_PAR_MIN_MISSES;

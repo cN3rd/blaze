@@ -12,6 +12,8 @@ repository.workspace = true
 blaze-cli-store-ops.workspace = true
 blaze-drive.workspace = true
 blaze-engine.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

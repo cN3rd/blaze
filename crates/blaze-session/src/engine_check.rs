@@ -9827,6 +9827,7 @@ fn checking<'f, 's: 'f>(
     // Each phase's wall, its tasks' times, its merge and its put (engine_times.rs).
     let clock = &request_clock;
     let mut times = made_boxed(|| crate::engine_times::Times::new());
+    let span_times = crate::engine_times::SpanTimes::new();
     let mut phase_times = std::vec::Vec::new();
     // The request's frozen heads, counted at the Bodies phase's merge (engine_seeds.rs).
     // Boxed ([`made_boxed`]): 2.1 KiB by value (wave-1119 t59), unboxed into `Checked` at the end.
@@ -10099,6 +10100,7 @@ fn checking<'f, 's: 'f>(
             pool: &mut *pool,
             buffers: &mut buffers,
             times: &mut *times,
+            span_times: &span_times,
             ledger: &mut *ledger,
             ran: &mut ran,
             phase_times: &mut phase_times,
@@ -10110,6 +10112,8 @@ fn checking<'f, 's: 'f>(
             upstream: &mut upstream,
             resplit_sidecars: resplit_sidecars.as_slice(),
         });
+        let dispatch = span_times.dispatch();
+        let _subscriber = tracing::dispatcher::set_default(&dispatch);
         let drove = match driving.parts() {
             Ok((mut engine, why)) => {
                 if opts.status.every.is_none() && live.is_none() {
@@ -10933,7 +10937,8 @@ fn checking<'f, 's: 'f>(
                 },
             }
         };
-        crate::engine_times::write(&phase_times, &accounts, workers, &label, &mut text)
+        span_times
+            .write(&phase_times, &accounts, workers, &label, &mut text)
             .map_err(profile_full)?;
         ledger.write(&mut text);
         // Each stage's tasks, times and memory, by the status's printer (engine_status.rs).
@@ -11963,6 +11968,7 @@ struct Drive<'d, 'f, 's, 'w, 'm> {
     pool: &'d mut Workers<'w>,
     buffers: &'d mut SVec<Buffer>,
     times: &'d mut crate::engine_times::Times,
+    span_times: &'d crate::engine_times::SpanTimes,
     ledger: &'d mut crate::engine_store::Ledger,
     ran: &'d mut GuardedVec<(Phase, u32, u32)>,
     phase_times: &'d mut std::vec::Vec<crate::engine_times::PhaseTime>,
@@ -13893,6 +13899,8 @@ where
     }
     let mark = board.phase_began(phase.stage, entered.len() as u64, board.now(clock));
     let began = std::time::Instant::now();
+    let phase_span = tracing::info_span!(target: "blaze::phase", "phase", stage = ?phase.stage, wave = phase.wave);
+    let entered_phase = phase_span.enter();
     rq.times.coordinator(
         Coordinator::Planning,
         ns(planning.duration_since(*clock)),
@@ -14006,7 +14014,11 @@ where
             }
         }
     }
-    let merging = std::time::Instant::now();
+    drop(entered_phase);
+    let (phase_begin, phase_end) =
+        rq.span_times.take("phase", clock).expect("phase timing subscriber installed");
+    let merge_span = tracing::info_span!(target: "blaze::phase", "merge", stage = ?phase.stage);
+    let entered_merge = merge_span.enter();
     let merge_op = board.enter_coordinator(CoordinatorOp::Merge, board.now(clock));
     if mixed.is_some() {
         engine.merge_tasks(phase, &mut *rq.buffers)?;
@@ -14014,15 +14026,18 @@ where
         engine.merge(&mut *rq.buffers)?;
     }
     drop(merge_op);
-    let merge = ns(merging.elapsed());
-    let merged_from = ns(merging.duration_since(*clock));
+    drop(entered_merge);
+    let (merged_from, merged_to) =
+        rq.span_times.take("merge", clock).expect("merge timing subscriber installed");
+    let merge = merged_to.saturating_sub(merged_from);
     rq.times.coordinator(Coordinator::Merge, merged_from, merged_from.saturating_add(merge));
     let count = u32::try_from(entered.len()).unwrap_or(u32::MAX);
     // Every phase's names and tables tasks, for the read grains' facts (`grains_from`).
     rq.bodies.note_entered(entered.iter().map(|task| task.planned.name));
     rq.ran.push((phase, 0, count));
     // The phase's records to the store, sorted by key, before the next phase reads them.
-    let putting = std::time::Instant::now();
+    let put_span = tracing::info_span!(target: "blaze::phase", "put", stage = ?phase.stage);
+    let entered_put = put_span.enter();
     let put_op = board.enter_coordinator(CoordinatorOp::PutPhase, board.now(clock));
     let wave = Publication::Wave { engine, reads: read.counts(), heads_once: heads_once.as_mut() };
     put_phase(rq, store, records, phase.stage, &entered, phase_facts.as_ref(), wave)?;
@@ -14030,18 +14045,16 @@ where
     if phase.stage == Stage::Lints && !engine.has_pending_stage(Stage::Lints) {
         rq.lints.release_priors();
     }
-    let folding = std::time::Instant::now();
-    rq.times.coordinator(
-        Coordinator::Put,
-        ns(putting.duration_since(*clock)),
-        ns(folding.duration_since(*clock)),
-    );
+    drop(entered_put);
+    let (put_from, put_to) =
+        rq.span_times.take("put", clock).expect("put timing subscriber installed");
+    rq.times.coordinator(Coordinator::Put, put_from, put_to);
     rq.phase_times.push(rq.times.fold(
         phase,
-        ns(began.duration_since(*clock)),
-        ns(merging.duration_since(*clock)),
+        phase_begin,
+        phase_end,
         merge,
-        ns(folding.duration_since(putting)),
+        put_to.saturating_sub(put_from),
     ));
     drop(put_op);
     *rq.active = None;
@@ -16979,7 +16992,8 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     let env = rq.env;
     let clock_value = rq.clock;
     let clock = &clock_value;
-    let began = clock.elapsed();
+    let ready_span = tracing::info_span!(target: "blaze::phase", "ready_phase");
+    let entered_ready = ready_span.enter();
     let of_kind = |kind: Kind| {
         let mut out: SVec<Task> = SVec::new();
         out.extend(tasks.iter().filter(|task| task.planned.name.kind == kind).copied());
@@ -17284,8 +17298,10 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
             rq.ran.push((Phase::new(stage, 0), 0, count));
         }
     }
-    let ended = clock.elapsed();
-    rq.phase_times.push(rq.times.fold(Phase::new(Stage::Bodies, 0), ns(began), ns(ended), 0, 0));
+    drop(entered_ready);
+    let (began, ended) =
+        rq.span_times.take("ready_phase", clock).expect("ready timing subscriber installed");
+    rq.phase_times.push(rq.times.fold(Phase::new(Stage::Bodies, 0), began, ended, 0, 0));
     let facts = ReadyFacts {
         woke,
         entering: u32::try_from(names.len()).unwrap_or(u32::MAX),

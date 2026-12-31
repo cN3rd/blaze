@@ -1,7 +1,9 @@
-//! Bounded top-N slowest and largest compiled function statistics (Rule 18, Rule 30).
+//! Bounded top-N slowest and largest compiled function counters (Rule 18, Rule 30).
 //!
 //! One home shared by `engine_export.rs` (`blaze build`), `run_parent.rs` (`blaze run`), and
 //! `phases.rs` (`.blaze/start.txt` and `--stats`).
+//! The whole compile walk is timed by a tracing span; these per-function size and phase samples
+//! remain plain bounded counters rather than a tracing span per compiled function.
 
 use core::fmt::{self, Write as _};
 use core::time::Duration;
