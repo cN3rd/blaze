@@ -87,12 +87,6 @@ impl<'h, H, Req, Ans, const N: usize> RecordHandler<'h, H, Req, Ans, N> {
         self.inner
     }
 
-    /// Mutably borrows the wrapped inner handler.
-    #[inline]
-    pub fn inner_mut(&mut self) -> &mut H {
-        self.inner
-    }
-
     /// Consumes the recorder and returns the recorded entries vector.
     #[inline]
     pub fn into_entries(self) -> ArrayVec<TranscriptEntry<Req, Ans>, N> {

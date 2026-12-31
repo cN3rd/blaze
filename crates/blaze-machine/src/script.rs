@@ -124,12 +124,6 @@ impl<Req, Ans, const N: usize> Script<Req, Ans, N> {
         Ok(())
     }
 
-    /// Number of steps executed so far.
-    #[inline]
-    pub const fn steps_run(&self) -> usize {
-        self.cursor
-    }
-
     /// Number of steps dropped due to exceeding inline capacity `N`.
     #[inline]
     pub const fn overflowed(&self) -> usize {

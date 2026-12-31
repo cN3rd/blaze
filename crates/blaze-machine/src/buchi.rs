@@ -220,10 +220,7 @@ impl LassoCounterexample {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct LivenessProof {
     states_explored: u16,
-    blue_visits: u16,
-    red_visits: u16,
     request_states_monitored: u16,
-    accepting_states_count: u16,
     fairness_rules_count: u16,
 }
 
@@ -234,23 +231,8 @@ impl LivenessProof {
     }
 
     #[inline]
-    pub const fn blue_visits(&self) -> u16 {
-        self.blue_visits
-    }
-
-    #[inline]
-    pub const fn red_visits(&self) -> u16 {
-        self.red_visits
-    }
-
-    #[inline]
     pub const fn request_states_monitored(&self) -> u16 {
         self.request_states_monitored
-    }
-
-    #[inline]
-    pub const fn accepting_states_count(&self) -> u16 {
-        self.accepting_states_count
     }
 
     #[inline]
@@ -390,7 +372,6 @@ struct LivenessInputs {
     is_accepting: [bool; MAX_GRAPH_STATES],
     is_request: [bool; MAX_GRAPH_STATES],
     weak_fair_escape: [bool; MAX_GRAPH_STATES],
-    accepting_states_count: u16,
     fairness_rules_count: u16,
 }
 
@@ -403,11 +384,12 @@ fn validate_inputs(
     let n = graph.states.len();
     let accepting = spec.accepting_states.len();
     let fairness = spec.fairness.len();
-    let (Ok(accepting_states_count), Ok(fairness_rules_count)) =
-        (u16::try_from(accepting), u16::try_from(fairness))
-    else {
+    let Ok(fairness_rules_count) = u16::try_from(fairness) else {
         return Err(BuchiError::SpecCountOverflow { accepting, fairness });
     };
+    if u16::try_from(accepting).is_err() {
+        return Err(BuchiError::SpecCountOverflow { accepting, fairness });
+    }
     if n > MAX_GRAPH_STATES {
         return Err(BuchiError::TooManyStates { count: n, max: MAX_GRAPH_STATES });
     }
@@ -490,7 +472,6 @@ fn validate_inputs(
         is_accepting,
         is_request,
         weak_fair_escape,
-        accepting_states_count,
         fairness_rules_count,
     })
 }
@@ -508,7 +489,6 @@ fn verify_liveness(
         is_accepting,
         is_request,
         weak_fair_escape,
-        accepting_states_count,
         fairness_rules_count,
     } = validate_inputs(graph, spec, terminal_states, use_fairness)?;
 
@@ -651,9 +631,6 @@ fn verify_liveness(
     let mut on_blue_stack = [false; MAX_GRAPH_STATES];
     let mut red_visited = [false; MAX_GRAPH_STATES];
 
-    let mut blue_visits: u16 = 0;
-    let mut red_visits: u16 = 0;
-
     // Explicit iterative stacks: `(state_idx, next_edge_idx)` (zero recursion!).
     let mut blue_stack: ArrayVec<(u16, usize), MAX_GRAPH_STATES> = ArrayVec::new();
     let mut red_stack: ArrayVec<(u16, usize), MAX_GRAPH_STATES> = ArrayVec::new();
@@ -666,7 +643,6 @@ fn verify_liveness(
             continue;
         }
         mark(&mut on_blue_stack, root)?;
-        blue_visits = blue_visits.saturating_add(1);
         blue_stack.try_push((dense_index(root)?, 0)).map_err(witness_full)?;
 
         while let Some(&(u_u16, edge_cursor)) = blue_stack.last() {
@@ -691,7 +667,6 @@ fn verify_liveness(
                 if mark(&mut blue_visited, v)? {
                     blue_stack.as_mut_slice().last_mut().ok_or(WitnessLimit)?.1 = next_cursor;
                     mark(&mut on_blue_stack, v)?;
-                    blue_visits = blue_visits.saturating_add(1);
                     blue_stack.try_push((dense_index(v)?, 0)).map_err(witness_full)?;
                     advanced = true;
                     break;
@@ -746,7 +721,6 @@ fn verify_liveness(
                         }
                         if mark(&mut red_visited, v)? {
                             red_stack.as_mut_slice().last_mut().ok_or(WitnessLimit)?.1 = r_next;
-                            red_visits = red_visits.saturating_add(1);
                             red_stack.try_push((dense_index(v)?, 0)).map_err(witness_full)?;
                             r_advanced = true;
                             break;
@@ -767,10 +741,7 @@ fn verify_liveness(
 
     Ok(LivenessProof {
         states_explored,
-        blue_visits,
-        red_visits,
         request_states_monitored: request_monitored,
-        accepting_states_count,
         fairness_rules_count: if use_fairness { fairness_rules_count } else { 0 },
     })
 }

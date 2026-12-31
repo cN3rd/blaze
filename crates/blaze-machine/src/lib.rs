@@ -978,16 +978,6 @@ impl<S, R, Out, Ctx, StepF, CancelF> FnDoWorkflow<S, R, Out, Ctx, StepF, CancelF
     pub const fn state(&self) -> &S {
         &self.state
     }
-
-    #[inline]
-    pub fn state_mut(&mut self) -> &mut S {
-        &mut self.state
-    }
-
-    #[inline]
-    pub fn into_state(self) -> S {
-        self.state
-    }
 }
 
 impl<S, R, Out, Ctx, StepF, CancelF> DoWorkflow<Ctx>

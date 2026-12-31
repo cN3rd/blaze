@@ -206,12 +206,6 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
         self.first.is_some()
     }
 
-    /// Returns `true` if the second branch is still active.
-    #[inline]
-    pub const fn second_active(&self) -> bool {
-        self.second.is_some()
-    }
-
     /// Cancels any still-active branches externally at `now_us` (consuming `self` linearly).
 
     pub fn cancel_all(
@@ -373,24 +367,5 @@ impl<A: RaceBranch, B: RaceBranch> Race<A, B> {
     #[inline]
     pub fn into_verified(self, grace: GraceBudget) -> VerifiedRace<A, B> {
         VerifiedRace::new(self.first, self.second, grace)
-    }
-
-    /// Drives this [`Race<A, B>`] deterministically over `schedule` with exact-microsecond
-    /// linear cancellation on verified win.
-
-    #[inline]
-    pub fn drive_verified<VF, VS>(
-        self,
-        grace: GraceBudget,
-        schedule: &[(RaceSlot, u64)],
-        verify_first: VF,
-        verify_second: VS,
-        max_steps: u32,
-    ) -> RaceVerdict<A::Output, B::Output, A::Error, B::Error, A::CancelReceipt, B::CancelReceipt>
-    where
-        VF: FnMut(&A::Output) -> bool,
-        VS: FnMut(&B::Output) -> bool,
-    {
-        self.into_verified(grace).drive_schedule(schedule, verify_first, verify_second, max_steps)
     }
 }

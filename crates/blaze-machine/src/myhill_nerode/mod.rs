@@ -182,14 +182,6 @@ impl StateEquivalenceMap {
     pub fn entries(&self) -> &[StateMappingEntry] {
         self.entries.as_slice()
     }
-
-    /// Original [`StateId`]s belonging to `class`, in declaration order.
-    pub fn class_members(&self, class: StateId) -> impl Iterator<Item = StateId> + '_ {
-        self.entries()
-            .iter()
-            .filter(move |entry| entry.minimized == Some(class))
-            .map(|entry| entry.original)
-    }
 }
 
 /// Owned canonical minimized machine graph directly convertible back into a [`MachineGraph`].
