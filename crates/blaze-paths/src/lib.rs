@@ -522,31 +522,6 @@ pub fn split_parent(path: &str) -> Option<(&str, &str)> {
     Some((parent, file))
 }
 
-/// Strips a leading absolute root prefix from `path`, accepting POSIX `/` and Windows drive roots
-/// (`C:\...` or `C:/...`). Rejects controls and paths over 4096 bytes.
-/// This is a lexical root test. Callers must validate `.` and `..` in the
-/// returned suffix before joining it, e.g. via [`ConstPath::try_join`].
-pub fn strip_absolute_prefix(path: &str) -> Option<&str> {
-    if !valid_host_text(path) {
-        return None;
-    }
-    if let Some(rest) = path.strip_prefix('/') {
-        if !cfg!(windows) {
-            return Some(rest.trim_start_matches('/'));
-        }
-        // Do not turn a UNC or device namespace into a local path.
-        if let Some(host) = rest.strip_prefix(['/', '\\']) {
-            if !host.is_empty() && !host.starts_with(['/', '\\']) {
-                return None;
-            }
-        }
-        let tail = rest.trim_start_matches(['/', '\\']);
-        return valid_windows_tail(tail).then_some(tail);
-    }
-    let tail = after_drive(path)?.trim_start_matches(['/', '\\']);
-    valid_windows_tail(tail).then_some(tail)
-}
-
 /// Returns the separator to use when appending a name. Backslashes in absolute
 /// POSIX paths are literal filename characters on Unix.
 pub fn preferred_sep(path: &str) -> char {
@@ -649,7 +624,6 @@ mod tests {
         extern crate alloc;
         let deep = "/x".repeat(HOST_PATH_BYTES / 2);
         assert!(split_parent(&deep).is_some());
-        assert!(strip_absolute_prefix(&deep).is_some());
         let oversized = alloc::format!("{deep}a");
         for raw in [
             oversized.as_str(),
@@ -662,7 +636,6 @@ mod tests {
             r"C:relative\leaf",
         ] {
             assert_eq!(split_parent(raw), None);
-            assert_eq!(strip_absolute_prefix(raw), None);
         }
         for raw in [
             r"\\server\share\..\leaf",
@@ -673,13 +646,7 @@ mod tests {
         ] {
             assert_eq!(split_parent(raw), None);
         }
-        // HomeRoot needs to distinguish a dotted absolute path from a relative one.
-        assert_eq!(strip_absolute_prefix("/a/../b"), Some("a/../b"));
         assert_eq!(split_parent("/a/..hidden/b"), Some(("/a/..hidden", "b")));
-        if cfg!(windows) {
-            assert_eq!(strip_absolute_prefix("//server/share/leaf"), None);
-            assert_eq!(strip_absolute_prefix(r"/\?\C:\leaf"), None);
-        }
     }
 
     #[test]
@@ -772,7 +739,6 @@ mod tests {
         if !cfg!(windows) {
             assert_eq!(split_parent(r"/a/b\c"), Some(("/a", r"b\c")));
             assert_eq!(preferred_sep(r"/a/b\c"), '/');
-            assert_eq!(strip_absolute_prefix(r"//\leaf"), Some(r"\leaf"));
         }
         assert_eq!(split_parent("/opt/blaze/bin/blaze"), Some(("/opt/blaze/bin", "blaze")));
         assert_eq!(
@@ -781,17 +747,6 @@ mod tests {
         );
         assert_eq!(split_parent("blaze.exe"), None);
         assert_eq!(split_parent(r"C:\Users\alice\"), None);
-
-        assert_eq!(strip_absolute_prefix("/Users/alice"), Some("Users/alice"));
-        assert_eq!(strip_absolute_prefix("///é"), Some("é"));
-        assert_eq!(strip_absolute_prefix(r"C:\\/é"), Some("é"));
-        assert_eq!(strip_absolute_prefix("/a\0/b"), None);
-        assert_eq!(strip_absolute_prefix(r"\\server\share"), None);
-        assert_eq!(strip_absolute_prefix(r"\\?\C:\file"), None);
-        assert_eq!(strip_absolute_prefix(r"C:\Users\alice"), Some(r"Users\alice"));
-        assert_eq!(strip_absolute_prefix("D:/work/repo"), Some("work/repo"));
-        assert_eq!(strip_absolute_prefix("relative/path"), None);
-        assert_eq!(strip_absolute_prefix("C:relative"), None);
 
         assert_eq!(preferred_sep(r"C:\Users\alice"), '\\');
         assert_eq!(preferred_sep("/Users/alice"), '/');
