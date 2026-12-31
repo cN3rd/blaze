@@ -162,11 +162,6 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-#[cfg(test)]
-fn a() -> std::alloc::Global {
-    std::alloc::Global
-}
-
 fn input(
     name: &'static str,
     root: &'static str,
