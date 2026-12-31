@@ -1,7 +1,6 @@
 //! Dispatch a `#[blaze::test]` from its resolved signature, before planning a run.
 
 use crate::TestId;
-use crate::plan::{Asked, ShouldPanic};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UnifiedTestKind {
@@ -25,13 +24,6 @@ impl UnifiedTestKind {
         match self {
             Self::Property | Self::SimDst => true,
             Self::Unit | Self::Bench => false,
-        }
-    }
-
-    pub const fn is_sim_dst(self) -> bool {
-        match self {
-            Self::SimDst => true,
-            Self::Unit | Self::Property | Self::Bench => false,
         }
     }
 
@@ -59,22 +51,6 @@ impl TestSignatureFacts {
         uses_bench_cap: false,
         error_union_variants: 0,
     };
-
-    pub const fn with_typed_inputs(self) -> Self {
-        Self { has_typed_inputs: true, ..self }
-    }
-
-    pub const fn with_sim_cap(self) -> Self {
-        Self { uses_sim_cap: true, ..self }
-    }
-
-    pub const fn with_bench_cap(self) -> Self {
-        Self { uses_bench_cap: true, ..self }
-    }
-
-    pub const fn with_error_union_variants(self, error_union_variants: usize) -> Self {
-        Self { error_union_variants, ..self }
-    }
 }
 
 pub const fn classify_test_entry(facts: TestSignatureFacts) -> UnifiedTestKind {
@@ -128,18 +104,6 @@ pub struct UnifiedDispatch {
     facts: TestSignatureFacts,
     fault_sweep: FaultSweepPlan,
     shrink_runs: u32,
-    require_full_fault_recovery: bool,
-}
-
-/// Sweep facts supplied by a driver, with coverage measured per variant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UnifiedSimSummary {
-    pub error_union_variants: usize,
-    pub shrink_runs: u32,
-    pub require_full_recovery: bool,
-    pub passed: bool,
-    pub all_variants_injected: bool,
-    pub all_variants_recovered: bool,
 }
 
 /// Why a sweep cannot certify a pass for the running test.
@@ -176,27 +140,6 @@ impl UnifiedSimRun {
     pub(crate) fn new(plan_id: u64, test: TestId, dispatch: UnifiedDispatch, run_seq: u64) -> Self {
         Self { plan_id, test, dispatch, run_seq }
     }
-
-    /// Validate the summary against the policy selected at run start.
-    pub fn complete_with_summary(self, summary: UnifiedSimSummary) -> UnifiedSimEvidence {
-        let dispatch = self.dispatch;
-        let outcome = if summary.error_union_variants == 0
-            || summary.error_union_variants != dispatch.fault_sweep_variants()
-            || summary.shrink_runs != dispatch.shrink_runs()
-            || summary.require_full_recovery != dispatch.require_full_fault_recovery()
-        {
-            Err(UnifiedSimRejection::WrongDispatch)
-        } else if !summary.all_variants_injected {
-            Err(UnifiedSimRejection::IncompleteCoverage)
-        } else if summary.require_full_recovery && !summary.all_variants_recovered {
-            Err(UnifiedSimRejection::IncompleteRecovery)
-        } else if !summary.passed {
-            Err(UnifiedSimRejection::SweepFailed)
-        } else {
-            Ok(())
-        };
-        UnifiedSimEvidence { run: self, outcome }
-    }
 }
 
 impl UnifiedSimEvidence {
@@ -225,7 +168,6 @@ impl UnifiedDispatch {
             facts,
             fault_sweep,
             shrink_runs: if kind.uses_shrinker() { Self::DEFAULT_SHRINK_RUNS } else { 0 },
-            require_full_fault_recovery: fault_sweep.is_enabled(),
         }
     }
 
@@ -247,44 +189,5 @@ impl UnifiedDispatch {
 
     pub const fn shrink_runs(&self) -> u32 {
         self.shrink_runs
-    }
-
-    pub const fn require_full_fault_recovery(&self) -> bool {
-        self.require_full_fault_recovery
-    }
-
-    pub const fn with_shrink_runs(self, shrink_runs: u32) -> Self {
-        Self { shrink_runs: if self.kind.uses_shrinker() { shrink_runs } else { 0 }, ..self }
-    }
-
-    pub const fn with_require_full_recovery(self, require: bool) -> Self {
-        Self { require_full_fault_recovery: require && self.fault_sweep.is_enabled(), ..self }
-    }
-
-    pub const fn fault_sweep_variants(self) -> usize {
-        self.fault_sweep.variant_count()
-    }
-
-    pub const fn to_asked<'r>(
-        &self,
-        path: &'r str,
-        ignore: Option<&'r str>,
-        should_panic: ShouldPanic<'r>,
-    ) -> Asked<'r> {
-        Asked { test: self.test, path, ignore, should_panic, bench: self.kind.is_bench() }
-    }
-
-    /// Compare the two shared fields. The derived equality on TestId is not const.
-    pub const fn matches_asked(&self, asked: &Asked<'_>) -> bool {
-        let mut left = self.test.0.as_slice();
-        let mut right = asked.test.0.as_slice();
-        while let ([a, rest_a @ ..], [b, rest_b @ ..]) = (left, right) {
-            if *a != *b {
-                return false;
-            }
-            left = rest_a;
-            right = rest_b;
-        }
-        self.kind.is_bench() == asked.bench
     }
 }

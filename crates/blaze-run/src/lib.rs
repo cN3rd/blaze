@@ -106,7 +106,7 @@ pub use blaze_code::{CodeId, InstanceKey};
 pub use unified::{
     FaultSweepPlan, TestSignatureFacts, UnifiedDispatch, UnifiedSimEvidence, UnifiedSimOutcome,
     UnifiedSimRejection, UnifiedSimRejection as UnifiedSimCheckError, UnifiedSimRun,
-    UnifiedSimSummary, UnifiedTestKind, classify_test_entry,
+    UnifiedTestKind, classify_test_entry,
 };
 
 /// A code record in the store, by its key: what the control thread reads, places and publishes.
