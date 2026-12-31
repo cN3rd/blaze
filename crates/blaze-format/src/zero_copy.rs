@@ -213,7 +213,6 @@ pub struct ZeroCopySlice<'a, T: FlatPod> {
 
 impl<'a, T: FlatPod> ZeroCopySlice<'a, T> {
     /// For a column of an existing record whose own header defines its schema.
-    /// For a standalone section directory use [`FlatSectionDir::section`].
     pub fn from_bytes(bytes: &'a [u8], offset: usize, count: usize) -> Result<Self, ZeroCopyError> {
         let end = end_of(offset, count, T::SIZE)?;
         if offset > bytes.len() {
@@ -377,13 +376,12 @@ const COLUMNS: &[(u16, usize)] = &[
 ];
 
 #[derive(Clone, Copy, Debug)]
-pub struct FlatSectionDir<'a> {
-    bytes: &'a [u8],
+pub struct FlatSectionDir {
     header_end: usize,
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<FlatSectionDir<'static>>() == 24);
+const _: () = assert!(size_of::<FlatSectionDir>() == 8);
 
 fn length_overflow(_: core::num::TryFromIntError) -> ZeroCopyError {
     LengthOverflow
@@ -415,12 +413,8 @@ impl<'a> CheckedSection<'a> {
     }
 }
 
-impl<'a> FlatSectionDir<'a> {
-    pub fn from_bytes(bytes: &'a [u8], magic: [u8; 8]) -> Result<Self, ZeroCopyError> {
-        Self::scan(bytes, magic, &mut [])
-    }
-
-    fn scan(
+impl FlatSectionDir {
+    fn scan<'a>(
         bytes: &'a [u8],
         magic: [u8; 8],
         columns: &mut [Option<CheckedSection<'a>>],
@@ -466,24 +460,11 @@ impl<'a> FlatSectionDir<'a> {
         if next != bytes.len() {
             return Err(TrailingBytes);
         }
-        Ok(Self { bytes, header_end })
+        Ok(Self { header_end })
     }
 
     pub fn len(&self) -> usize {
         (self.header_end - HEADER) / ENTRY
-    }
-    pub fn is_empty(&self) -> bool {
-        self.header_end == HEADER
-    }
-
-    pub fn section<T: FlatPod>(&self, index: usize) -> Result<ZeroCopySlice<'a, T>, ZeroCopyError> {
-        let directory = self.bytes.get(HEADER..self.header_end).ok_or(Truncated)?;
-        let entries = directory.as_chunks::<ENTRY>().0;
-        let (offset, len, width, tag) = entry(entries.get(index).ok_or(SectionCount)?)?;
-        if width != T::SIZE || tag != T::TAG {
-            return Err(ColumnType);
-        }
-        ZeroCopySlice::from_bytes(self.bytes, offset, len)
     }
 }
 
@@ -667,20 +648,18 @@ mod tests {
     fn directory_validates_unrequested_columns() {
         let mut bytes = [0; 81];
         image(&mut bytes);
-        let dir = must_ok(FlatSectionDir::from_bytes(&bytes[..80], MAGIC), "directory");
+        let dir = must_ok(FlatSectionDir::scan(&bytes[..80], MAGIC, &mut []), "directory");
         assert_eq!(dir.len(), 2);
-        assert_eq!(dir.section::<u32>(2).err(), Some(SectionCount));
-        assert_eq!(dir.section::<u32>(usize::MAX).err(), Some(SectionCount));
-        assert_eq!(FlatSectionDir::from_bytes(&bytes, MAGIC).err(), Some(TrailingBytes));
+        assert_eq!(FlatSectionDir::scan(&bytes, MAGIC, &mut []).err(), Some(TrailingBytes));
         let mut bad = bytes;
         bad[46] = 0xff;
-        assert_eq!(FlatSectionDir::from_bytes(&bad[..80], MAGIC).err(), Some(ColumnType));
+        assert_eq!(FlatSectionDir::scan(&bad[..80], MAGIC, &mut []).err(), Some(ColumnType));
         bad = bytes;
         bad[44] = 4;
-        assert_eq!(FlatSectionDir::from_bytes(&bad[..80], MAGIC).err(), Some(ColumnType));
+        assert_eq!(FlatSectionDir::scan(&bad[..80], MAGIC, &mut []).err(), Some(ColumnType));
         bad = bytes;
         bad[32..40].copy_from_slice(&u64::MAX.to_le_bytes());
-        assert!(FlatSectionDir::from_bytes(&bad[..80], MAGIC).is_err());
+        assert!(FlatSectionDir::scan(&bad[..80], MAGIC, &mut []).is_err());
     }
 
     #[test]
