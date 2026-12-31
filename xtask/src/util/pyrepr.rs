@@ -35,7 +35,3 @@ pub(crate) fn repr_str(s: &str) -> String {
     out.push(quote);
     out
 }
-
-pub(crate) fn repr_strs<S: AsRef<str>>(items: &[S]) -> String {
-    format!("[{}]", items.iter().map(|it| repr_str(it.as_ref())).collect::<Vec<_>>().join(", "))
-}

@@ -3361,28 +3361,16 @@ dependencies = [
 name = "xtask"
 version = "0.0.0"
 dependencies = [
- "arrayvec",
- "blake3",
- "blaze-core",
  "blaze-json-check",
- "blaze-lint",
- "blaze-paths",
- "blaze-sim",
- "blaze-surface",
- "blaze-toolchain",
- "blaze-zir",
  "clap",
  "const-hex",
  "fnv",
- "glob",
  "regex",
  "rustc_lexer",
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
  "toml",
- "toml_edit",
 ]
 
 [[package]]

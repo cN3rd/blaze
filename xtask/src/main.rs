@@ -1,33 +1,13 @@
-mod changed;
-mod clang_answers;
-mod corpus;
 mod domains;
 mod layouts;
-mod lint_ratchet;
 mod lint_table;
-mod perfladder;
-mod ratchet;
-mod retire_attrs;
-mod smoke;
 mod toolchain_pins;
 mod util;
 
 use clap::{Arg, Command};
 use std::process::ExitCode;
 
-const COMMANDS: [&str; 11] = [
-    "smoke",
-    "layouts",
-    "domains",
-    "changed",
-    "toolchain_pins",
-    "clang_answers",
-    "lint_ratchet",
-    "lint_table",
-    "corpus",
-    "perfladder",
-    "retire_attrs",
-];
+const COMMANDS: [&str; 4] = ["layouts", "domains", "lint_table", "toolchain_pins"];
 
 fn main() -> ExitCode {
     let mut cli =
@@ -45,17 +25,10 @@ fn main() -> ExitCode {
     let args: Vec<String> =
         sub.get_many::<String>("args").map(|items| items.cloned().collect()).unwrap_or_default();
     match name {
-        "smoke" => smoke::run(&args),
         "layouts" => layouts::run(&args),
         "domains" => domains::run(&args),
-        "changed" => changed::run(&args),
         "toolchain_pins" => toolchain_pins::run(&args),
-        "clang_answers" => clang_answers::run(&args),
-        "lint_ratchet" => lint_ratchet::run(&args),
         "lint_table" => lint_table::run(&args),
-        "corpus" => corpus::run(&args),
-        "perfladder" => perfladder::run(&args),
-        "retire_attrs" => retire_attrs::run(&args),
         _ => return ExitCode::FAILURE,
     }
 }

@@ -11,41 +11,16 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
-arrayvec.workspace = true
 fnv = "1.0"
-tempfile.workspace = true
 clap.workspace = true
-blake3.workspace = true
-blaze-core.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 regex.workspace = true
-glob.workspace = true
 blaze-json-check.workspace = true
 toml.workspace = true
-toml_edit.workspace = true
-# `lint_ratchet` & `dups`: unified per-crate ratchets and duplicate/vocab scanning over `blaze-lint`.
-blaze-lint.workspace = true
-# The workspace's one SHA-256, with no dependencies: `smoke` names the binary it ran by its hash.
 sha2.workspace = true
-# FNV-1a's one home: `lint_table`'s digest of its written file.
-blaze-zir.workspace = true
-blaze-surface.workspace = true
-# Hex, its one home: digests named in hex, a git source's commit, `%XX` and `\xNN` escapes.
 const-hex.workspace = true
-# `Shown` and text writers (`ambient`).
-# Allocator handles and collections (`blaze-own`).
-# A plain `fn main`'s one frame (memory from the OS), handed down in place of a heap from nowhere.
 rustc_lexer.workspace = true
-# `reality`: the paths of the pins in a checkout (pins/README.md).
-# Canonical `.blaze/` checkout and home paths (`smoke`, `homes`).
-blaze-paths.workspace = true
-# Verified pinned toolchain shelf manifest reading (`smoke`).
-blaze-toolchain.workspace = true
-
-[dev-dependencies]
-# Script tests: a test's root allocator (`blaze_own::testing::heap()`, D102).
-blaze-sim.workspace = true
 
 [lints]
 workspace = true
