@@ -25,7 +25,6 @@ pub use body::{
 
 pub mod body_paths;
 mod bp_tree;
-pub mod chunk_split;
 mod expand;
 pub mod file_items;
 pub mod fingerprint;

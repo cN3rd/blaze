@@ -27,7 +27,6 @@ extern crate std;
 pub mod cursor;
 #[allow(unsafe_code)]
 mod format_core;
-pub mod wire_codec;
 pub mod zero_copy;
 
 use alloc::vec::Vec;

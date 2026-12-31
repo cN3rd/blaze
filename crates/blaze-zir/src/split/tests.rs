@@ -14,7 +14,6 @@ use super::{
     Part, Plant, join, join_with, part_digest, resplit_in, resplit_with, speculate, speculate_with,
     split_top_level, split_top_level_with,
 };
-use crate::chunk_split::{SplitConfig, split_source_chunks_with};
 
 #[test]
 fn literal_rules_apply_in_brace_groups_and_at_top_level() {
@@ -126,7 +125,6 @@ fn incremental_and_speculative_rescans_keep_legacy_rules() -> Result<(), &'stati
 
 #[test]
 fn both_scanners_keep_continuations_and_cut_after_complete_items() {
-    let cfg = SplitConfig { threshold_bytes: 0, target_chunk_bytes: 1 };
     for text in [
         "fn f<T>() -> ty!{} where T: Copy {} fn next() {}",
         "fn f() -> ty! /* gap */ {} using alloc: Alloc<'_> {} fn next() {}",
@@ -158,16 +156,11 @@ fn both_scanners_keep_continuations_and_cut_after_complete_items() {
         let parts = { split_top_level(text) };
         assert_eq!(parts.len(), 2, "{text}");
         assert_eq!(&text[parts[1].to_usize()], " fn next() {}", "{text}");
-        let plan = { split_source_chunks_with(text, cfg) };
-        let Ok(plan) = plan else { panic!("small valid fixture: {text}") };
-        assert!(!plan.is_fast_path());
-        assert_eq!(plan.chunks(), &parts[..], "{text}");
     }
 }
 
 #[test]
 fn contextual_macros_between_functions_have_both_cuts() -> Result<(), &'static str> {
-    let cfg = SplitConfig { threshold_bytes: 0, target_chunk_bytes: 1 };
     for (text, invocation) in [
         ("fn a() {} using!{} fn next() {}", " using!{}"),
         ("fn a() {} requires /* gap */ !{} fn next() {}", " requires /* gap */ !{}"),
@@ -179,8 +172,6 @@ fn contextual_macros_between_functions_have_both_cuts() -> Result<(), &'static s
             let parts = split_top_level(text);
             let expected = [Some("fn a() {}"), Some(invocation), Some(" fn next() {}")];
             assert!(parts.iter().map(|part| text.get(part.to_usize())).eq(expected), "{text}");
-            let plan = split_source_chunks_with(text, cfg).map_err(|_| "valid contextual macro")?;
-            assert_eq!(plan.chunks(), parts.as_slice(), "{text}");
         }
     }
     Ok(())
@@ -194,11 +185,6 @@ fn raw_identifier_macro_between_functions_has_both_cuts() {
     assert_eq!(&text[parts[0].to_usize()], "fn a() {}");
     assert_eq!(&text[parts[1].to_usize()], "\nr#m!{}");
     assert_eq!(&text[parts[2].to_usize()], "\nfn next() {}");
-
-    let cfg = SplitConfig { threshold_bytes: 0, target_chunk_bytes: 1 };
-    let plan = { split_source_chunks_with(text, cfg) };
-    let Ok(plan) = plan else { panic!("valid raw identifier macro") };
-    assert_eq!(plan.chunks(), &parts[..]);
 }
 
 #[test]

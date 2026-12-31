@@ -53,7 +53,6 @@ fn byte_rows<const N: usize>(bytes: &[u8]) -> (&[[u8; N]], &[u8]) {
     bytes.as_chunks::<N>()
 }
 
-pub mod elias_fano;
 pub mod iblt;
 pub mod instructions;
 pub mod lthash;
