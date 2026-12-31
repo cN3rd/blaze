@@ -519,29 +519,22 @@ type LockFile = std::fs::File;
 
 #[cfg(windows)]
 fn try_lock(path: &Path) -> io::Result<Option<LockFile>> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::{Foundation::ERROR_LOCK_VIOLATION, Storage::FileSystem::LockFile};
-
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)?;
-    let locked = unsafe { LockFile(file.as_raw_handle().cast(), 0, 0, 1, 0) };
-    if locked != 0 {
-        return Ok(Some(file));
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+        Err(error) => Err(error),
     }
-    let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) { Ok(None) } else { Err(error) }
 }
 
 #[cfg(windows)]
 fn unlock_file(file: &LockFile) {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::UnlockFile;
-
-    let _ = unsafe { UnlockFile(file.as_raw_handle().cast(), 0, 0, 1, 0) };
+    let _ = file.unlock();
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
