@@ -68,10 +68,6 @@ pub enum Limit {
     /// The SoA layout planner reports allocation refusal without the requested layout.
     SoaLayoutAllocation,
     Narrowed(core::num::TryFromIntError),
-    /// The capability set or lexical region walk refused a transition.
-    Capability(blaze_ty::policy::CapClassifierError),
-    RegionAnalysis(blaze_ty::region_ty::RegionAnalysisError),
-    RegionLattice(blaze_ty::region_lattice::RegionLatticeError),
     /// The solver's rounds over pending obligations.
     Solver,
     /// The children-first walk of a portable type during lowering.

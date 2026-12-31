@@ -55,11 +55,9 @@ pub mod policy;
 mod print;
 mod properties;
 pub mod quant_ty;
-pub mod region_lattice;
-pub mod region_ty;
 mod relate;
 mod snapshot;
-pub mod type_set;
+mod type_set;
 mod tys;
 pub mod unified;
 pub mod union_ty;
@@ -89,11 +87,6 @@ pub use policy::CallableCapture;
 pub use print::{DefaultNames, Names, Out, decimal, print};
 pub use properties::{Prop, PropConflict, PropState, TyPropsView};
 pub use quant_ty::{CastKind, NumericTy, SmallFloat, SubByteInt, classify_cast};
-pub use region_lattice::{
-    ActorRegionAlias, ActorScopeId, EditionRegionLint, MAX_LATTICE_DEPTH, ModuleRegionAlias,
-    ModuleScopeId, OwnedCheck, OwnershipClass, ParentRegion, RegionEscapeDiagnostic, RegionLattice,
-    RegionLatticeError, RegionName, RegionParseError, RegionTier, StaticUsageContext,
-};
 pub use snapshot::{SnapshotError, SnapshotWords, TySnapshot, TySnapshotView};
 pub use tys::{
     AliasKind, BoundVarsOverflow, ConstKind, FnHeader, PredKind, RegionKind, TyKind, Tys,
