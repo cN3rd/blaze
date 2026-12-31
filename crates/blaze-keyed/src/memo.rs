@@ -11,9 +11,8 @@
 //!   deleted in 6add9be9ab).
 //! - [`Audit`]: as `RecordsOnly`, and the driver redoes every hit and compares bytes.
 //!
-//! Dispatch is static: [`with_policy`] matches the policy once per process and runs the work
-//! monomorphized for it. The cost: the driver and everything generic over `M` is in the binary
-//! once per policy; per ask there is no dynamic call and no flag (for `RecordsOnly`, `get` is a constant
+//! Dispatch is static: the driver and everything generic over `M` is monomorphized;
+//! per ask there is no dynamic call and no flag (for `RecordsOnly`, `get` is a constant
 //! `None` the optimizer folds away, and `keep` is empty).
 //!
 //! The soundness invariant: nothing holds a record's value by any route other than the memo,
@@ -210,30 +209,6 @@ impl Memo for Audit {
 
     fn resident_bytes(&self) -> u64 {
         0
-    }
-}
-
-/// Which memo a process runs with, from the command: one-shot commands are `RecordsOnly`,
-/// `watch` and live runs `Resident`, an audit `Audit`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Policy {
-    RecordsOnly,
-    Resident { cap_bytes: u64 },
-    Audit,
-}
-
-/// Work generic over the memo, run once per process with the memo its policy names.
-pub trait WithMemo {
-    type Out;
-    fn run<M: Memo>(self, memo: M) -> Self::Out;
-}
-
-/// The one place the policy is looked at.
-pub fn with_policy<W: WithMemo>(policy: Policy, work: W) -> W::Out {
-    match policy {
-        Policy::RecordsOnly => work.run(RecordsOnly),
-        Policy::Resident { cap_bytes } => work.run(Resident::new(cap_bytes)),
-        Policy::Audit => work.run(Audit),
     }
 }
 

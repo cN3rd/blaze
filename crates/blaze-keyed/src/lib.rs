@@ -12,7 +12,7 @@
 //! - [`exec`]: the executor, the driver's second static policy: an action is (kind, key,
 //!   inputs) and its task reads only those inputs, so it runs locally or remotely alike.
 //! - [`pool`]: the worker pool's interface.
-//! - [`machine`]: the machine descriptor everything is sized by.
+//! - [`machine`]: worker QoS classes.
 //! - [`memo`]: the session memo, a static policy: [`memo::RecordsOnly`], [`memo::Resident`] or
 //!   [`memo::Audit`].
 //! - [`proof`]: proofs a check makes and code that needs the checked thing takes (decision 18):
