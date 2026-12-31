@@ -35,7 +35,7 @@ use std::vec::Vec as CapVec;
 use super::arena::{Arena, ArenaCaps, ArenaMemError, ArenaView, RunEntry, Visibility};
 use super::core::{
     CommitDurability, CommitScope, Committed, GcPlan, LentRecord, Named, POINTER_LEN, PidCheck,
-    Probes, PutPath, ReadProbeHit, Renewed, Report, Sliced,
+    Probes, PutPath, ReadProbeHit, Renewed, Sliced,
 };
 use super::driven::{Driven, HeadIdentity};
 use super::extent::{AdmittedExtent, ExtentError, ExtentLend, ExtentSpec};
@@ -2399,11 +2399,6 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A>
             commit_ns: counts.commit_ns,
             disk: inner.store.core().put_path(),
         }
-    }
-
-    /// The open's report (and losses found at first probes since), for the profile.
-    pub fn report_with<T>(&self, read: impl FnOnce(&Report) -> T) -> T {
-        read(self.inner.borrow().store.report())
     }
 
     /// The store lent to `read` by shared reference for the call alone: what a snapshot

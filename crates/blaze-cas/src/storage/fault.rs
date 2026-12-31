@@ -148,7 +148,6 @@ struct FaultState {
     fail_syncs: Option<PathBuf>,
     fail_reads: Option<(PathBuf, u32)>,
     short_reads: Option<(PathBuf, u32)>,
-    next_fail: usize,
     next_short: usize,
     rot: BTreeSet<PathBuf>,
     room: Option<(PathBuf, u64)>,
@@ -220,7 +219,6 @@ impl FaultStorage {
                 fail_syncs: None,
                 fail_reads: None,
                 short_reads: None,
-                next_fail: 0,
                 next_short: 0,
                 rot: BTreeSet::new(),
                 room: None,
@@ -251,9 +249,6 @@ impl FaultStorage {
     pub fn short_reads(&self, dir: &Path, one_in: u32) {
         self.state.lock().unwrap_or_else(|error| error.into_inner()).short_reads =
             Some((dir.to_owned(), one_in.max(1)));
-    }
-    pub fn fail_next_reads(&self, count: usize) {
-        self.state.lock().unwrap_or_else(|error| error.into_inner()).next_fail += count;
     }
     pub fn short_next_reads(&self, count: usize) {
         self.state.lock().unwrap_or_else(|error| error.into_inner()).next_short += count;
@@ -323,9 +318,6 @@ impl FaultStorage {
         let mut s = self.state.lock().unwrap_or_else(|error| error.into_inner());
         s.now = s.now.saturating_add(u64::try_from(by.as_nanos()).unwrap_or(u64::MAX));
     }
-    pub fn advance_time_ns(&self, delta: u64) {
-        self.advance(Duration::from_nanos(delta));
-    }
 }
 
 impl FaultState {
@@ -372,10 +364,6 @@ impl FaultState {
         self.fail_syncs.as_ref().is_some_and(|dir| path.starts_with(dir))
     }
     fn read_fault(&mut self, path: &Path) -> io::Result<bool> {
-        if self.next_fail > 0 {
-            self.next_fail -= 1;
-            return Err(io::Error::other("injected read failure"));
-        }
         if let Some((dir, n)) = &self.fail_reads
             && path.starts_with(dir)
             && one_in(&mut self.rng, u64::from(*n))
@@ -414,7 +402,6 @@ impl FaultState {
         self.fail_syncs = None;
         self.fail_reads = None;
         self.short_reads = None;
-        self.next_fail = 0;
         self.next_short = 0;
         self.room = None;
         self.rot.clear();

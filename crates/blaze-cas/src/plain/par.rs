@@ -96,33 +96,19 @@ impl Par for Serial {
 }
 
 /// Deterministic shuffled executor for tests (Rule 25 + Rule 43): reports `workers` > 1 so
-/// parallel branches are taken, and executes chunks in a deterministically permuted order drawn
-/// from a seed or a [`blaze_sim::Tape`] to prove that outputs are completely order-independent.
+/// parallel branches are taken, and executes chunks in a deterministically permuted order
+/// drawn from a seed to prove that outputs are completely order-independent.
 #[cfg(test)]
-pub struct ShuffledPar<'a> {
+pub struct ShuffledPar {
     workers: usize,
-    source: ShuffleSource<'a>,
+    seed: core::cell::Cell<u64>,
 }
 
 #[cfg(test)]
-enum ShuffleSource<'a> {
-    Seed(core::cell::Cell<u64>),
-    Tape(&'a blaze_sim::Tape),
-}
-
-#[cfg(test)]
-impl<'a> ShuffledPar<'a> {
+impl ShuffledPar {
     /// Creates a deterministic shuffled executor backed by a splitmix64 PRNG seeded with `seed`.
-    pub fn from_seed(workers: usize, seed: u64) -> ShuffledPar<'static> {
-        ShuffledPar {
-            workers: workers.max(2),
-            source: ShuffleSource::Seed(core::cell::Cell::new(seed.wrapping_add(1))),
-        }
-    }
-
-    /// Creates a deterministic shuffled executor drawing its chunk permutation from `tape`.
-    pub fn from_tape(workers: usize, tape: &'a blaze_sim::Tape) -> ShuffledPar<'a> {
-        ShuffledPar { workers: workers.max(2), source: ShuffleSource::Tape(tape) }
+    pub fn from_seed(workers: usize, seed: u64) -> ShuffledPar {
+        ShuffledPar { workers: workers.max(2), seed: core::cell::Cell::new(seed.wrapping_add(1)) }
     }
 
     fn next_below(&self, bound: usize) -> usize {
@@ -130,16 +116,11 @@ impl<'a> ShuffledPar<'a> {
             return 0;
         }
         let bound_u64 = u64::try_from(bound).unwrap_or(u64::MAX);
-        let draw = match &self.source {
-            ShuffleSource::Seed(state) => {
-                let mut z = state.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
-                state.set(z);
-                z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-                z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-                (z ^ (z >> 31)) % bound_u64
-            }
-            ShuffleSource::Tape(tape) => tape.below(bound_u64, "par_shuffle"),
-        };
+        let mut z = self.seed.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
+        self.seed.set(z);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        let draw = (z ^ (z >> 31)) % bound_u64;
         usize::try_from(draw).unwrap_or(0)
     }
 
@@ -154,7 +135,7 @@ impl<'a> ShuffledPar<'a> {
 }
 
 #[cfg(test)]
-impl Par for ShuffledPar<'_> {
+impl Par for ShuffledPar {
     fn workers(&self) -> usize {
         self.workers
     }

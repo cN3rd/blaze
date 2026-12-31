@@ -4804,11 +4804,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         self.commit_durability = durability;
     }
 
-    /// Configured policy for the next commit.
-    pub fn commit_durability(&self) -> CommitDurability {
-        self.commit_durability
-    }
-
     /// Records this process's OS PID (`0` when unknown/simulated) for committed [`Lease`] rows.
     pub fn set_pid(&mut self, pid: u32) {
         self.pid = pid;
@@ -6142,11 +6137,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         &self.cfg.reads
     }
 
-    /// The files of the segments this process has mapped (each once, for its life).
-    pub fn mapped_files(&self) -> impl Iterator<Item = &FileName> {
-        self.maps.iter().map(|it| it.file())
-    }
-
     /// What this process holds uncommitted under `key` in `namespace`: held, or sealed by the
     /// commit in flight.
     fn held_batch_in(&self, namespace: Namespace, key: &Key) -> Option<(&Held, Entry)> {
@@ -6549,19 +6539,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             }
             self.relied_segs.sort_unstable();
         }
-    }
-
-    /// [`Plain::put`] taking a caller-computed [`record_crc`]. A bare checksum cannot
-    /// prove which bytes were hashed. Always persist the checksum of the actual value.
-    pub fn put_with_crc(
-        &mut self,
-        key: Key,
-        namespace: Namespace,
-        tag: Tag,
-        value: &[u8],
-        _crc: u32,
-    ) -> Result<Put, PutError> {
-        self.put(key, namespace, tag, value)
     }
 
     fn put_computed(
@@ -7661,24 +7638,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         Ok(())
     }
 
-    /// Maps and verifies ONLY the unmapped/parked local segments whose Ribbon filter matches at
-    /// least one key being committed in `self.held`, `batches`, or `records` (plus any local
-    /// segment lacking a valid Ribbon filter), leaving non-matching prior-boot segments unmapped
-    /// and unhashed during foreground commits while keeping `TwoValues` detection 100% sound.
-    ///
-    /// Returns `Ok(true)` when map effects were pushed onto `effects` (caller drives them to
-    /// completion), `Ok(false)` when all matching segments are already mapped and verified.
-    pub fn map_for_commit<E: Allocator>(
-        &mut self,
-        batches: &[&Batch],
-        records: &[LentRecord<'_>],
-        now_ns: u64,
-        effects: &mut EffectBuf<E>,
-    ) -> Result<bool, StoreError> {
-        self.map_for_commit_par(batches, records, now_ns, &Serial, effects)
-    }
-
-    /// Parallel twin of [`Plain::map_for_commit`]: checks parked matching segments through `par`.
+    /// Maps and verifies parked local segments matching keys being committed, through `par`.
     pub fn map_for_commit_par<P: Par, E: Allocator>(
         &mut self,
         batches: &[&Batch],
@@ -17762,19 +17722,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         self.complete_with_par(completion, now_ns, &[], &[], &Serial, effects);
     }
 
-    /// Parallel twin of [`Plain::complete`]: verifies large earlier-boot segments through `par`.
-    pub fn complete_par<P: Par>(
-        &mut self,
-        completion: Completion,
-        now_ns: u64,
-        par: &P,
-        effects: &mut EffectList,
-    ) {
-        self.complete_with_par(completion, now_ns, &[], &[], par, effects);
-    }
-
-    /// [`Plain::complete_par`] with the external commit `batches` and `records` kept alive by the
-    /// driver across a streamed commit ([`Plain::commit_records`]).
+    /// Completes with external commit `batches` and `records` kept alive by the driver across
+    /// a streamed commit ([`Plain::commit_records`]).
     pub(super) fn complete_with_par<P: Par>(
         &mut self,
         completion: Completion,
