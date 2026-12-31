@@ -118,16 +118,6 @@ impl TypeKey {
         Self(bytes)
     }
 
-    /// Low 128 bits of this content key (deterministic 128-bit `TypeId` fingerprint).
-    #[inline]
-    pub const fn low_u128(&self) -> u128 {
-        let b = self.0;
-        u128::from_le_bytes([
-            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13],
-            b[14], b[15],
-        ])
-    }
-
     /// Deterministic key for a primitive type.
     pub fn of_primitive(prim: PrimType) -> Self {
         let mut h = Hasher::new_derive_key(TYPE_KEY_DOMAIN);
@@ -224,12 +214,6 @@ impl SynthesizedStructKey {
         TypeKey(self.0)
     }
 
-    /// Deterministic 128-bit `TypeId` fingerprint (low 16 little-endian bytes).
-    #[inline]
-    pub const fn type_id_u128(self) -> u128 {
-        self.as_type_key().low_u128()
-    }
-
     /// Derives the canonical [`SynthesizedStructKey`] from a comptime function key, argument
     /// type keys, representation, and ordered `(name, vis, ty_key)` field descriptors.
     pub fn derive<'a, I>(
@@ -285,12 +269,6 @@ impl SynthesizedEnumKey {
     #[inline]
     pub const fn as_type_key(self) -> TypeKey {
         TypeKey(self.0)
-    }
-
-    /// Deterministic 128-bit `TypeId` fingerprint (low 16 little-endian bytes).
-    #[inline]
-    pub const fn type_id_u128(self) -> u128 {
-        self.as_type_key().low_u128()
     }
 
     /// Derives the canonical [`SynthesizedEnumKey`] from a comptime function key, argument type
@@ -608,12 +586,6 @@ impl<'a> FieldDesc<'a> {
     pub const fn pub_field(name: &'a str, ty: ComptimeType) -> Self {
         Self { name, ty, vis: FieldVis::Pub }
     }
-
-    /// Constructs a private field descriptor.
-    #[inline]
-    pub const fn private_field(name: &'a str, ty: ComptimeType) -> Self {
-        Self { name, ty, vis: FieldVis::Private }
-    }
 }
 
 /// Field descriptor paired with an optional doc string preserved across `Pick`, `Omit`,
@@ -691,12 +663,6 @@ impl<'a> StructDesc<'a> {
     #[inline]
     pub const fn rust(fields: &'a [FieldDesc<'a>]) -> Self {
         Self { fields, repr: StructRepr::Rust }
-    }
-
-    /// Constructs a [`StructDesc`] with an explicit representation.
-    #[inline]
-    pub const fn with_repr(fields: &'a [FieldDesc<'a>], repr: StructRepr) -> Self {
-        Self { fields, repr }
     }
 }
 
@@ -1065,13 +1031,7 @@ pub struct SynthesizedEnumVariant {
     pub byte_offset: u32,
 }
 
-impl SynthesizedEnumVariant {
-    /// Deterministic 128-bit field type id (`field_ty_key.low_u128()`).
-    #[inline]
-    pub const fn field_ty_id(&self) -> u128 {
-        self.field_ty_key.low_u128()
-    }
-}
+impl SynthesizedEnumVariant {}
 
 /// Stored metadata of a validated, content-addressed synthesized enum produced by
 /// `Type::enum_from` or `Type::key_of` (`KeyOf<T>`).
@@ -1298,7 +1258,9 @@ impl ComptimeTypeArena {
             field_name: self.str_at(variant.field_name),
             field_index: variant.field_index,
             field_ty,
-            field_ty_id: variant.field_ty_id(),
+            field_ty_id: u128::from_le_bytes(
+                variant.field_ty_key.as_bytes()[..16].try_into().expect("fixed digest"),
+            ),
             field_ty_key: variant.field_ty_key,
             byte_offset: variant.byte_offset,
         })
@@ -4137,7 +4099,7 @@ mod tests {
                     &[
                         FieldDesc::pub_field("id", u64_ty),
                         FieldDesc::pub_field("name", str_ty),
-                        FieldDesc::private_field("active", bool_ty),
+                        FieldDesc { name: "active", ty: bool_ty, vis: FieldVis::Private },
                     ],
                 )
                 .unwrap();
@@ -4365,7 +4327,11 @@ mod tests {
             assert_eq!(id_meta.field_name, "id");
             assert_eq!(id_meta.field_index, 0);
             assert_eq!(id_meta.field_ty, u64_ty);
-            assert_eq!(id_meta.field_ty_id, arena.key_of(u64_ty).unwrap().low_u128());
+            let key = arena.key_of(u64_ty).unwrap();
+            assert_eq!(
+                id_meta.field_ty_id,
+                u128::from_le_bytes(key.as_bytes()[..16].try_into().unwrap())
+            );
             assert_eq!(id_meta.byte_offset, 0);
 
             let email_meta = arena.find_key_of_field(key_of_1, "email").expect("email meta");
