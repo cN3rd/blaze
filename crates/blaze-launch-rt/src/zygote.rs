@@ -380,7 +380,7 @@ struct Waited {
 enum Ended {
     Exited(i32),
     Signaled(i32),
-    Other(i32, i32),
+    Other(i32),
 }
 
 // A child may outlive both its pipes and its result. Only a terminal
@@ -419,7 +419,7 @@ impl Unreaped {
             let ended = match info.si_code {
                 libc::CLD_EXITED => Ended::Exited(status),
                 libc::CLD_KILLED | libc::CLD_DUMPED => Ended::Signaled(status),
-                code => Ended::Other(code, status),
+                code => Ended::Other(code),
             };
             return Ok(Some(Waited { pid: seen, ended }));
         }
@@ -873,7 +873,7 @@ pub fn run<'s, S: Suite>(
                 let status = match exited.ended {
                     Ended::Exited(code) => Status::Exited { code },
                     Ended::Signaled(number) => Status::Signaled { number },
-                    Ended::Other(code, _) => {
+                    Ended::Other(code) => {
                         return Err(DriverError::Call {
                             call: "waitid: unexpected si_code",
                             errno: code,

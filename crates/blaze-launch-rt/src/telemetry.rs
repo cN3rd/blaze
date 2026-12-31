@@ -104,6 +104,10 @@ impl core::error::Error for TelemetryError {}
 pub(crate) enum RingPlant {
     None,
     /// Skips the turn-counter check on push, overwriting unread slots under wraparound.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "planted mutation tests the live ring overwrite safeguard")
+    )]
     SkipTurnCheck,
 }
 

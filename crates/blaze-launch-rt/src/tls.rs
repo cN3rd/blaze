@@ -107,6 +107,10 @@ unsafe extern "C" fn ended(table: *mut c_void) {
 /// and nonempty initializers are readable for `init_len` bytes. [`key`] has been made.
 /// No pointer may be used after this thread's final teardown round.
 // SAFETY: the descriptor thunk passes a process-lifetime Var published by records.
+#[cfg_attr(
+    not(target_arch = "aarch64"),
+    expect(dead_code, reason = "called by the AArch64 TLS descriptor thunk")
+)]
 unsafe extern "C" fn get(var: *const Var) -> *mut u8 {
     let Ok(_access) = ACCESS.try_borrow_mut() else {
         stop("recursive thread-local lookup");

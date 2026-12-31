@@ -98,7 +98,7 @@ pub(super) enum TcpState {
 
 impl TcpState {
     /// Darwin's `tcpsi_state` (`TCPS_*`, 0 `CLOSED` to 10 `TIME_WAIT`).
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     pub(super) fn from_darwin(state: i32) -> Option<TcpState> {
         Some(match state {
             0 => TcpState::Closed,

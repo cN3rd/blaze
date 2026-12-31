@@ -347,8 +347,6 @@ fn write_boot_marker(dir_bytes: &[u8], filename: &[u8], marker: &[u8; MARKER_LEN
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::ffi::OsStrExt as _;
-
     use super::*;
 
     fn tempdir(prefix: &str) -> tempfile::TempDir {
