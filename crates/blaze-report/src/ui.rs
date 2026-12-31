@@ -134,7 +134,7 @@ pub fn fmt_delta_pct(prev: u64, cur: u64) -> String {
 
 /// Display columns after removing CSI and OSC sequences.
 pub fn visible_width(text: &str) -> usize {
-    { crate::frame::text::columns(text) }
+    crate::frame::text::columns(text)
 }
 
 /// Wraps `text` cleanly on word boundaries to `max_cols`, prefixing the first line with
@@ -142,7 +142,7 @@ pub fn visible_width(text: &str) -> usize {
 /// single token exceeds the available line width. If a prefix would take the entire
 /// row, put the label on its own rows and omit any full-width continuation indent.
 pub fn wrap_words(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -> String {
-    { wrap_in(text, max_cols, first_prefix, hang_prefix) }
+    wrap_in(text, max_cols, first_prefix, hang_prefix)
 }
 
 fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -> String {
