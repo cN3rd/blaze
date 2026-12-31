@@ -4363,9 +4363,9 @@ mod record_multi_spread_tests {
         BinOp, BuildError, CapVec, StructField, shift_upper_bound, signed_shift_count,
         wrapping_shift_reduction,
     };
-    use blaze_typeck::fixture::Fx;
 
-    use crate::test_fixtures::Fixture;
+
+
 
 
     #[test]
