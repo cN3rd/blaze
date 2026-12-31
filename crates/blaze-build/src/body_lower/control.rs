@@ -1540,15 +1540,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             Pat::Lit(lit @ (Lit::Str | Lit::ByteStr(_))) => {
                 self.test_bytes(pat, source, lit, fail, expr)?;
             }
-            #[cfg(feature = "regex")]
-            Pat::Regex { first, len } => {
-                self.test_regex_pat(pat, first, len, source, fail, expr, alloc)?;
-            }
-            #[cfg(not(feature = "regex"))]
             Pat::Regex { .. } => {
                 return Err(BuildError::UnsupportedPat {
                     pat,
-                    what: "a regex pattern without the `regex` feature",
+                    what: "a regex pattern (unsupported by AIR lowering)",
                 });
             }
             Pat::Lit(Lit::CStr) | Pat::NegLit(Lit::CStr) => {

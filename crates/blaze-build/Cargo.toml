@@ -43,7 +43,6 @@ blaze-launch-rt = { workspace = true, optional = true }
 [features]
 default = []
 borrow = ["dep:blaze-borrow"]
-regex = ["blaze-typeck/regex"]
 testing = ["blaze-emit/sfi", "dep:blaze-launch-rt"]
 
 [dev-dependencies]
