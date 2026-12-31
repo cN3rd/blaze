@@ -2330,11 +2330,6 @@ impl<'b> VerifiedPage<'b> {
         self.try_owed_task(wanted, None).unwrap_or(None)
     }
 
-    /// Looks up `wanted`'s owed task plan on either a compact `TaskTable` or self-contained `BEP9` page.
-    pub fn owed_task_with_tasks(&self, wanted: Name, tasks: &TaskTable) -> Option<Planned> {
-        self.try_owed_task(wanted, Some(tasks)).unwrap_or(None)
-    }
-
     /// Why `wanted` last reran, `None` when the page holds no cause for it.
     pub fn cause(&self, wanted: Name) -> Result<Option<(Gen, Cause)>, PagesError> {
         self.try_cause(wanted, None)
@@ -3043,7 +3038,10 @@ mod field_tests {
                             assert!(page.row(wanted).is_none());
                         }
                     } else if compact {
-                        assert!(page.owed_task_with_tasks(wanted, &table).is_none());
+                        assert!(matches!(
+                            page.try_owed_task(wanted, Some(&table)),
+                            Err(PagesError::Tag { byte: u8::MAX, .. })
+                        ));
                     } else {
                         assert!(page.owed_task(wanted).is_none());
                     }
