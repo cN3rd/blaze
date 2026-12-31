@@ -1388,7 +1388,7 @@ impl<'l> Passing<'l> {
                 doctest: false,
                 required_features: Vec::new(),
             }),
-            RawBuild::Auto(_) => match self.list(&found.dir) {
+            RawBuild::Auto => match self.list(&found.dir) {
                 None => return Ok(None),
                 Some(entries) => match entries.is_some_and(|entries| {
                     entries.iter().any(|(n, d)| n.as_str() == "build.rs" && !*d)

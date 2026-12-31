@@ -149,9 +149,8 @@ pub(super) enum RawMeta {
 
 /// A package's `build` key as written.
 pub(super) enum RawBuild {
-    /// Discover `build.rs` if present. Keep the line of an explicit `build = true`
-    /// so edition policy can refuse it even when the file is absent.
-    Auto(Option<Span>),
+    /// Discover `build.rs` if present.
+    Auto,
     /// `build = false`.
     None,
     /// `build = "path"`, with its line.
@@ -845,9 +844,9 @@ impl<'s> Reader<'s> {
             }
         }
         let build = match entry(package, "build") {
-            None => RawBuild::Auto(None),
+            None => RawBuild::Auto,
             Some(item) => match (item.as_bool(), item.as_str()) {
-                (Some(true), _) => RawBuild::Auto(Some(self.line(item))),
+                (Some(true), _) => RawBuild::Auto,
                 (Some(false), _) => RawBuild::None,
                 (None, Some(path)) => RawBuild::Path(String::from(path), self.line(item)),
                 (None, None) => {
