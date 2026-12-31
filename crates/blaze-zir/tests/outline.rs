@@ -4,8 +4,6 @@
 //! own item's hashes (and its ancestors' whole hashes), and text inserted at the top moves
 //! nothing but the items' places, with the control its oracle must catch.
 
-#![feature()]
-
 mod support;
 
 use std::fmt::Write as _;

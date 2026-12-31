@@ -4820,7 +4820,6 @@ fn analyze_rhs(self_name: &str, metas: &MetaTable<'_>, rhs: &str) -> (TextualEff
             }
             Leaf(L::Pound) => {
                 path = RhsPath::None;
-                let peek = cursor;
                 let Some((nk, _, _)) = next_non_trivia(rhs, &mut cursor) else {
                     return (TextualEffect::Always, false);
                 };
@@ -4833,7 +4832,6 @@ fn analyze_rhs(self_name: &str, metas: &MetaTable<'_>, rhs: &str) -> (TextualEff
                     (false, nk == TokenKind::OpenBracket)
                 };
                 if !open_ok {
-                    cursor = peek;
                     return (TextualEffect::Always, false);
                 }
                 let Some((as_, ae)) =
