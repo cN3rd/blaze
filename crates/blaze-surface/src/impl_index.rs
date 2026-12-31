@@ -532,16 +532,6 @@ impl CrateImpls {
             }));
         build_impl_index_with_reuse(krate, dirty_rows, &items, dirty_buckets)
     }
-
-    /// Merge validated buckets without hashing their bytes or decoding their rows again.
-    pub fn build_with_verified_reuse(
-        krate: CrateItemKey,
-        dirty_rows: &[ImplRow],
-        reused: &[VerifiedReuseBucket<'_>],
-        dirty_buckets: &[BucketHash],
-    ) -> Result<CrateImpls, ImplIndexError> {
-        build_impl_index_with_reuse_inner(krate, dirty_rows, reused, dirty_buckets)
-    }
 }
 
 /// Refuses `row` as a row of `krate`'s index.
@@ -1257,8 +1247,9 @@ mod reuse_tests {
         CrateImpls, CrateItemKey, DIRECTORY_SCHEMA, DirEntry, DirectoryRoot, DirectoryView,
         ImplFlags, ImplIndexError, ImplRow, ItemKey, KIND_BLIND, KIND_TRAIT, MAX_ROWS,
         NoImplsOfView, NoImplsRoot, ReuseBucket, SelfShape, StoredRow, Unread, VerifiedReuseBucket,
-        at_of_record, build_impl_index, build_impl_index_with_reuse, offset_of, write_bucket,
-        write_directory, write_no_impls,
+        at_of_record, build_impl_index, build_impl_index_with_reuse,
+        build_impl_index_with_reuse_inner, offset_of, write_bucket, write_directory,
+        write_no_impls,
     };
     use blaze_sim::{Broke, Config, Tape};
 
@@ -1503,20 +1494,20 @@ mod reuse_tests {
         let verified = VerifiedReuseBucket::verify(old)?;
         assert_eq!(verified.id(), old.id);
         assert_eq!(verified.view().key(), old.key);
-        let index = CrateImpls::build_with_verified_reuse(krate, &[], &[verified], &[])?;
+        let index = build_impl_index_with_reuse_inner(krate, &[], &[verified], &[])?;
         let index = index;
         assert_eq!(index.buckets.len(), 1);
         let copied = index.buckets.first().map(|bucket| (bucket.id, bucket.bytes.as_slice()));
         assert_eq!(copied, Some((old.id, old.bytes)));
         let merge = |owner, rows: &[ImplRow]| -> Result<(), ImplIndexError> {
-            let index = CrateImpls::build_with_verified_reuse(owner, rows, &[verified], &[])?;
+            let index = build_impl_index_with_reuse_inner(owner, rows, &[verified], &[])?;
             drop(index);
             Ok(())
         };
         assert_eq!(merge(krate, &[fresh, fresh]), duplicate);
         let placeholder = ImplRow { shape: SelfShape::PLACEHOLDER, ..fresh };
         let rebuilt =
-            CrateImpls::build_with_verified_reuse(krate, &[placeholder], &[verified], &[old.hash])?;
+            build_impl_index_with_reuse_inner(krate, &[placeholder], &[verified], &[old.hash])?;
         let rebuilt = rebuilt;
         assert_eq!(rebuilt.refused.as_slice(), &[ImplIndexError::PlaceholderSelf { impl_ }]);
         assert!(rebuilt.buckets.is_empty());

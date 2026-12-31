@@ -280,36 +280,6 @@ impl<'n> LinksBuilder<'n> {
         });
     }
 
-    /// The cell `(ns, name)` is the definition `def`, whose visibility is the `pub(in kind
-    /// segments)` written on it: decided in the module's `Imports` (a [`DECLARED_VIS`] row), so
-    /// this row stays a function of text (rule 21).
-    #[expect(clippy::too_many_arguments, reason = "one row's fields, each named at the call")]
-    pub fn def_written_vis<I: IntoIterator<Item = &'n str>>(
-        &mut self,
-        cell: [u8; CELL],
-        ns: Namespace,
-        name: &'n str,
-        def: Def,
-        kind: PathKind,
-        segments: I,
-        origin: Origin,
-        expansion: u16,
-    ) {
-        let written = Some(self.take_path(kind, segments));
-        self.names.push(NameRow {
-            cell,
-            ns,
-            name,
-            to: To::Def(def),
-            vis: Visibility::Public,
-            origin,
-            expansion,
-            order: 0,
-            first: 0,
-            written,
-        });
-    }
-
     /// A `Textual` row: `name`'s last `macro_rules!` in the module's textual sequence, at place
     /// `order` there; `first` is the place of its first one (a child whose mark is at or before
     /// it sees none of them).
@@ -380,11 +350,6 @@ impl<'n> LinksBuilder<'n> {
             first: 0,
             written: None,
         });
-    }
-
-    /// A glob link whose source the writer knows by identity (a module or an enum).
-    pub fn glob_def(&mut self, source: Def, vis: Visibility, expansion: u16) {
-        self.globs.push(GlobRow { to: To::Def(source), vis, expansion });
     }
 
     /// A glob link as written: `use kind segments::*`.

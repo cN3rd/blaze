@@ -175,9 +175,6 @@ const PLACEHOLDER: u8 = 19;
 const BLANKET: u8 = 20;
 const PAT: u8 = 21;
 
-/// The domain of [`SelfShape::stable_hash`].
-const HASH_DOMAIN: &str = "blaze-impls self shape 1";
-
 /// The outermost layer of a self type, as 32 bytes: see the module's table.
 ///
 /// Its bytes are only ever those [`SelfShape::new`] writes: it is made by `new`, or read by
@@ -310,13 +307,6 @@ impl SelfShape {
     /// placeholder's (a goal's alone).
     pub fn files_no_impl(self) -> bool {
         self.is_blanket() || self == SelfShape::PLACEHOLDER
-    }
-
-    /// A hash of the bytes, the same in every process.
-    pub fn stable_hash(self) -> u64 {
-        let id = ContentId::of(HASH_DOMAIN, &self.0);
-        let [a, b, c, d, e, f, g, h, ..] = id.0;
-        u64::from_le_bytes([a, b, c, d, e, f, g, h])
     }
 }
 
