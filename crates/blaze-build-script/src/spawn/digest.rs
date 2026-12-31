@@ -1,9 +1,6 @@
 //! The digests a spawn request and answer hold, one home (rule 30): a file's bytes, a served
-//! tree, a folder that exists, a lent variable's value. The proc-macro route
-//! (blaze-proc-macro/src/spawn_route.rs) wrote the first two as crate-private helpers; the
-//! sandbox's answer (blaze-hvbox's job.rs) must give the very same digests for the very same
-//! bytes, so both take them from here and the proc-macro copies go (wiring
-//! hvbox-digests-1.md says how).
+//! tree. The proc-macro route (blaze-proc-macro/src/spawn_route.rs) uses these digests
+//! for the same bytes.
 //!
 //! No allocation but the scratch the caller passes; no host.
 
@@ -14,32 +11,10 @@ use std::vec::Vec;
 pub const FILE_DOMAIN: &str = "blaze v2 spawn file 1";
 /// The domain of a tree's digest (`Input::Tree`).
 pub const TREE_DOMAIN: &str = "blaze v2 spawn tree 1";
-/// The domain of a `Seen::Read` of a folder (opened, not listed: only that it exists).
-pub const DIR_DOMAIN: &str = "blaze v2 spawn dir 1";
-/// The domain of a `Seen::Read` of a lent variable (`env:<NAME>`).
-pub const ENV_DOMAIN: &str = "blaze v2 spawn env 1";
 
 /// A file's digest.
 pub fn file_digest(bytes: &[u8]) -> ContentId {
     ContentId::of(FILE_DOMAIN, bytes)
-}
-
-/// The digest a `Seen::Read` of a folder carries: one value, since what an open of a folder
-/// learns is only that it is one (its names are a `Seen::List`).
-pub fn dir_digest() -> ContentId {
-    ContentId::of(DIR_DOMAIN, b"")
-}
-
-/// A lent variable's digest: its value's bytes.
-pub fn env_digest(value: &[u8]) -> ContentId {
-    ContentId::of(ENV_DOMAIN, value)
-}
-
-/// A lent variable's locally keyed digest under a 32-byte per-install secret (BLAKE3 `KEYED_HASH`
-/// mode, issue #1623) so local store digests resist offline rainbow-table guessing of secret
-/// environment variable values.
-pub fn env_digest_keyed(secret: &[u8; 32], value: &[u8]) -> ContentId {
-    ContentId::keyed_of(secret, ENV_DOMAIN, value)
 }
 
 /// Why a tree digest was not made.
@@ -105,24 +80,5 @@ mod tests {
         let files: [(&[u8], &[u8]); 2] = [(b"b", b""), (b"a", b"")];
         let result = { tree_digest(files, &mut scratch) };
         assert_eq!(result, Err(TreeError::Unsorted { at: 1 }));
-    }
-
-    #[test]
-    fn env_digest_keyed_depends_on_install_secret_and_value() {
-        let secret_a = [0x11u8; 32];
-        let secret_b = [0x22u8; 32];
-        assert_eq!(
-            env_digest_keyed(&secret_a, b"tok-123"),
-            env_digest_keyed(&secret_a, b"tok-123")
-        );
-        assert_ne!(
-            env_digest_keyed(&secret_a, b"tok-123"),
-            env_digest_keyed(&secret_b, b"tok-123")
-        );
-        assert_ne!(
-            env_digest_keyed(&secret_a, b"tok-123"),
-            env_digest_keyed(&secret_a, b"tok-456")
-        );
-        assert_ne!(env_digest_keyed(&secret_a, b"tok-123"), env_digest(b"tok-123"));
     }
 }
