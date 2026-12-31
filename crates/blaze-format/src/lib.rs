@@ -15,7 +15,7 @@
 //! [`Persist`] takes its writer explicitly. [`Spans`] owns a standard `Vec`.
 // Tests use std's collections and printing; the crate itself sees `std` only under its feature.
 #![cfg_attr(not(test), no_std)]
-#![cfg_attr(not(test), deny(unsafe_code))]
+#![deny(unsafe_code)]
 #![feature(type_info, const_cmp, const_trait_impl)]
 #![feature(thread_local, cfg_target_thread_local)]
 extern crate alloc;
@@ -216,6 +216,7 @@ impl Persist for Spans {
 #[cfg(test)]
 mod placed_tests;
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests;
 
 #[cfg(test)]
