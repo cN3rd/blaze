@@ -69,10 +69,12 @@
 //! here too. No token tree, interner, database or syntax tree is involved.
 
 #![no_std]
+#![deny(unsafe_code)]
 extern crate alloc;
 // #![deny(blaze::std_use)]
 
 mod adt;
+#[allow(unsafe_code)]
 pub mod atoms;
 mod attr_path;
 mod attr_value;
@@ -82,10 +84,12 @@ mod builtin;
 mod call;
 mod cfg;
 mod cx;
+#[allow(unsafe_code)]
 mod def;
 mod derive;
 mod error;
 mod expand;
+#[allow(unsafe_code)]
 mod expansion;
 mod extent;
 #[cfg(test)]
@@ -98,6 +102,7 @@ mod global_allocator;
 mod item;
 pub mod kept;
 pub mod kept_set;
+#[allow(unsafe_code)]
 mod key;
 mod limit;
 mod literal;
@@ -109,6 +114,7 @@ mod record;
 mod rules;
 pub mod seen;
 mod token_record;
+#[allow(unsafe_code)]
 mod tokens;
 mod writes;
 #[cfg(test)]
