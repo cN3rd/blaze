@@ -75,9 +75,9 @@ pub use parser::{Edition, Extensions, SyntaxKind, VerificationEnabled, word_kind
 /// A mapped file and a file under construction share one column interface.
 pub use record::ZirView as ZirFlatView;
 pub use record::{MAGIC, ZirRecord, ZirRecordError, ZirView};
-pub use repr::{
-    CheckedReprArgs, MAX_REPR_ALIGN, MAX_REPR_ALIGN_SHIFT, ReprArgError, ReprInt, WireRepr,
-};
+#[cfg(test)]
+pub use repr::CheckedReprArgs;
+pub use repr::{MAX_REPR_ALIGN, MAX_REPR_ALIGN_SHIFT, ReprArgError, ReprInt, WireRepr};
 
 // A parser word with zero contextual kind and edition contains only the kind.
 const fn syntax_index(kind: SyntaxKind) -> usize {

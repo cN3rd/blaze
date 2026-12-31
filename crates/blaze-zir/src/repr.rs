@@ -112,6 +112,7 @@ impl fmt::Display for ReprArgError {
 
 /// Layout facts merged across an item's attributes. Strict merges commit only
 /// on success. Diagnostic parses retain valid hints and report the first error.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CheckedReprArgs {
     flags: u32,
@@ -122,6 +123,7 @@ pub struct CheckedReprArgs {
     first_error: Option<ReprArgError>,
 }
 
+#[cfg(test)]
 impl CheckedReprArgs {
     pub const fn is_c(self) -> bool {
         self.flags & repr_flags::C != 0
@@ -421,6 +423,7 @@ fn argument(arg: &[&str]) -> Result<Hint, ReprArgError> {
     }
 }
 
+#[cfg(test)]
 const fn shift(value: Option<u32>) -> Option<u8> {
     match value {
         Some(n) => {
