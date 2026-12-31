@@ -35,6 +35,7 @@
 #![feature(allocator_ext)]
 
 extern crate alloc;
+#[cfg(not(test))]
 extern crate std;
 
 pub mod auth;

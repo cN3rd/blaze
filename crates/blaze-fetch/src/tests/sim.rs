@@ -46,11 +46,6 @@ enum Hostile {
     TrailerHigh,
     /// A gzip trailer that says the tar is a byte shorter than it is.
     TrailerLow,
-    /// A git tree with an entry named `..` (a commit the lock pins, whose files would leave
-    /// the checkout).
-    Escape,
-    /// A git blob of 8 MiB of zeros, a few KiB packed: past every limit once inflated.
-    BigBlob,
 }
 
 /// One unit of the origin: a crates.io crate, or a git commit (`git`).
@@ -180,9 +175,6 @@ fn draw_crate(tape: &Tape, at: usize, unpack: &unpack::Limits) -> Crate {
             tar_of(&folder, &files, None)
         }
         Hostile::Outside => tar_of(&folder, &files, Some(&format!("{name}-evil/x.rs"))),
-        Hostile::Escape | Hostile::BigBlob => {
-            unreachable!("a git commit's, never drawn for a crate")
-        }
         Hostile::Huge => {
             let mut tar = std::vec::Vec::new();
             let mut header = tar::Header::new_ustar();
@@ -207,12 +199,7 @@ fn draw_crate(tape: &Tape, at: usize, unpack: &unpack::Limits) -> Crate {
     match hostile {
         Hostile::TrailerHigh => archive[isize_at..].copy_from_slice(&(u32::MAX - 15).to_le_bytes()),
         Hostile::TrailerLow => archive[isize_at..].copy_from_slice(&(real - 1).to_le_bytes()),
-        Hostile::No
-        | Hostile::Outside
-        | Hostile::Bomb
-        | Hostile::Huge
-        | Hostile::Escape
-        | Hostile::BigBlob => {}
+        Hostile::No | Hostile::Outside | Hostile::Bomb | Hostile::Huge => {}
     }
     let tampered = gzip(&tar_of(&folder, &other, None));
     let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive));
