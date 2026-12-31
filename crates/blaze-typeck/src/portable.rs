@@ -2775,8 +2775,8 @@ impl<'a> PortableTys<'a> {
     }
 
     /// The finite const value-set pattern type `base is in CONST_SLICE` in its canonical form.
-    /// Each member is identified by its 128-bit canonical structural digest (as computed by
-    /// `blaze_ty::pat_ty::ConstPatMember::digest128`). Digests are sorted and deduplicated by
+    /// Each member is identified by its 128-bit canonical structural digest. Digests are sorted
+    /// and deduplicated by
     /// [`canonical_const_set`], and stored in `PNode::Pat(base, list)` with a leading
     /// `PNode::Never` tag followed by `PNode::ConstValue { ty: u128, bits: digest }` nodes, so
     /// value-set patterns never collide with range patterns ([`PortableTys::pattern`]) and work

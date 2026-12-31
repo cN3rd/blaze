@@ -50,10 +50,7 @@ mod index;
 mod infer;
 mod kind;
 mod layout;
-pub mod lit_union;
 mod memo;
-pub mod mode_ty;
-pub mod pat_ty;
 pub mod policy;
 mod print;
 mod properties;
@@ -88,15 +85,6 @@ pub use impl_index::{
 pub use index::ShardedIndex;
 pub use infer::{VarId, VarSnapshot, Vars};
 pub use layout::{PtrBytes, TargetLayout};
-pub use lit_union::{
-    LiteralAtom, LiteralAtomKind, LiteralUnionError, LiteralUnionLayout, LiteralUnionSet,
-    LiteralUnionTagWidth, LiteralWidenPlan, MAX_LITERAL_UNION_ATOMS, MAX_U8_LITERAL_UNION_ATOMS,
-};
-pub use mode_ty::{
-    Aliasing, Contention, FieldModality, Linearity, Locality, ModalKind, Mode,
-    ModeCrossBlockReason, ModeCrossVerdict, Portability, can_cross_actor_spawn, can_escape_region,
-    can_project_field_escape_region,
-};
 pub use policy::CallableCapture;
 pub use print::{DefaultNames, Names, Out, decimal, print};
 pub use properties::{Prop, PropConflict, PropState, TyPropsView};
