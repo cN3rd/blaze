@@ -32,6 +32,7 @@ debug = 1
 [profile.dev.package]
 # These speed up local tests.
 foldhash.opt-level = 3
+crc32fast.opt-level = 3
 miniz_oxide.opt-level = 3
 # Every key's digest is hashed in tests and build dependencies: optimized, as a build dependency is not by default.
 blake3.opt-level = 3

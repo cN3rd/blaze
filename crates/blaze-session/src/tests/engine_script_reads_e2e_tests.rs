@@ -691,12 +691,13 @@ mod parallel {
                 .lines()
                 .map(|line| {
                     line.split(" · ")
-                        .filter(|part| !part.ends_with(" ms"))
+                        .filter(|part| !part.ends_with(" ms") && !part.ends_with(" s"))
                         .collect::<Vec<_>>()
                         .join(" · ")
                 })
                 .collect::<Vec<_>>()
         };
+        assert_eq!(stable("ok · 1.2 s · 60 rebuilt"), stable("ok · 60 rebuilt"));
         assert_eq!(
             stable(&single_lines),
             stable(&multi_lines),
