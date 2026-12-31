@@ -98,6 +98,7 @@ impl<'a, const W: usize> IdView<'a, W> {
     }
 
     /// The distinct ids, in order of first use, borrowed from the encoded bytes.
+    #[cfg(test)]
     pub(crate) fn table(&self) -> impl ExactSizeIterator<Item = &'a [u8; W]> {
         (0..self.distinct).map(|i| self.id(i))
     }

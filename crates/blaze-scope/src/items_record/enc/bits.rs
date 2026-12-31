@@ -31,6 +31,19 @@ pub(crate) fn mask(w: u8) -> u64 {
     if w == 0 { 0 } else { u64::MAX >> 64u32.saturating_sub(u32::from(w)) }
 }
 
+#[inline(always)]
+fn word_at(bytes: &[u8], at: usize) -> u64 {
+    let mut word = [0u8; 8];
+    if let Some(tail) = bytes.get(at..) {
+        if let Some(full) = tail.get(..8) {
+            word.copy_from_slice(full);
+        } else {
+            word[..tail.len()].copy_from_slice(tail);
+        }
+    }
+    u64::from_le_bytes(word)
+}
+
 /// Bytes `n` values of `w` bits take.
 #[inline]
 pub(crate) fn packed_len(n: usize, w: u8) -> usize {
@@ -58,7 +71,7 @@ pub(super) fn get_at(data: &[u8], base: usize, bit: usize, w: u8) -> u64 {
     let keep = mask(w);
     let at = base.saturating_add(bit >> 3);
     let shift = (bit & 7) as u32;
-    let low = super::ef::word_at(data, at) >> shift;
+    let low = word_at(data, at) >> shift;
     let value = if u32::from(w) + shift > 64 {
         // At most 7 bits past the eight bytes: the ninth byte holds them.
         let ninth = data.get(at.saturating_add(8)).copied().unwrap_or(0);

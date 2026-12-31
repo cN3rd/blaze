@@ -9,7 +9,7 @@ use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
 use crate::graph::Sysroot;
 use crate::names::{Why, Written};
-use crate::resolve::{CrateInput, Names, SourceTexts, Unread, resolve_crates};
+use crate::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use crate::task::{Serial, WalkNote};
 
 /// Each crate's files, by its index.
@@ -51,26 +51,6 @@ pub(super) fn input(
 pub(super) fn resolved(crates: &[CrateInput<'static>], texts: &'static Texts) -> Names<'static> {
     resolve_crates(crates, Sysroot::default(), texts, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
-}
-
-struct Inventory {
-    texts: Texts,
-    paths: &'static [&'static str],
-}
-
-impl SourceTexts<'static> for Inventory {
-    fn read(&self, krate: usize, path: &str) -> Option<&'static str> {
-        self.texts.read(krate, path)
-    }
-
-    fn dir_modules(
-        &self,
-        krate: usize,
-        root: &str,
-    ) -> Result<Option<&'static [&'static str]>, Unread<'static>> {
-        assert_eq!((krate, root), (0, "/pkg/src/lib.rs"));
-        Ok(Some(self.paths))
-    }
 }
 
 const ANSWER: &str = "pub fn answer() {}";

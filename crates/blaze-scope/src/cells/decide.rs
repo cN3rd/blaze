@@ -37,8 +37,10 @@ use core::fmt;
 
 use blaze_ids::id::{ContentId, ItemKey};
 
+#[cfg(test)]
+use super::ModId;
 use super::{
-    CellError, CellId, CellPlant, Cells, Guess, GuessStep, ItemId, Layer, ModId, Node, Step, Value,
+    CellError, CellId, CellPlant, Cells, Guess, GuessStep, ItemId, Layer, Node, Step, Value,
 };
 use crate::cell_key::{CellKey, cell_key};
 use crate::{DefKind, Namespace, Visibility};
@@ -261,6 +263,7 @@ impl<'c, 'a, N: crate::Name> Decider<'c, 'a, N> {
     }
 
     /// Decides `name` in `ns` of module `m`, layer `layer`.
+    #[cfg(test)]
     pub(crate) fn decide(
         &mut self,
         m: ModId,

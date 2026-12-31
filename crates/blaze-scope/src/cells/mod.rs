@@ -1992,6 +1992,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// Loads the modules under `tops` not made yet, with their texts: the modules no `mod` line
     /// names (such as a block's module, made beside its body's module). Returns the number
     /// loaded and queues their imports and calls for the next run.
+    #[cfg(test)]
     pub(crate) fn load_more<F: ScopeFacts<Name = N>>(
         &mut self,
         facts: &F,
@@ -2009,6 +2010,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// can still be used recursively, since names are looked up from the invocation site), up
     /// until its surrounding scope, typically a module, is closed."): a body's block is inside
     /// that scope. `None`: a module with no text around it (its textual scope is its own).
+    #[cfg(test)]
     pub(crate) fn load_more_at<F: ScopeFacts<Name = N>>(
         &mut self,
         facts: &F,
@@ -5846,6 +5848,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 
     /// Asks for a cell after the run (a later reader): decided by the same rules. Every call is
     /// decided by then, so none is left to expand.
+    #[cfg(test)]
     pub(crate) fn ask(
         &mut self,
         module: ItemKey,
@@ -5877,11 +5880,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 
     /// Import `index` of fragment `frag`: a module's own text (by the module's key) or a call's
     /// expansion (by the call's key), numbered in that fragment's text, as the seam keys them.
+    #[cfg(test)]
     pub(crate) fn outcome(&self, frag: ItemKey, index: u32) -> Option<Outcome> {
         self.items.get((self.import_at(frag, index)?) as usize)?.outcome
     }
 
     /// The item of import `index` of fragment `frag` (keyed as in `outcome`).
+    #[cfg(test)]
     fn import_at(&self, frag: ItemKey, index: u32) -> Option<ItemId> {
         let f = match self.by_key.get(&frag) {
             Some(&m) => self.modules.get(m as usize)?.text,
@@ -5899,6 +5904,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     }
 
     /// A call's outcome, by its key.
+    #[cfg(test)]
     pub(crate) fn call_outcome(&self, call: ItemKey) -> Option<Outcome> {
         self.items
             .iter()

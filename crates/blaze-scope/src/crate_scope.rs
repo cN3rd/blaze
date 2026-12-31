@@ -174,6 +174,13 @@ pub(crate) enum Form {
     InPlace,
     /// Decoded into hash maps of working forms ([`read_record`]): the form before 2026-11-21,
     /// kept as the control.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "differential tests compare live in-place scope reads against heap decoding"
+        )
+    )]
     Heap,
 }
 

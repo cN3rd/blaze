@@ -1,5 +1,5 @@
 //! Lightweight column encodings read in place (docs/plan/design/columns.md): a column of
-//! integers or of strings is encoded once into bytes a record holds as a `Slice<u8>`, and is
+//! integers or IDs is encoded once into bytes a record holds as a `Slice<u8>`, and is
 //! then read where it lies, one value at a time or a block at a time, with no copy of the
 //! column out first. That is what rule 51 (a record is written once and read in place) asks
 //! of compression; block compressors (zstd, DEFLATE) decompress-and-copy and stay off this path.
@@ -9,11 +9,7 @@
 //! | [`bits`] | bit-packing: `n` values of `w` bits end to end, least significant bit first; `get(i)` is one unaligned load, a shift and a mask; eight values unpack by one 16-byte load and a byte shuffle (`swizzle_dyn`) a part |
 //! | [`block`] | the schemes of one block of 1,024 integers: frame of reference, frame against a line, run-length, delta, delta of delta; each block's scheme and parameters in a fixed 24-byte directory entry, its body only packed values |
 //! | [`ints`] | an integer column: blocks behind a directory, or a dictionary (distinct values in first-use order) over a column of codes; the chooser |
-//! | [`ef`] | a sorted list of distinct `u64` ids below a bound, in Elias-Fano form, read by value: `next_geq`, `contains`, a leapfrog intersection, about `2 + log2(u / n)` bits an id |
-//! | [`elias_fano`] | nondecreasing offsets including duplicates and `u64::MAX`, with adjacent reads and predecessor |
 //! | [`ids`] | a column of fixed-width ids (32-byte `ContentId`s): each distinct id once in a table, rows as bit-packed codes |
-//! | [`fsst`] | FSST's symbol table: up to 255 symbols of 1 to 8 bytes, an escape for any other byte |
-//! | [`strs`] | a string column: offsets and bytes, FSST codes, or a dictionary of whole strings; the chooser |
 //!
 //! Every column's bytes are little-endian, unaligned (a `Slice<u8>` has no alignment), and a
 //! pure function of the values and the policy (rule 25): the chooser breaks every tie by a
@@ -25,11 +21,8 @@
 
 pub(super) mod bits;
 pub(super) mod block;
-pub(super) mod ef;
-pub(super) mod fsst;
 pub(super) mod ids;
 pub(super) mod ints;
-pub(super) mod strs;
 
 use core::fmt;
 use core::hash::Hash;
@@ -38,12 +31,8 @@ use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use indexmap::IndexMap;
 
-pub(super) use super::elias_fano::encode_to as encode_elias_fano;
 pub(super) use ids::{IdView, encode_ids};
 pub(super) use ints::{IntPolicy, IntView, encode_ints};
-pub(super) use strs::StrPolicy;
-#[cfg(test)]
-use strs::{StrView, encode_strs};
 
 /// First-use order is part of the column's byte format; hash-table iteration order is not.
 fn dictionary<K: Copy + Eq + Hash>(rows: &[K]) -> Result<(Vec<K>, Vec<u64>), EncError> {
@@ -134,16 +123,6 @@ pub(crate) fn len32(len: usize, what: &'static str) -> Result<u32, EncError> {
     Ok(count)
 }
 
-/// Writes `value` over the four bytes at `at`, which a header reserved.
-pub(crate) fn patch32(out: &mut [u8], at: usize, value: u32) -> Result<(), EncError> {
-    let slot = out
-        .get_mut(at..)
-        .and_then(|rest| rest.get_mut(..4))
-        .ok_or(EncError::Corrupt { what: "a missing four-byte output field", at })?;
-    slot.copy_from_slice(&value.to_le_bytes());
-    Ok(())
-}
-
 /// Count complete groups and a possible tail without rounding the input past usize::MAX.
 #[inline]
 pub(crate) fn groups(n: usize, width: usize) -> usize {
@@ -167,14 +146,6 @@ pub(crate) fn read32(bytes: &[u8], at: usize, what: &'static str) -> Result<u32,
     }
 }
 
-/// The `u64` at `at`, or why not.
-pub(crate) fn read64(bytes: &[u8], at: usize, what: &'static str) -> Result<u64, EncError> {
-    match array_at::<8>(bytes, at) {
-        Some(b) => Ok(u64::from_le_bytes(*b)),
-        None => Err(EncError::Corrupt { what, at }),
-    }
-}
-
 /// The byte at `at`, or why not.
 pub(crate) fn read8(bytes: &[u8], at: usize, what: &'static str) -> Result<u8, EncError> {
     bytes.get(at).copied().ok_or(EncError::Corrupt { what, at })
@@ -182,7 +153,6 @@ pub(crate) fn read8(bytes: &[u8], at: usize, what: &'static str) -> Result<u8, E
 
 #[cfg(test)]
 mod tests {
-    use super::ef::{SortedIds, encode_sorted_ids};
     use super::*;
     use alloc::vec::Vec;
 
@@ -190,20 +160,11 @@ mod tests {
     fn encoding_round_trips_without_allocator_handles() {
         let numbers = [0, 7, 7, u64::MAX, 0, 7];
         let mut bytes = Vec::new();
-        encode_ints(&numbers, IntPolicy::RECORD, &mut bytes).unwrap();
+        encode_ints(&numbers, IntPolicy::CONSTANT, &mut bytes).unwrap();
         let view = IntView::open(&bytes).unwrap();
         assert_eq!(view.len(), numbers.len());
         for (i, value) in numbers.iter().enumerate() {
             assert_eq!(view.get(i), *value);
-        }
-
-        bytes.clear();
-        let strings: [&[u8]; 4] = [b"alpha", b"", b"alpha", b"beta"];
-        encode_strs(&strings, StrPolicy::RECORD, &mut bytes).unwrap();
-        let view = StrView::open(&bytes).unwrap();
-        let mut buf = [0; 32];
-        for (i, string) in strings.iter().enumerate() {
-            assert_eq!(view.get(i, &mut buf).unwrap(), *string);
         }
 
         bytes.clear();
@@ -220,17 +181,5 @@ mod tests {
         let view = IdView::<0>::open(&bytes).unwrap();
         assert_eq!(view.table().len(), 1);
         assert_eq!(view.get(2), &[] as &[u8; 0]);
-    }
-
-    #[test]
-    fn sorted_ids_reject_invalid_inputs_without_writing() {
-        let mut bytes = Vec::new();
-        assert!(encode_sorted_ids(&[1, 1], 3, &mut bytes).is_err());
-        assert!(bytes.is_empty());
-        encode_sorted_ids(&[0, 2, 8], 9, &mut bytes).unwrap();
-        let view = SortedIds::open(&bytes).unwrap();
-        assert_eq!(view.iter().collect::<Vec<_>>(), [0, 2, 8]);
-        assert_eq!(view.get(1), Some(2));
-        assert_eq!(view.get(3), None);
     }
 }

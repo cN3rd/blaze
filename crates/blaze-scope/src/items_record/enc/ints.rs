@@ -28,37 +28,23 @@ use alloc::vec::Vec;
 
 use super::bits::{BLOCK, PAD};
 use super::block::{self, ENTRY, Entry, GetCost, Plan, Scheme};
-use super::{EncError, Output, len32, patch32, read8, read32};
+use super::{EncError, Output, len32, read8, read32};
 
 const KIND_BLOCKS: u8 = 0;
 const KIND_DICT: u8 = 1;
-
-/// Whether a column is written as a dictionary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DictUse {
-    Never,
-    /// When it is strictly smaller than the column of blocks.
-    Try,
-    Always,
-}
 
 /// How an integer column is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct IntPolicy {
     /// The dearest `get` a block may cost.
     pub max_get: GetCost,
-    pub dict: DictUse,
     /// Every block in this scheme (the cost example's rows), else the chooser's pick.
     pub only: Option<Scheme>,
 }
 
 impl IntPolicy {
-    /// What a record's column takes: a `get` of at most a binary search over a block's runs.
-    pub(crate) const RECORD: IntPolicy =
-        IntPolicy { max_get: GetCost::Log, dict: DictUse::Try, only: None };
     /// One load a `get`, no dictionary: a string column's offsets.
-    pub(crate) const CONSTANT: IntPolicy =
-        IntPolicy { max_get: GetCost::Constant, dict: DictUse::Never, only: None };
+    pub(crate) const CONSTANT: IntPolicy = IntPolicy { max_get: GetCost::Constant, only: None };
 }
 
 /// What the chooser wrote.
@@ -89,15 +75,6 @@ fn choose(values: &[u64], policy: IntPolicy) -> Plan {
         }
     }
     best
-}
-
-/// Bytes the column of blocks of `values` takes under `policy` (each plan's size holds its
-/// directory entry).
-/// Even two columns of u32::MAX rows fit u64, including both RLE streams.
-fn blocks_size(values: &[u64], policy: IntPolicy) -> u64 {
-    let blocks: u64 =
-        values.chunks(BLOCK).map(|chunk| choose(chunk, policy).size(chunk.len()) as u64).sum();
-    5 + blocks + (PAD as u64)
 }
 
 /// Appends the column of blocks of `values`; the blocks in each scheme.
@@ -140,50 +117,10 @@ pub(crate) fn encode_ints(
     policy: IntPolicy,
     out: &mut Vec<u8>,
 ) -> Result<IntChoice, EncError> {
-    let len = len32(values.len(), "an integer column")?;
-    let start = out.len();
-    let dict = match policy.dict {
-        DictUse::Never => None,
-        DictUse::Try | DictUse::Always => {
-            let (distinct, codes) = super::dictionary(values)?;
-            let size = 9 + blocks_size(&distinct, policy) + blocks_size(&codes, policy);
-            let keep = policy.dict == DictUse::Always || size < blocks_size(values, policy);
-            keep.then_some((distinct, codes))
-        }
-    };
-    let (is_dict, blocks) = match dict {
-        None => (false, write_blocks(values, policy, out)?),
-        Some((distinct, codes)) => {
-            out.put(&[KIND_DICT])?;
-            out.put(&len.to_le_bytes())?;
-            let size_at = out.len();
-            out.put(&[0; 4])?;
-            let values_at = out.len();
-            let _ = write_blocks(&distinct, policy, out)?;
-            let size = len32(out.len() - values_at, "a dictionary's values")?;
-            patch32(out, size_at, size)?;
-            (true, write_blocks(&codes, policy, out)?)
-        }
-    };
-    Ok(IntChoice { dict: is_dict, blocks, bytes: out.len() - start })
-}
-
-/// Bytes [`encode_ints`] would write, planned without writing them.
-pub(crate) fn ints_size(values: &[u64], policy: IntPolicy) -> Result<usize, EncError> {
     let _ = len32(values.len(), "an integer column")?;
-    let plain = blocks_size(values, policy);
-    let size = match policy.dict {
-        DictUse::Never => plain,
-        DictUse::Try | DictUse::Always => {
-            let (distinct, codes) = super::dictionary(values)?;
-            let dict = 9 + blocks_size(&distinct, policy) + blocks_size(&codes, policy);
-            if policy.dict == DictUse::Always || dict < plain { dict } else { plain }
-        }
-    };
-    let Ok(bytes) = usize::try_from(size) else {
-        return Err(EncError::AddressSpace { what: "an integer column's bytes", size });
-    };
-    Ok(bytes)
+    let start = out.len();
+    let blocks = write_blocks(values, policy, out)?;
+    Ok(IntChoice { dict: false, blocks, bytes: out.len() - start })
 }
 
 /// A column of blocks, checked by [`Blocks::open`].
@@ -354,24 +291,6 @@ impl<'a> IntView<'a> {
                 values.get(code_index(codes.get(i), values.len))
             }
         }
-    }
-
-    /// Adjacent string offsets usually share a directory entry. Columns opened
-    /// from other writers may use any scheme, including a dictionary.
-    #[inline(always)]
-    pub(super) fn offsets(&self, i: usize) -> (u64, u64) {
-        if i >= self.len().saturating_sub(1) {
-            return (0, 0);
-        }
-        if let IntView::Blocks(blocks) = self {
-            let j = i % BLOCK;
-            if j != BLOCK - 1 {
-                let Some(e) = blocks.entry(i / BLOCK) else { return (0, 0) };
-                return (block::get(&e, blocks.bodies, j), block::get(&e, blocks.bodies, j + 1));
-            }
-        }
-        let end = self.get(i + 1);
-        (self.get(i), end)
     }
 
     pub(crate) fn blocks(&self) -> usize {

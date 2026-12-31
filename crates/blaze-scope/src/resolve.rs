@@ -2938,7 +2938,6 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
         let in_body = names.made.get(&site.module).map_or(false, |it| it.in_body);
         Host {
             cfg: &names.cfg,
-            library_keys: &library_keys,
             file: ExpansionFile::new(file, site.loc.offset),
             package: input.shown_from,
             included: None,
@@ -6272,7 +6271,6 @@ impl<'a> ExpansionFile<'a> {
 /// expansion. Any file-reading `include*!` or unsupported/failing proc-macro sets `needs_serial`
 /// so Phase 3 re-runs that single call sequentially on the main thread with the full [`Host`].
 struct ParHost<'r, 's, 'a, S> {
-    library_keys: &'r [Option<CrateItemKey>; 3],
     cfg: &'r Cfg<'a>,
     crate_env: Option<&'r crate::crate_env::CrateEnv<'a>>,
     file: ExpansionFile<'a>,
@@ -6280,7 +6278,6 @@ struct ParHost<'r, 's, 'a, S> {
     shown: core::cell::OnceCell<Option<String>>,
     module_path: Option<&'r str>,
     sources: &'r S,
-    bump: &'a ScopeStorage<'a>,
     needs_serial: &'s core::cell::Cell<bool>,
 }
 
@@ -6571,7 +6568,7 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
                     let Some(PrepCall::Parallel(input)) = prepared.get(idx) else {
                         return ParCallResult::Serial;
                     };
-                    { expand_one_par(&base, input, crate_env, base_shadowed_slice, bump) }
+                    expand_one_par(&base, input, crate_env, base_shadowed_slice, bump)
                 },
                 &mut results,
             );
@@ -7163,7 +7160,6 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     let call_key = keyed.then(|| kept_call_key(base.kept, own_key, def.def(), &call_of));
     let needs_serial = core::cell::Cell::new(false);
     let par_host = || ParHost {
-        library_keys: base.library_keys,
         cfg: base.cfg,
         crate_env,
         file: in_call.file,
@@ -7171,7 +7167,6 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
         shown: core::cell::OnceCell::new(),
         module_path: in_call.module_path,
         sources: base.sources,
-        bump: par_bump,
         needs_serial: &needs_serial,
     };
     let mut found = None;
@@ -7649,7 +7644,6 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
 
 /// The outside of an expansion: the crate's cfg, environment, source reads and proc macros.
 struct Host<'r, 'a, S> {
-    library_keys: &'r [Option<CrateItemKey>; 3],
     cfg: &'r Cfg<'a>,
     file: ExpansionFile<'a>,
     /// Capture the exact token source, never an eager string or a virtual script output.
@@ -9082,7 +9076,6 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
     // one around it is a block's. A walked module is in no body.
     let in_body = made_info.map_or(false, |(_, in_body)| in_body);
     let host = || Host {
-        library_keys: base.library_keys,
         cfg: base.cfg,
         file: ExpansionFile::new(file, src.loc.offset),
         package: base.shown_from,
@@ -10306,7 +10299,7 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
                 wave.len(),
                 |i| {
                     let (body, depth) = wave.get(i)?;
-                    { prepare_block(context(), (body, *depth), call_part, shared).map(Box::new) }
+                    prepare_block(context(), (body, *depth), call_part, shared).map(Box::new)
                 },
                 &mut ready,
             );

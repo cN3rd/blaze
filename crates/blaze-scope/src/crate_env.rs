@@ -527,7 +527,7 @@ impl<'a> CrateEnv<'a> {
                 SeenRoot::Member { dir: bump.texts.push_get(alloc::string::String::from(dir)) }
             }
         };
-        { CrateEnv::build(self.facts(), seen, Some(script)) }
+        CrateEnv::build(self.facts(), seen, Some(script))
     }
 
     /// The variable `name`: its value, `None` when the crate is compiled without it (`env!` of

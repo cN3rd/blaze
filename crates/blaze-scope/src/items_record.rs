@@ -37,7 +37,6 @@
 
 pub mod buckets;
 mod cols;
-mod elias_fano;
 mod enc;
 pub mod grain;
 pub mod owners;
