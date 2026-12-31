@@ -64,7 +64,6 @@ mod test_support {
 
 pub mod cell_table;
 pub mod code_pool;
-pub mod delta_answer;
 pub mod engine;
 pub mod kinds;
 pub mod last;
@@ -81,13 +80,6 @@ pub mod task_table;
 #[cfg(test)]
 mod sim;
 
-pub use crate::delta_answer::{
-    AnswerCommitMode, AnswerCommitStats, CommitDecision, DELTA_FORMAT_VERSION, DELTA_MAGIC,
-    DELTA_RATIO_DEN, DELTA_RATIO_NUM, DELTA_ROW_THRESHOLD, DeltaAnswerView, DeltaCell,
-    DeltaCodecError, DeltaCommitOutcome, DeltaDefines, DeltaEdit, DeltaJournal, DeltaOwedCellEdit,
-    DeltaReaderEdge, DeltaReads, DeltaRecord, DeltaRow, DeltaSeen, FoldedDelta, FullCommitReason,
-    MAX_DELTA_DEPTH, decide_commit_mode,
-};
 pub use crate::engine::{
     Answer, Buffer, Cause, CellDigests, CellId, Done, Edit, Engine, EngineError, Entered,
     Everything, Finished, GROWN_CAP, Gen, Made, Phase, Planned, Plant, Pool, READS_CAP, Report,

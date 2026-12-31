@@ -2491,11 +2491,6 @@ mod cold_apply_tests {
             answer
         };
         let answer = fresh();
-        let view = crate::DeltaAnswerView::open(&answer, &[]).require("delta view allocation");
-        assert_eq!(view.refusal(), None);
-        assert_eq!(view.stands(reader), None);
-        drop(view);
-        let answer = fresh();
         assert!(matches!(answer.saw(reader, id), Err(LastError::Pages(_))));
         assert_eq!(answer.stands(reader), None);
         assert!(!answer.content_eq(id, &ABSENT));
