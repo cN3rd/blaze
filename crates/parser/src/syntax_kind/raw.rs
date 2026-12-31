@@ -8,9 +8,7 @@ use super::SyntaxKind;
 impl SyntaxKind {
     #[inline]
     pub(crate) const fn raw(self) -> u16 {
-        // SAFETY: this fieldless repr(u16) enum has exactly its discriminant's
-        // layout, and every bit pattern is valid in the destination integer.
-        unsafe { core::mem::transmute::<SyntaxKind, u16>(self) }
+        self as u16
     }
 
     #[inline]

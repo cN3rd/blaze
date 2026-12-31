@@ -770,17 +770,12 @@ unsafe extern "C" fn report_test_panic(ptr: *const u8, len: usize) {
 struct TestBind(MarkerMode);
 
 fn panic_callback_address() -> u64 {
-    // SAFETY: on the supported Unix ABIs code and data pointers have
-    // identical representation. Expose the address for the guest call.
-    let ptr = unsafe {
-        core::mem::transmute::<unsafe extern "C" fn(*const u8, usize), *const ()>(report_test_panic)
-    };
+    let ptr = report_test_panic as *const ();
     ptr.expose_provenance() as u64
 }
 
 fn return_callback_address() -> u64 {
-    // SAFETY: same Unix code-pointer representation as the panic hook.
-    let ptr = unsafe { core::mem::transmute::<extern "C" fn(), *const ()>(report_test_return) };
+    let ptr = report_test_return as *const ();
     ptr.expose_provenance() as u64
 }
 

@@ -854,10 +854,6 @@ impl LauncherPrefetchError {
     }
 }
 
-#[cfg_attr(
-    windows,
-    expect(unsafe_code, reason = "GetCurrentProcessId reads only the current process")
-)]
 fn prepare_jit_launcher_geometry(
     home_root: crate::store::HomeRoot<'_>,
 ) -> Result<PrefetchedJitLauncher, LauncherPrefetchError> {
@@ -887,10 +883,8 @@ fn prepare_jit_launcher_geometry(
     let sidecar_name = sidecar_path.to_str().ok_or_else(|| {
         LauncherPrefetchError::jit(format_args!("launcher geometry path is not UTF-8"))
     })?;
-    #[cfg(unix)]
-    let pid = u32::try_from(rustix::process::getpid().as_raw_pid()).unwrap_or(0);
-    #[cfg(windows)]
-    let pid = unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() };
+    #[cfg(any(unix, windows))]
+    let pid = std::process::id();
     #[cfg(not(any(unix, windows)))]
     let pid = 0u32;
     let bytes = crate::launcher_stub::read_file_bytes(launcher_path.as_str()).map_err(|why| {
