@@ -84,6 +84,7 @@ pub(crate) struct SleepError {
 }
 
 impl SleepError {
+    #[cfg(test)]
     pub(crate) fn new(detail: String) -> SleepError {
         SleepError { detail }
     }
@@ -897,7 +898,7 @@ mod tests {
     use core::sync::atomic::{AtomicU64, Ordering};
     use core::time::Duration;
     use std::collections::BTreeMap;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use blaze_core::wait::{Clock as _, Deadline, Monotonic, sleep_until};
     use blaze_fetch::pack::{Builder, Kind, Limits as PackLimits};
@@ -940,18 +941,6 @@ mod tests {
             let until = Deadline::after(self.mono.now(), step);
             sleep_until("toolchain_shelf.test_sleep", until, &self.mono)
                 .map_err(|e| SleepError::new(format!("{e}")))
-        }
-    }
-
-    struct TempDir {
-        path: PathBuf,
-    }
-
-    impl TempDir {}
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            if std::fs::remove_dir_all(&self.path).is_err() {}
         }
     }
 
