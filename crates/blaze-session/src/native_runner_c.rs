@@ -1426,7 +1426,7 @@ fn lay_dep_out<'s>(
     let folder: &'s str = scratch.text.push_get(folder);
     if !std::fs::metadata(folder).is_ok_and(|m| m.is_dir()) {
         let (opened, area) = crate::native_image::script_outputs(script.payload, c.home_root)
-            .map_err(|why| lay(format_args!("a `links` dependency's record: {why:?}")))?;
+            .map_err(|why| lay(format_args!("a `links` dependency's record: {why}")))?;
         let opened = opened.with_area(&area);
         let part = std::fmt::format(core::format_args!("{folder}.part-{}", std::process::id()));
         match std::fs::remove_dir_all(part.as_str()) {

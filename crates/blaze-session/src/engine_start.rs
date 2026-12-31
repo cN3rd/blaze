@@ -25,7 +25,6 @@ use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
 use blaze_world::crate_list::CrateGraph as _;
 use core::fmt;
-use std::io::Write as _;
 
 use crate::body_types::{SyncPackDirs, TreesSeen};
 use crate::engine_check::{Standing, check_for_start};
@@ -401,9 +400,6 @@ fn requested_run_mode() -> Result<crate::fast_run::FastRunMode, CliError> {
 
 pub(crate) struct StartResult {
     pub(crate) status: u8,
-    pub(crate) errors: u32,
-    pub(crate) warnings: u32,
-    pub(crate) failures: u32,
 }
 
 #[expect(
@@ -603,8 +599,6 @@ fn command_with_flags<'a>(
     let checking_label = checking_target(&flags);
     let mut doctest_pkgs: std::vec::Vec<std::string::String> = std::vec::Vec::new();
     let mut check_errors: u32 = 0;
-    let mut check_warnings: u32 = 0;
-    let mut check_failures: u32 = 0;
     let mut check_blocked = false;
     let mut end_err = std::vec::Vec::new();
     let live_line = line.live;
@@ -633,8 +627,6 @@ fn command_with_flags<'a>(
                 let root = standing.checkout;
                 crate::check_cancelled()?;
                 check_errors = standing.errors;
-                check_warnings = standing.warnings;
-                check_failures = standing.failures;
                 if let Some(status) = crate::engine_check::check_blocks_start(
                     standing.errors,
                     standing.failures,
@@ -738,20 +730,10 @@ fn command_with_flags<'a>(
             doc_only,
         )?;
         if !doc_summary.ok() {
-            return Ok(StartResult {
-                status: 1,
-                errors: check_errors,
-                warnings: check_warnings,
-                failures: check_failures,
-            });
+            return Ok(StartResult { status: 1 });
         }
     }
-    Ok(StartResult {
-        status,
-        errors: check_errors,
-        warnings: check_warnings,
-        failures: check_failures,
-    })
+    Ok(StartResult { status })
 }
 
 /// Concise label shown on `blaze run`'s initial `    Checking <label>` status line using only
@@ -2675,22 +2657,14 @@ pub(crate) fn native_image_for_cached<'r>(
 /// `Facts` on the start path, rule 30).
 pub(crate) fn start_facts<'f>(
     standing: &Standing<'f, '_>,
-    lints: crate::lints::Lints,
 ) -> crate::work::Facts<'f, crate::sweep::FromMeta> {
     crate::work::Facts {
         stamps: crate::sweep::FromMeta::now(),
         rows: crate::sweep::Rows::new(),
-        found: crate::sweep::Found::new(),
         laid: None,
-        plant: crate::work::Sizes::USUAL.plant,
-        workers: standing.workers.get(),
         fetch_env: standing.place.fetch_env(standing.toolchain),
-        macros: None,
         names: None,
         bodies: crate::body_types::Kept::default(),
-        scripts: None,
-        producer: standing.producers.get::<blaze_ids::producer::Native>(),
-        lints: lints.rules,
     }
 }
 
@@ -2854,7 +2828,7 @@ fn run_program_with(
     let root = standing.checkout;
     // The start path does not run lints (`Standing::tools` already uses `Lints::NONE`);
     // skip reading and parsing the root `Cargo.toml` just to build unused lint rules.
-    let mut facts = start_facts(&standing, crate::lints::Lints::NONE);
+    let mut facts = start_facts(&standing);
     let answered = run_names::FromEngine { graph: standing.graph, names: standing.names };
     let at = run_names::program_row(root, &answered, &mut *standing.store, &mut facts, picked.root)
         .map_err(CliError::RunNames)?;
@@ -3630,7 +3604,7 @@ pub(crate) fn run_tests_status(
     let workers = standing.workers.get();
     // The start path does not run lints (`Standing::tools` already uses `Lints::NONE`);
     // skip reading and parsing the root `Cargo.toml` just to build unused lint rules.
-    let mut facts = start_facts(&standing, crate::lints::Lints::NONE);
+    let mut facts = start_facts(&standing);
     let answered = run_names::FromEngine { graph: standing.graph, names: standing.names };
     let (effective_bin, target_roots): (Option<&str>, &[&str]) =
         if let crate::engine_check::CheckScope::Test { bin: scope_bin, bin_roots, .. } =
@@ -5473,7 +5447,7 @@ mod tests {
                             .iter()
                             .filter(|(name, _)| name.starts_with("tool-base."))
                             .count();
-                        let mut facts = super::start_facts(&standing, crate::lints::Lints::NONE);
+                        let mut facts = super::start_facts(&standing);
                         let answered = crate::run_names::FromEngine {
                             graph: standing.graph,
                             names: standing.names,

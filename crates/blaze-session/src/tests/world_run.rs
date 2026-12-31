@@ -85,9 +85,6 @@ pub(super) struct CheckSaid {
     pub(super) findings: std::vec::Vec<(std::string::String, std::string::String)>,
     /// What the check printed on the world's standard output.
     pub(super) words: std::string::String,
-    /// Every noted finding of the answer, as records ([`noted`], D164): what a test asserts
-    /// on, never the words.
-    pub(super) noted: std::vec::Vec<Noted>,
 }
 
 /// One noted finding of a check's answer (engine_lines.rs `NOTED`, blaze_report::finding), its
@@ -324,7 +321,7 @@ impl World {
             blaze_report::frame::plain::View::Person,
         );
         let words = stdout(&self.io).split_off(before);
-        CheckSaid { status: checked.status, findings, words, noted: noted(&self.io) }
+        CheckSaid { status: checked.status, findings, words }
     }
 
     /// THE GATE of fn `function` of `path` (a top-level fn in ZIR's outline), after

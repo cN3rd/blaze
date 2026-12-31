@@ -359,18 +359,8 @@ impl DashboardSnapshot {
         push_row(&mut self.crates, &mut self.crate_count, item)
     }
 
-    #[cfg(test)]
-    pub(crate) fn push_worker(&mut self, worker: WorkerLane) -> bool {
-        push_row(&mut self.workers, &mut self.worker_count, worker)
-    }
-
     pub(crate) fn push_slowest(&mut self, item: SlowItem) -> bool {
         push_row(&mut self.slowest, &mut self.slowest_count, item)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_viewer_url(&mut self, url: &str) {
-        self.viewer_url = FixedStr::new(url);
     }
 
     pub(crate) fn set_top_root_cause(&mut self, hint: &str) {
@@ -381,11 +371,6 @@ impl DashboardSnapshot {
         self.phases.get(..usize::from(self.phase_count)).unwrap_or(&self.phases)
     }
 
-    #[cfg(test)]
-    pub(crate) fn crates(&self) -> &[CrateProgress] {
-        self.crates.get(..usize::from(self.crate_count)).unwrap_or(&self.crates)
-    }
-
     pub(crate) fn workers(&self) -> &[WorkerLane] {
         self.workers.get(..usize::from(self.worker_count)).unwrap_or(&self.workers)
     }
@@ -393,11 +378,6 @@ impl DashboardSnapshot {
     #[cfg(test)]
     pub(crate) fn slowest(&self) -> &[SlowItem] {
         self.slowest.get(..usize::from(self.slowest_count)).unwrap_or(&self.slowest)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn viewer_url(&self) -> Option<&str> {
-        self.viewer_url.nonempty()
     }
 
     pub(crate) fn top_root_cause(&self) -> Option<&str> {
@@ -412,6 +392,7 @@ impl Default for DashboardSnapshot {
 }
 
 /// Minimum utilization percentage (`5%`) for a core or worker slot to count as active.
+#[cfg(test)]
 pub(crate) const CORE_ACTIVE_THRESHOLD_PCT: u8 = 5;
 
 /// Sliding-window depth (in samples) for [`WorkerDutyTracker`] (8 × ~200–250 ms ≈ 1.6–2.0 s).
@@ -430,62 +411,27 @@ impl CoreUtilization {
     /// Empty snapshot with no readings.
     pub(crate) const EMPTY: Self = Self { worker_busy_pct: [0; MAX_WORKERS], worker_slot_count: 0 };
 
-    #[cfg(not(test))]
-    /// Builds a snapshot populated from Blaze's per-worker-slot busy percentages (`0..=100`).
-    pub(crate) fn from_worker_busy_pct(samples: &[u8]) -> Self {
-        let mut out = Self::EMPTY;
-        out.set_worker_busy_pct(samples);
-        out
-    }
-
     /// Replaces Blaze's per-worker-slot busy percentages (clamping each value to `0..=100`).
     pub(crate) fn set_worker_busy_pct(&mut self, samples: &[u8]) {
         self.worker_slot_count = copy_percentages(&mut self.worker_busy_pct, samples);
     }
 
-    #[cfg(not(test))]
-    /// Merges non-empty worker-slot readings from `other`.
-    pub(crate) fn merge_from(&mut self, other: &Self) {
-        if other.worker_slot_count > 0 {
-            self.set_worker_busy_pct(sample_prefix(
-                &other.worker_busy_pct,
-                other.worker_slot_count,
-            ));
-        }
-    }
-
     /// Returns worker-slot busy percentages.
+    #[cfg(test)]
     pub(crate) fn active_slice(&self) -> &[u8] {
         sample_prefix(&self.worker_busy_pct, self.worker_slot_count)
     }
 
-    #[cfg(not(test))]
-    /// Whether no worker-slot samples are present.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.active_slice().is_empty()
-    }
-
     /// Rounded mean utilization (`0..=100`) across the active slice.
+    #[cfg(test)]
     pub(crate) fn aggregate_pct(&self) -> u8 {
         mean_pct(self.active_slice())
     }
 
-    #[cfg(not(test))]
-    /// Rounded mean busy percentage across Blaze's own worker slots, if tracked.
-    pub(crate) fn worker_aggregate_pct(&self) -> Option<u8> {
-        let samples = sample_prefix(&self.worker_busy_pct, self.worker_slot_count);
-        (!samples.is_empty()).then(|| mean_pct(samples))
-    }
-
     /// Number of cores/slots in the active slice at or above [`CORE_ACTIVE_THRESHOLD_PCT`] (`5%`).
+    #[cfg(test)]
     pub(crate) fn active_count(&self) -> usize {
         self.active_slice().iter().filter(|&&p| p >= CORE_ACTIVE_THRESHOLD_PCT).count()
-    }
-
-    #[cfg(not(test))]
-    /// Peak utilization (`0..=100`) across the active slice.
-    pub(crate) fn peak_pct(&self) -> u8 {
-        self.active_slice().iter().copied().max().unwrap_or(0).min(100)
     }
 }
 
@@ -496,6 +442,7 @@ impl Default for CoreUtilization {
 }
 
 // A caller-supplied count above capacity selects all available readings.
+#[cfg(test)]
 fn sample_prefix(samples: &[u8], count: u8) -> &[u8] {
     samples.get(..usize::from(count)).unwrap_or(samples)
 }
@@ -507,6 +454,7 @@ fn copy_percentages(dst: &mut [u8], samples: &[u8]) -> u8 {
     u8::try_from(dst.len().min(samples.len())).unwrap_or(u8::MAX)
 }
 
+#[cfg(test)]
 pub(super) fn mean_pct(slice: &[u8]) -> u8 {
     if slice.is_empty() {
         return 0;

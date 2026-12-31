@@ -143,21 +143,9 @@ fn malformed_session_leases_are_not_trusted() {
 #[test]
 fn dead_run_is_retained_while_viewer_grace_is_active() {
     let now = 90_000_000_000;
-    assert!(!should_sweep_run(
-        Some(PidState::Dead),
-        true,
-        now - 1_000_000_000,
-        now,
-        AuxSweepPlant::None
-    ));
-    assert!(should_sweep_run(
-        Some(PidState::Dead),
-        true,
-        now - 61_000_000_000,
-        now,
-        AuxSweepPlant::None
-    ));
-    assert!(!should_sweep_run(Some(PidState::Alive), false, 0, now, AuxSweepPlant::None));
+    assert!(!should_sweep_run(Some(PidState::Dead), true, now - 1_000_000_000, now,));
+    assert!(should_sweep_run(Some(PidState::Dead), true, now - 61_000_000_000, now,));
+    assert!(!should_sweep_run(Some(PidState::Alive), false, 0, now));
 }
 
 #[test]
@@ -266,7 +254,12 @@ fn gc_session_lease_pins_live_store_and_aux_records_and_reclaims_after_release()
         now - 16 * 86_400 * 1_000_000_000,
     )
     .expect("lease");
-    assert!(root.path().join(lease.rel_path()).exists());
+    let lease_path = root.path().join(super::STORE_LOCKS_DIR).join(format!(
+        "session-{}-{:016x}.lease",
+        std::process::id(),
+        77
+    ));
+    assert!(lease_path.exists());
     assert_eq!(scan_session_leases(root.path(), None, &Alive, false).live_count, 1);
     let pinned = super::aux::sweep_aux_for_budget_in_home(
         root.path(),
@@ -279,7 +272,7 @@ fn gc_session_lease_pins_live_store_and_aux_records_and_reclaims_after_release()
     assert_eq!(pinned.files, 0, "{pinned:?}");
     assert!(old.exists(), "live reader's source was unlinked");
     lease.release();
-    assert!(!root.path().join(lease.rel_path()).exists());
+    assert!(!lease_path.exists());
     let freed = super::aux::sweep_aux_for_budget_in_home(
         root.path(),
         now,

@@ -59,12 +59,6 @@ const TEXT: usize = 32 << 10;
 pub(crate) enum Plant {
     None,
     #[cfg(test)]
-    StopAfter {
-        stage: Stage,
-        done: u64,
-        by: By,
-    },
-    #[cfg(test)]
     StatusAfter {
         stage: Stage,
         done: u64,
@@ -777,16 +771,12 @@ impl<'b> Running<'b> {
             let done = counts.done.fetch_add(1, Ordering::AcqRel) + 1;
             match board.plant {
                 #[cfg(test)]
-                Plant::StopAfter { stage, done: at, by } if stage == self.stage && done == at => {
-                    board.own.ask_stop(by)
-                }
-                #[cfg(test)]
                 Plant::StatusAfter { stage, done: at, by } if stage == self.stage && done == at => {
                     board.own.ask_status(by)
                 }
                 Plant::None => {}
                 #[cfg(test)]
-                Plant::StopAfter { .. } | Plant::StatusAfter { .. } => {}
+                Plant::StatusAfter { .. } => {}
             }
         }
         // Cold path only: when a watched task finishes in >= SLOW_ITEM_MIN_NS (200 ms), pop its

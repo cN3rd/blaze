@@ -173,7 +173,7 @@ pub(crate) const TABLE_KINDS: [Kind; 10] = [
 ];
 
 /// The check's producers digest (`CHECK_KINDS`' tools), shared by `RunIds::build_scoped` and
-/// `RunIds::matches_build` (rule 30).
+/// its test-only build-key comparison.
 fn producers_of(tools: &[Tool; blaze_drive::key::KINDS]) -> ContentId {
     let mut h = Hasher::new(PRODUCERS_DOMAIN);
     for kind in CHECK_KINDS {
@@ -298,9 +298,11 @@ pub(crate) trait Today {
 }
 
 /// Today's outs as a list sorted by name, one each, checked at [`SortedToday::new`]: a test's.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SortedToday<'t>(&'t [(Name, ContentId)]);
 
+#[cfg(test)]
 impl<'t> SortedToday<'t> {
     #[cfg(test)]
     pub(crate) const EMPTY: SortedToday<'static> = SortedToday(&[]);
@@ -316,6 +318,7 @@ impl<'t> SortedToday<'t> {
     }
 }
 
+#[cfg(test)]
 impl Today for SortedToday<'_> {
     fn out(&self, name: Name) -> Result<Option<ContentId>, LastError> {
         match self.0.binary_search_by_key(&name, |(n, _)| *n) {
@@ -780,8 +783,6 @@ pub(crate) enum SyncWalkError {
     AnswerGone { name: Name },
     AnswerRecord { name: Name, why: WireError },
     AnswerShape { name: Name },
-    NotWalked { name: Name },
-    ViewOfAnotherUnit { check: Name, unit: [u8; 8], covered: [u8; 8] },
     Table(TableError),
 }
 
@@ -802,10 +803,6 @@ impl SyncWalkError {
             SyncWalkError::AnswerGone { name } => RunIdsError::AnswerGone { name },
             SyncWalkError::AnswerRecord { name, why } => RunIdsError::AnswerRecord { name, why },
             SyncWalkError::AnswerShape { name } => RunIdsError::AnswerShape { name },
-            SyncWalkError::NotWalked { name } => RunIdsError::NotWalked { name },
-            SyncWalkError::ViewOfAnotherUnit { check, unit, covered } => {
-                RunIdsError::ViewOfAnotherUnit { check, unit, covered }
-            }
             SyncWalkError::Table(why) => RunIdsError::Table(why),
         }
     }
@@ -2480,6 +2477,7 @@ pub(crate) enum RunIdsError<'n> {
     /// (`Signature`, a constructor's: [`workspace_of`]'s doc).
     NotABodyCheck { item: ItemKey, name: Name },
     /// The facts today are not sorted by name, one each.
+    #[cfg(test)]
     TodayUnsorted { at: usize },
     /// The engine's answer holds no row, or an unreadable one, for the `BodyCheck` `check`:
     /// `what` says which.
@@ -2562,6 +2560,7 @@ impl fmt::Display for RunIdsError<'_> {
                 "the body {:#034x} is named by {name}, which is no `BodyCheck` and no head task's `Signature` {rule}",
                 item.0
             ),
+            #[cfg(test)]
             RunIdsError::TodayUnsorted { at } => {
                 write!(f, "today's facts are not sorted by name, one each, at row {at} {rule}")
             }
@@ -3184,7 +3183,6 @@ fn row_check(b: &[u8], at: usize) -> Result<Name, TableError> {
 /// [`std::sync::OnceLock`]; holds zero heap allocations (`Copy + Send + Sync`).
 #[derive(Clone, Copy)]
 struct VerifiedShard<'a> {
-    bucket: u8,
     raw: &'a [u8],
     bodies: &'a [u8],
     edges: &'a [u8],
@@ -3271,7 +3269,7 @@ fn verify_shard<'a>(raw: &'a [u8], dir: &ShardDirRow) -> Result<VerifiedShard<'a
         prev_edge = Some(e);
     }
 
-    Ok(VerifiedShard { bucket, raw, bodies, edges })
+    Ok(VerifiedShard { raw, bodies, edges })
 }
 
 /// Use the manifest reader's count bound for new tables and incremental merges.
@@ -3335,7 +3333,6 @@ fn encode_shard_in<'a>(
     let raw: &'a [u8] = storage.bytes.push_get(buf);
     let bodies_end = SHARD_HEADER + bodies.len() * BODY_ROW;
     let verified = VerifiedShard {
-        bucket,
         raw,
         bodies: raw.get(SHARD_HEADER..bodies_end).ok_or(TableError::Short { len: raw.len() })?,
         edges: raw.get(bodies_end..).ok_or(TableError::Short { len: raw.len() })?,
@@ -3487,6 +3484,7 @@ trait ShardLookup: Send + Sync {
     fn dir_row(&self, bucket: u8) -> Option<&ShardDirRow>;
     fn mount_bucket(&self, bucket: u8) -> Result<Option<VerifiedShard<'_>>, TableError>;
     fn mount_slot(&self, slot_idx: usize) -> Result<VerifiedShard<'_>, TableError>;
+    #[cfg(test)]
     fn mounted_count(&self) -> usize;
     fn body_bytes_of(&self, item: ItemKey) -> Option<&[u8]>;
     fn for_each_body_bytes(&self, f: &mut dyn FnMut(&[u8]));
@@ -3514,6 +3512,7 @@ impl ShardLookup for ShardTable<'_> {
         ShardTable::mount_slot(self, slot_idx)
     }
 
+    #[cfg(test)]
     fn mounted_count(&self) -> usize {
         self.slots.iter().filter(|slot| slot.get().is_some()).count()
     }
@@ -3541,7 +3540,6 @@ pub(crate) struct IdsLookup<'a> {
     producers: ContentId,
     crates: &'a [u8],
     grains: &'a [GrainTag],
-    crate_digests: &'a [CrateDigestRow],
     shards: &'a (dyn ShardLookup + 'a),
     today: &'a [Read],
 }
@@ -3651,7 +3649,7 @@ impl IdsLookup<'_> {
 ///
 /// Sharded `BZRM` v6 manifest + `BZRC` v1 bounded 256-way `ItemKey`-radix shards:
 /// - Manifest holds crate rows, per-workspace-crate additive multiset digest rows (`CrateDigestRow`,
-///   for O(log C) zero-shard-mount `crate_bodies_digest`), the non-empty shard directory
+///   for O(log C) zero-shard-mount crate digest lookups), the non-empty shard directory
 ///   (`ShardDirRow` with 512-bit `page_mask` Bloom), and today's crate-fact table.
 /// - Workspace body rows (`BODY_ROW`) and walked-tree edges (`EDGE`) live in external `BZRC` v1
 ///   shards partitioned by `body_bucket(item)` / `edge_bucket(parent)` (NEVER 1 shard per crate:
@@ -4136,6 +4134,7 @@ impl<'a> RunIds<'a> {
         clippy::too_many_arguments,
         reason = "the seam's edge: each argument one input the command already holds"
     )]
+    #[cfg(test)]
     pub(crate) fn new<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,
@@ -4153,6 +4152,7 @@ impl<'a> RunIds<'a> {
     }
 
     /// [`RunIds::new`], optionally restricted to the transitive unit closure `scoped`.
+    #[cfg(test)]
     #[expect(
         clippy::too_many_arguments,
         reason = "the seam's edge: each argument one input the command already holds"
@@ -4181,6 +4181,7 @@ impl<'a> RunIds<'a> {
         clippy::too_many_arguments,
         reason = "the seam's edge: each argument one input the command already holds"
     )]
+    #[cfg(test)]
     pub(crate) fn new_with_page_bits<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,
@@ -4263,8 +4264,7 @@ impl<'a> RunIds<'a> {
         )
     }
 
-    /// Whether this table was built under the exact same `toolchain` and `CHECK_KINDS` producers
-    /// as `tools` (the precondition for reusing its rows in an incremental delta build).
+    /// Whether this table's toolchain and producer digest match the build inputs.
     pub(crate) fn matches_build(
         &self,
         toolchain: ToolchainId,
@@ -5033,21 +5033,25 @@ impl<'a> RunIds<'a> {
     }
 
     /// The manifest's sorted non-empty radix shard directory.
+    #[cfg(test)]
     pub(crate) fn shard_dir(&self) -> &[ShardDirRow] {
         self.shards.dir()
     }
 
     /// Number of dirty radix shards that [`RunIds::put`] will write to the store.
+    #[cfg(test)]
     pub(crate) fn dirty_shard_count(&self) -> u32 {
         self.dirty_mask.iter().map(|w| w.count_ones()).sum()
     }
 
     /// Number of radix shards mounted so far via `PublishOnce` (for tests and diagnostics).
+    #[cfg(test)]
     pub(crate) fn mounted_shard_count(&self) -> usize {
         self.shards.mounted_count()
     }
 
     /// O(log C) workspace crate bodies digest straight from the `BZRM` manifest (ZERO shard mount!).
+    #[cfg(test)]
     pub(crate) fn crate_bodies_digest(&self, prefix: [u8; 8]) -> Option<ContentId> {
         let at = self.crate_digests.binary_search_by_key(&prefix, |r| r.prefix).ok()?;
         Some(self.crate_digests[at].digest())
@@ -5064,7 +5068,7 @@ impl<'a> RunIds<'a> {
 
     /// O(log C) canonical 48-byte `CRATE_DIGEST_ROW` slice for `prefix` straight from the `BZRM`
     /// manifest (ZERO shard mounts, ZERO allocations). Callers hashing suite certificates should
-    /// prefer [`RunIds::crate_bodies_digest`].
+    /// prefer the manifest's crate digest row.
     pub(crate) fn crate_bodies_bytes(&self, prefix: [u8; 8]) -> &'a [u8] {
         let Ok(at) = self.crate_digests.binary_search_by_key(&prefix, |r| r.prefix) else {
             return &[];
@@ -5140,6 +5144,7 @@ impl<'a> RunIds<'a> {
     }
 
     /// Verifies and mounts every shard in `self.shards.dir()` (for tests and explicit checks).
+    #[cfg(test)]
     pub(crate) fn verify_all_shards(&self) -> Result<(), TableError> {
         for slot_idx in 0..self.shards.dir().len() {
             let _ = self.shards.mount_slot(slot_idx)?;
@@ -5583,6 +5588,7 @@ impl<'a> RunIds<'a> {
     }
 
     /// Why the workspace body `item` has no reads, when it has none.
+    #[cfg(test)]
     pub(crate) fn missing(&self, item: ItemKey) -> Option<Missing> {
         match self.body(item)?.checked {
             Checked::Absent(missing) => Some(missing),
@@ -5602,7 +5608,6 @@ impl<'a> RunIds<'a> {
             producers: self.producers,
             crates: self.crates,
             grains: self.grains,
-            crate_digests: self.crate_digests,
             shards: self.shards,
             today: self.today,
         }

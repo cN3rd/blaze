@@ -594,16 +594,6 @@ impl SyncLazyTrees {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn open_tree_with(
-        &self,
-        dirs: Option<&SyncPackDirs>,
-        k: usize,
-    ) -> Option<(PackView<'_>, bool)> {
-        let (pack, newly_opened) = self.open_cached(dirs, k)?;
-        Some((pack.pack.view(), newly_opened))
-    }
-
     pub(crate) fn mapped_tree(&self, k: usize) -> Option<&MappedTree> {
         let (pack, _) = self.open_cached(None, k)?;
         Some(&pack.pack)

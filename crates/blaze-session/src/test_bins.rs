@@ -99,13 +99,11 @@ const MAX_BOOT_IMAGE_REBUILDS: usize = 2;
 /// Minimum newly warmed functions before upgrading an already-built `BZEX01` slab mid-run.
 const BOOT_IMAGE_UPGRADE_MIN_DELTA: usize = 256;
 
-use crate::launcher_stub::{
-    ReadFileError, STUB_SLOT_SIZE, find_stub_slot, patch_stub_slot, read_file_bytes,
-    resign_macho_after_patch,
-};
+use crate::launcher_stub::{ReadFileError, find_stub_slot, patch_stub_slot, read_file_bytes};
 #[cfg(test)]
 use crate::launcher_stub::{
-    STUB_SLOT_HEADER, STUB_SLOT_MAGIC, STUB_SLOT_PATCHED, STUB_SLOT_UNPATCHED, read_be32, read_le32,
+    STUB_SLOT_HEADER, STUB_SLOT_MAGIC, STUB_SLOT_PATCHED, STUB_SLOT_SIZE, STUB_SLOT_UNPATCHED,
+    read_be32, read_le32, resign_macho_after_patch,
 };
 
 /// Cached copy of `blaze-launcher` + the unique file offset of its `EMBEDDED_STUB_SLOT`.
@@ -425,15 +423,11 @@ pub(crate) struct RowStubs {
     pub(crate) guard: PrivateBinsDir,
     pub(crate) env_pairs: Vec<(String, String)>,
     pub(crate) bin_map: Option<String>,
-    /// Materialized `BZEX01` warm-boot image paths referenced by this row's sidecars so macOS
-    /// Seatbelt grants explicit read-only access to each image path.
-    pub(crate) boot_images: Vec<String>,
 }
 
 /// One materialized `BZEX01` warm-boot slab generation attached to a [`BinRuntime`].
 struct BinBootImage {
     generation: u32,
-    path: String,
     path_hex: String,
     rec_key: blaze_cas::Key,
     warm_count: usize,
@@ -541,6 +535,13 @@ trait BinBackend<'a> {
 }
 
 struct PeerConn<S, T> {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "stable peer IDs match live connections in interleaved protocol tests"
+        )
+    )]
     id: u64,
     slot: usize,
     transport: T,
@@ -1794,7 +1795,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             std::fmt::format(core::format_args!("bzb-{:016x}-r{suite}-{row}", self.sock_nonce));
         let mut guard = create_private_bins_dir(rel_name.as_str())?;
         let mut env_pairs = Vec::new();
-        let mut boot_images = Vec::new();
         #[cfg(not(target_os = "linux"))]
         let mut bin_map = String::new();
         let mut cached_launcher = self.cached_launcher.borrow_mut();
@@ -1823,9 +1823,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             }
             let images = bin.boot_images.borrow();
             let image = images.last();
-            if let Some(image) = image.filter(|img| !boot_images.contains(&img.path)) {
-                boot_images.push(image.path.clone());
-            }
             let digest = image.map(|img| format!("{}", const_hex::display(&img.rec_key.0.0)));
             let host_path = prepare_shared_row_stub_files(
                 self.sock_nonce,
@@ -1862,9 +1859,9 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             let _ = host_path;
         }
         #[cfg(target_os = "linux")]
-        return Ok(Some(RowStubs { guard, env_pairs, bin_map: None, boot_images }));
+        return Ok(Some(RowStubs { guard, env_pairs, bin_map: None }));
         #[cfg(not(target_os = "linux"))]
-        return Ok(Some(RowStubs { guard, env_pairs, bin_map: Some(bin_map), boot_images }));
+        return Ok(Some(RowStubs { guard, env_pairs, bin_map: Some(bin_map) }));
     }
 
     /// Builds and persists a `BZEX01` warm-boot slab (+ `BZBF01` walk frontier) for `bin_id` once
@@ -1926,13 +1923,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         let mut imgs = bin.boot_images.borrow_mut();
         let generation = u32::try_from(imgs.len().saturating_add(1)).unwrap_or(u32::MAX);
         {
-            imgs.push(BinBootImage {
-                generation,
-                path,
-                path_hex,
-                rec_key: rec,
-                warm_count: warm_len,
-            });
+            imgs.push(BinBootImage { generation, path_hex, rec_key: rec, warm_count: warm_len });
         }
         *bin.boot_root.borrow_mut() = Some(root);
         bin.boot_rebuilds.set(bin.boot_rebuilds.get().saturating_add(1));
@@ -2600,13 +2591,7 @@ fn load_cached_bin_boot_image<'m>(
     let path = std::fmt::format(format_args!("{}/{}", store.trim_end_matches('/'), file_name));
     let path_hex = std::fmt::format(format_args!("{}", const_hex::display(path.as_bytes())));
     Ok(Some((
-        BinBootImage {
-            generation: 1,
-            path,
-            path_hex,
-            rec_key: rec,
-            warm_count: image.view.slot_count(),
-        },
+        BinBootImage { generation: 1, path_hex, rec_key: rec, warm_count: image.view.slot_count() },
         image.root,
         image.frontier,
     )))

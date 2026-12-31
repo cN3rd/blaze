@@ -312,6 +312,7 @@ pub(crate) struct Group<'g> {
 
 impl Group<'static> {
     /// A code row alone: no data, naming nothing, no positions.
+    #[cfg(test)]
     pub(crate) const fn code(code: Row) -> Group<'static> {
         Group { data: &[], named: &[], values: &[], code }
     }
@@ -997,6 +998,7 @@ impl<'b> ListView<'b> {
     }
 
     /// The code rows in first-answer order.
+    #[cfg(test)]
     pub(crate) fn iter(&self) -> impl Iterator<Item = Row> + Clone + 'b {
         self.groups().map(|group| group.code())
     }
@@ -1132,6 +1134,7 @@ pub(crate) struct Symbols<'b> {
 
 impl<'b> Symbols<'b> {
     /// The symbols in list order for the startup PGO frontier.
+    #[cfg(test)]
     pub(crate) fn iter(&self) -> impl Iterator<Item = Symbol> + Clone + 'b {
         self.view.iter().map(|row| row.symbol)
     }

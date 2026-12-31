@@ -518,9 +518,7 @@ impl fmt::Display for CliError {
 impl core::error::Error for CliError {}
 
 pub(crate) fn check_cancelled() -> Result<(), CliError> {
-    let asked =
-        blaze_core::run_signals::Asked::current_requests().and_then(|requests| requests.stop());
-    match asked.or_else(|| blaze_core::interrupt::CancelToken::active().reason()) {
+    match blaze_core::interrupt::CancelToken::active().reason() {
         Some(by) => Err(CliError::Interrupted(by)),
         None => Ok(()),
     }
@@ -1328,16 +1326,6 @@ const fn build_process_name(version: &str, max_bytes: usize) -> [u8; 64] {
     }
     out
 }
-
-#[cfg(target_os = "linux")]
-#[cfg(test)]
-const PROCESS_NAME_MAX: usize = 15;
-#[cfg(not(target_os = "linux"))]
-#[cfg(test)]
-const PROCESS_NAME_MAX: usize = 31;
-
-#[cfg(test)]
-const PROCESS_NAME_BYTES: [u8; 64] = build_process_name(BLAZE_VERSION, PROCESS_NAME_MAX);
 
 #[cfg(test)]
 mod process_name_tests {

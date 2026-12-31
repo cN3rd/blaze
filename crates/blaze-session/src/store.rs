@@ -81,6 +81,7 @@ pub(crate) trait Store<'m> {
 
     /// The drive can hand a body inputs still in its put arena. Seal those inputs before
     /// lending the round's read-only view to the workers.
+    #[cfg(test)]
     fn commit_for_body_reads(&mut self) -> Result<SharedSnapshot, CliError> {
         Err(CliError::Text { what: "this store cannot commit the body round's expansion records" })
     }
@@ -1591,6 +1592,7 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
     /// mapped segments, freeing arena chunks no get lent from. `COMMIT_BYTES` (32 MiB) and
     /// `CHECKPOINT_AGE_NS` bound staging under `InArena`; `AfterCommit` stages every boundary.
     /// The staged segments and remaining payloads are published by the commit after the answer.
+    #[cfg(test)]
     pub(crate) fn commit_puts(&mut self) -> Result<(), CliError> {
         self.place.checkpoint()?;
         Ok(())
@@ -1738,6 +1740,7 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
 }
 
 impl<'m, S: Sharing> Store<'m> for CommandStore<'m, '_, S> {
+    #[cfg(test)]
     fn commit_for_body_reads(&mut self) -> Result<SharedSnapshot, CliError> {
         self.commit_puts()?;
         self.snapshot()?.ok_or_else(|| CliError::Text {

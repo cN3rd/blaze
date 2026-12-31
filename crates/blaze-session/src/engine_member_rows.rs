@@ -2,8 +2,10 @@
 
 #[cfg(test)]
 pub(crate) use blaze_cli_records::engine_member_rows::Written;
+#[cfg(test)]
+pub(crate) use blaze_cli_records::engine_member_rows::encode;
 pub(crate) use blaze_cli_records::engine_member_rows::{
-    FileHead, MOST_UNCOVERED_NAMED, MemberRow, RowKey, RowRefused, encode, make, open, row_key,
+    FileHead, MOST_UNCOVERED_NAMED, MemberRow, RowKey, RowRefused, make, open, row_key,
 };
 
 /// Use the file's head when present and its text digest when the outline failed or lacks a head.

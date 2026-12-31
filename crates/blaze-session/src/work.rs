@@ -2,7 +2,7 @@
 //!
 //! The engine runs every task (engine_check.rs, engine_start.rs); what stays here is what its
 //! jobs share: a task's [`Record`] and [`Did`], a file's outline ([`outline_file`]), the body
-//! and chain names of an outline's items, the closing note's failures ([`Failures`]) and the
+//! and chain names of an outline's items and the
 //! stages `check` runs ([`CHECK_STAGES`]).
 
 use crate::store::Store;
@@ -425,38 +425,18 @@ pub(crate) fn seal_graph(record: &mut Record, list: &[u8]) -> Result<ContentId, 
     .map_err(|what| Why::Refused { what, rule: "blaze-cli work.rs, seal_graph" })
 }
 
-/// What a request's tasks share: the stamps, the rows this request read (its opens and the
-/// layout's), where each slot was found, and the layout once read.
+/// What a request's tasks share: the stamps, rows it read, and layout once read.
 pub(crate) struct Facts<'f, S> {
     pub(crate) stamps: S,
     pub(crate) rows: crate::sweep::Rows,
-    pub(crate) found: crate::sweep::Found,
     pub(crate) laid: Option<crate::units::Laid<'f>>,
-    pub(crate) plant: Plant,
-    /// At most this many of a batch's tasks at once (`--workers`, else one per core).
-    pub(crate) workers: u32,
     /// What the `Fetch` tasks need of the command (fetch.rs).
     pub(crate) fetch_env: crate::fetch::FetchEnv<'f>,
-    /// The graph's macro crates with their identities, listed by the first `MacroModule` task
-    /// of the command (macros.rs).
-    pub(crate) macros: Option<crate::macros::MacroCrates>,
     /// The names world and what the `CrateScope` tasks made this command (names.rs): made by
     /// the `UnitGraph` task, or by the first `CrateScope` task when the graph was answered.
     pub(crate) names: Option<crate::names::Names<'f>>,
     /// The `CrateScope` records the `BodyCheck` tasks read this command (body_types.rs).
     pub(crate) bodies: crate::body_types::Kept,
-    /// The command's build scripts (scripts.rs): its setting and the graph, made by the first
-    /// `Script` task of the command; `Err` holds why they could not be set up, said by every
-    /// `Script` task after the first without trying again (each try held the graph record in
-    /// the request's frame, which a failing setup filled on tempo, g054142).
-    pub(crate) scripts: Option<Result<crate::scripts::Scripts<'f>, &'f str>>,
-    /// The native linker's producer id (D105), which a `Native` task's image key holds
-    /// (native_image.rs).
-    pub(crate) producer: blaze_ids::producer::ProducerId<blaze_ids::producer::Native>,
-    /// The rules the command lints with (lints.rs `lints_of`: the step's and `lints-add`'s): the
-    /// root manifest's for `check`, none (no `Lint` part) for every other command. Its id is in
-    /// the `FileItems` and `Lint` kinds' tools (home.rs `tools`).
-    pub(crate) lints: blaze_lint::RuleSet,
 }
 
 pub(crate) enum Did {
@@ -588,145 +568,6 @@ impl core::fmt::Display for InputWhy {
     }
 }
 
-/// The frames tasks run in (rule 11), apart from the request's: what a task works in, reset
-/// after each task, and what a batch's records are held in until the machine has taken them,
-/// reset after each batch. So the request's own frame holds the layout and small facts, never a
-/// file's text, an outline or a record body: its footprint does not grow with the workspace.
-/// The most a task's scratch and a batch's frame hold, and a bug to plant (the tests' controls).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Sizes {
-    pub(crate) scratch: usize,
-    pub(crate) batch: usize,
-    pub(crate) plant: Plant,
-}
-
-/// A bug a test plants in a task: [`Plant::None`] outside the tests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Plant {
-    None,
-}
-
-impl Sizes {
-    /// What a command runs with: a task's frame for each.
-    pub(crate) const USUAL: Sizes =
-        Sizes { scratch: 16 << 20, batch: 16 << 20, plant: Plant::None };
-}
-
-/// A task that failed, with the file it is about or in (`None` for a manifest's or a crate's),
-/// as the closing note reads it from [`Failures`].
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Failed<'f> {
-    pub(crate) path: Option<&'f str>,
-    pub(crate) failure: TaskFailure,
-    /// The task's own words, when it has them (`Did::FailedSaying`).
-    pub(crate) detail: Option<&'f str>,
-}
-
-/// One failed task in [`Failures`]: its path and words as ranges of the table's text.
-#[derive(Clone, Copy)]
-struct FailedRow {
-    failure: TaskFailure,
-    path: Option<(u32, u32)>,
-    detail: Option<(u32, u32)>,
-}
-
-/// The command's failed tasks, kept for the closing note (main.rs `draw`): ONE table on the
-/// heap the command carries (`FetchEnv::heap`), its rows and one text of their paths and words,
-/// each growing by doubling and freed with the table once the answer is printed. Never in the
-/// command's frame, which never frees: there a path and words a failure grew it with the
-/// failures (R4's list, wave 2311). A task that did not fail adds
-/// nothing. A refused growth is a typed error ([`Failures::keep`]), never a panic.
-pub(crate) struct Failures {
-    rows: std::vec::Vec<FailedRow>,
-    text: std::vec::Vec<u8>,
-}
-
-pub(crate) const FAILURES_REFUSED: &str =
-    "could not reserve space for failed tasks (work.rs `Failures`)";
-
-impl Failures {
-    pub(crate) fn new() -> Self {
-        Self { rows: Vec::new(), text: Vec::new() }
-    }
-
-    /// Keeps `failure` with its file's `path` and its own `detail` words, both copied into the
-    /// table's text.
-    pub(crate) fn keep(
-        &mut self,
-        failure: TaskFailure,
-        path: Option<&[u8]>,
-        detail: Option<&str>,
-    ) -> Result<(), CliError> {
-        self.rows.try_reserve(1).map_err(|_| CliError::Text { what: FAILURES_REFUSED })?;
-        let start = self.text.len();
-        let result = (|| {
-            let path = path.map(|path| self.text_of(path)).transpose()?;
-            let detail = detail.map(|detail| self.text_of(detail.as_bytes())).transpose()?;
-            self.rows.push(FailedRow { failure, path, detail });
-            Ok(())
-        })();
-        if result.is_err() {
-            self.text.truncate(start);
-        }
-        result
-    }
-
-    /// `bytes` appended to the text, as their range there.
-    fn text_of(&mut self, bytes: &[u8]) -> Result<(u32, u32), CliError> {
-        let at = self.text.len();
-        let end = at.checked_add(bytes.len()).ok_or_else(|| CliError::Text {
-            what: "the failed tasks' words exceed the address space",
-        })?;
-        let (Ok(from), Ok(to)) = (u32::try_from(at), u32::try_from(end)) else {
-            return Err(CliError::Text {
-                what: "the failed tasks' paths and words passed 4 GiB (work.rs `Failures`)",
-            });
-        };
-        self.text
-            .try_reserve(bytes.len())
-            .map_err(|_| CliError::Text { what: FAILURES_REFUSED })?;
-        self.text.extend_from_slice(bytes);
-        Ok((from, to))
-    }
-
-    /// The `at`th failure kept, in the order kept.
-    pub(crate) fn get(&self, at: usize) -> Option<Failed<'_>> {
-        let row = self.rows.get(at)?;
-        let text = |range: Option<(u32, u32)>| {
-            let Some((at, to)) = range else { return Some(None) };
-            let bytes = self.text.get(
-                usize::try_from(at).unwrap_or(usize::MAX)
-                    ..usize::try_from(to).unwrap_or(usize::MAX),
-            )?;
-            // Paths arrive as arbitrary bytes. Only omit the unprintable field,
-            // since failed_notes groups failures by their original row index.
-            let Ok(value) = core::str::from_utf8(bytes) else { return Some(None) };
-            Some(Some(value))
-        };
-        Some(Failed { path: text(row.path)?, failure: row.failure, detail: text(row.detail)? })
-    }
-
-    /// Every failure kept, in the order kept.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = Failed<'_>> + '_ {
-        (0..self.rows.len()).filter_map(|at| self.get(at))
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.rows.len()
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-
-    #[cfg(not(test))]
-    /// The heap bytes the table holds: its rows' and its text's capacity.
-    pub(crate) fn bytes(&self) -> usize {
-        self.rows.capacity() * core::mem::size_of::<FailedRow>() + self.text.capacity()
-    }
-}
-
 /// The most of each frame used at once, over the request: the profile's `frames` line.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct HighWater {
@@ -742,53 +583,6 @@ pub(crate) struct HighWater {
     /// Every task frame's used bytes at its end, by the task's kind: the profile's
     /// `task frame bytes` rows.
     pub(crate) tasks: crate::phases::byte_rows::TaskFrames,
-}
-
-#[cfg(test)]
-/// Failures of one kind shown one by one before the rest of the run is counted.
-pub(crate) const SAME_SHOWN: usize = 4;
-
-#[cfg(test)]
-/// The closing note's lines for the command's failed tasks, each handed to `each`: a failed task
-/// is the tool's, not the code's, named with its file and its own words. Failures of one kind
-/// past the first [`SAME_SHOWN`] are counted, never listed one by one (a lock whose 227 units
-/// could not be fetched is four lines and a count). A task that failed only because one it
-/// needed failed (`Waited`) prints nothing of its own: not_checked.rs names it by cause. Each
-/// line is built in `lines` (the drawing's scratch, never the command's frame), so what this
-/// takes is in proportion to the lines printed, not to the failures kept.
-pub(crate) fn failed_notes(
-    failed: &Failures,
-    each: &mut dyn FnMut(&str) -> Result<(), CliError>,
-) -> Result<(), CliError> {
-    let kind = |at: usize| failed.get(at).map(|entry| (entry.failure.name.kind, entry.failure.why));
-    let mut same = 0usize;
-    for (i, failure) in failed.iter().enumerate() {
-        if matches!(failure.failure.why, Why::Waited { .. }) {
-            continue;
-        }
-        same = if i > 0 && kind(i) == kind(i - 1) { same + 1 } else { 0 };
-        let last_of_run = kind(i + 1) != kind(i);
-        if same >= SAME_SHOWN {
-            if last_of_run {
-                let words = std::fmt::format(core::format_args!(
-                    "and {} more task(s) failed the same way",
-                    same + 1 - SAME_SHOWN
-                ));
-                each(words.as_str())?;
-            }
-            continue;
-        }
-        let mut words = match failure.path {
-            Some(path) => format!("a task failed in {path}: {}", failure.failure),
-            None => format!("a task failed: {}", failure.failure),
-        };
-        if let Some(detail) = failure.detail {
-            words.push_str(": ");
-            words.push_str(detail);
-        }
-        each(words.as_str())?;
-    }
-    Ok(())
 }
 
 /// A collection outside the frame (std's `Vec`, as blaze-format's writer uses) meets
@@ -1916,8 +1710,8 @@ fn push_segment(out: &mut GuardedVec<u8>, segment: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        ContentId, Edition, Failures, Handed, ItemDetail, Job, Kind, Name, Record, SAME_SHOWN,
-        Segment, TaskFailure, Unread, Why, failed_notes, module_file, outline_file,
+        ContentId, Edition, Handed, ItemDetail, Job, Name, Record, Segment, Unread, module_file,
+        outline_file,
     };
 
     #[test]
@@ -1984,63 +1778,6 @@ mod tests {
         assert_eq!(moved.release_handed(), encoded.len());
         assert!(moved.file_items().is_err());
         assert!(moved.clone().file_items().is_err());
-    }
-
-    /// The `at`th generated id: distinct for each `at`.
-    fn id(at: usize, salt: u8) -> ContentId {
-        let mut id = [salt; 32];
-        id[..8].copy_from_slice(
-            &u64::try_from(at)
-                .unwrap_or_else(|e| panic!("generated id fits u64: {e:?}"))
-                .to_le_bytes(),
-        );
-        ContentId(id)
-    }
-
-    #[test]
-    fn failed_tasks_keep_and_group_their_words() {
-        let mut failed = Failures::new();
-        let words: std::vec::Vec<std::string::String> =
-            (0..1_000).map(|at| format!("its words {at}")).collect();
-        for (at, words) in words.iter().enumerate() {
-            let failure =
-                TaskFailure { name: Name::new(Kind::BodyCheck, id(at, 1)), why: Why::NotBuilt };
-            failed
-                .keep(failure, Some(b"src/lib.rs"), Some(words.as_str()))
-                .unwrap_or_else(|e| panic!("the heap takes a failure: {e:?}"));
-        }
-        drop(words);
-        assert_eq!(failed.len(), 1_000);
-        assert_eq!(
-            failed.get(999).and_then(|kept| kept.detail),
-            Some("its words 999"),
-            "the words outlive the task's own"
-        );
-        let mut said = std::vec::Vec::new();
-        failed_notes(&failed, &mut |line| {
-            said.push(std::string::String::from(line));
-            Ok(())
-        })
-        .unwrap_or_else(|e| panic!("the notes: {e:?}"));
-        assert_eq!(said.len(), SAME_SHOWN + 1, "{said:#?}");
-        for (at, line) in said.iter().take(SAME_SHOWN).enumerate() {
-            assert!(
-                line.starts_with("a task failed in src/lib.rs: ")
-                    && line.ends_with(&format!(": its words {at}")),
-                "{line}"
-            );
-        }
-        assert_eq!(said[SAME_SHOWN], "and 996 more task(s) failed the same way");
-        let failure =
-            TaskFailure { name: Name::new(Kind::BodyCheck, id(1_000, 1)), why: Why::NotBuilt };
-        failed
-            .keep(failure, Some(b"src/\xff.rs"), Some("still visible"))
-            .unwrap_or_else(|e| panic!("keep a byte path: {e:?}"));
-        let Some(last) = failed.iter().last() else {
-            panic!("missing failure with unprintable path")
-        };
-        assert_eq!(last.path, None);
-        assert_eq!(last.detail, Some("still visible"));
     }
 
     /// Each `mod x;` of `text`, at `path`, to the file it names or the refusal.

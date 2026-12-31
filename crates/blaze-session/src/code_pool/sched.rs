@@ -165,7 +165,6 @@ pub(crate) struct BatchWalkConfig {
     pub(crate) max_queued_per_worker: usize,
     pub(crate) hand_wait: Duration,
     pub(crate) recv_slice: Duration,
-    pub(crate) end_wait: Duration,
 }
 
 impl BatchWalkConfig {
@@ -179,7 +178,6 @@ impl BatchWalkConfig {
             max_queued_per_worker: MAX_QUEUED_PER_WORKER,
             hand_wait: WALK_HAND_WAIT,
             recv_slice: WALK_RECV_SLICE,
-            end_wait: WALK_END_WAIT,
         }
     }
 }

@@ -20,7 +20,6 @@ use blaze_cas::plain::{
 };
 use blaze_core::FileName;
 use blaze_keyed::store::StoreError;
-use std::io::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::CliError;
@@ -59,7 +58,6 @@ fn now_ns() -> u64 {
 /// `<HOME>/.blaze/store/locks/session-<pid>-<nonce>.lease` before opening the store and removes
 /// it on explicit [`SessionLease::release`] (before spawning background GC) or on [`Drop`].
 pub(crate) struct SessionLease {
-    rel_path: String,
     host_path: std::path::PathBuf,
     released: bool,
 }
@@ -73,11 +71,6 @@ impl SessionLease {
         }
         self.released = true;
         let _ = std::fs::remove_file(&self.host_path);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn rel_path(&self) -> &str {
-        self.rel_path.as_str()
     }
 }
 
@@ -107,11 +100,7 @@ pub(crate) fn acquire_session_lease(
     temp.as_file().sync_all()?;
     let host_path = locks.join(&leaf);
     temp.persist(&host_path).map_err(|e| e.error)?;
-    let mut rel_path = String::new();
-    rel_path.push_str(STORE_LOCKS_DIR);
-    rel_path.push('/');
-    rel_path.push_str(&leaf);
-    Ok(SessionLease { rel_path, host_path, released: false })
+    Ok(SessionLease { host_path, released: false })
 }
 
 /// Pure parser for `<HOME>/.blaze/store/locks/session-<pid>-<nonce>.lease` contents.
@@ -1195,14 +1184,6 @@ impl PidProbe for OsPidProbe {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum AuxSweepPlant {
     None,
-    /// Planted bug: treats `PidState::Alive` as `Dead`, proving the test oracle catches live-run
-    /// deletion.
-    #[cfg(test)]
-    IgnorePidAlive,
-    /// Planted bug: ignores the active `PINNED` toolchain pack set, proving the test oracle
-    /// catches active-pack deletion.
-    #[cfg(test)]
-    IgnoreActiveToolchain,
     /// Planted bug: ignores live session leases under `store/locks/`, proving the test oracle
     /// catches active/recently-written record unlinking while a live process runs.
     #[cfg(test)]
@@ -1280,24 +1261,15 @@ pub(crate) fn parse_scratch_pid(name: &str) -> Option<u32> {
         .or_else(|| stem.split_once('-').and_then(|(_, rest)| parse_pid_prefix(rest)))
 }
 
-fn effective_pid_state(pid_state: Option<PidState>, plant: AuxSweepPlant) -> Option<PidState> {
-    match (pid_state, plant) {
-        #[cfg(test)]
-        (Some(PidState::Alive), AuxSweepPlant::IgnorePidAlive) => Some(PidState::Dead),
-        (state, _) => state,
-    }
-}
-
 /// Sans-IO decision for whether a run's `.telem`/`.meta` pair should be swept.
 pub(crate) fn should_sweep_run(
     pid_state: Option<PidState>,
     viewer_active: bool,
     mtime_ns: u64,
     now_ns: u64,
-    plant: AuxSweepPlant,
 ) -> bool {
     let age_ns = now_ns.saturating_sub(mtime_ns);
-    match effective_pid_state(pid_state, plant) {
+    match pid_state {
         Some(PidState::Alive) => false,
         Some(PidState::Dead) => !viewer_active || age_ns >= VIEWER_DEAD_GRACE_NS,
         Some(PidState::Unknown) | None => age_ns >= ORPHAN_GRACE_NS,

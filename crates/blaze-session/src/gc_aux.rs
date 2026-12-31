@@ -16,6 +16,10 @@ struct Sweep<'a> {
     limits: AuxLimits,
     pin: Option<u64>,
     dry_run: bool,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the lease-pinning mutation test reads the sweep plant")
+    )]
     plant: AuxSweepPlant,
     ops: usize,
     summary: AuxSummary,
@@ -247,13 +251,7 @@ impl Sweep<'_> {
                 None => None,
             };
             let stamp = meta.map_or(entry.modified_ns, |m| entry.modified_ns.max(m.modified_ns));
-            if should_sweep_run(
-                pid.map(|pid| probe.probe(pid)),
-                viewer,
-                stamp,
-                self.now_ns,
-                self.plant,
-            ) {
+            if should_sweep_run(pid.map(|pid| probe.probe(pid)), viewer, stamp, self.now_ns) {
                 self.file(entry);
                 if let Some(meta) = meta {
                     self.file(meta);
@@ -274,7 +272,6 @@ impl Sweep<'_> {
                 viewer,
                 entry.modified_ns,
                 self.now_ns,
-                self.plant,
             ) {
                 self.file(entry);
             }
@@ -315,13 +312,13 @@ impl Sweep<'_> {
             if scratch && pid.is_none() && !entry.name.starts_with("bd-") {
                 continue;
             }
-            let state = effective_pid_state(pid.map(|pid| probe.probe(pid)), self.plant);
+            let state = pid.map(|pid| probe.probe(pid));
             let remove = if scratch {
                 state == Some(PidState::Dead)
                     || (state != Some(PidState::Alive)
                         && self.now_ns.saturating_sub(entry.modified_ns) >= SCRATCH_STALE_NS)
             } else {
-                should_sweep_run(state, false, entry.modified_ns, self.now_ns, self.plant)
+                should_sweep_run(state, false, entry.modified_ns, self.now_ns)
             };
             if remove {
                 if entry.directory {
@@ -344,7 +341,7 @@ impl Sweep<'_> {
                 continue;
             }
             if let Some(pid) = parse_pid_prefix(&cmd.name) {
-                if effective_pid_state(Some(probe.probe(pid)), self.plant) == Some(PidState::Dead) {
+                if probe.probe(pid) == PidState::Dead {
                     self.tree(&cmd.path);
                 }
                 continue;
@@ -358,13 +355,8 @@ impl Sweep<'_> {
                 } else if bucket.name == "jobs" {
                     for entry in self.entries(&bucket.path, AUX_SWEEP_MOST) {
                         let state = entry.name.parse::<u32>().ok().map(|pid| probe.probe(pid));
-                        if should_sweep_run(
-                            state,
-                            false,
-                            entry.modified_ns,
-                            self.now_ns,
-                            self.plant,
-                        ) && !entry.directory
+                        if should_sweep_run(state, false, entry.modified_ns, self.now_ns)
+                            && !entry.directory
                         {
                             self.file(&entry);
                         }
@@ -373,10 +365,7 @@ impl Sweep<'_> {
                     let mut entries = self.entries(&bucket.path, AUX_SWEEP_MOST);
                     entries.retain(|entry| !entry.name.ends_with(".bstd-new"));
                     for entry in entries {
-                        let state = effective_pid_state(
-                            parse_native_work_pid(&entry.name).map(|pid| probe.probe(pid)),
-                            self.plant,
-                        );
+                        let state = parse_native_work_pid(&entry.name).map(|pid| probe.probe(pid));
                         if state == Some(PidState::Alive) {
                             continue;
                         }

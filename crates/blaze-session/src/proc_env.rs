@@ -31,6 +31,7 @@
 //! through unchanged; `Package::new` refuses one that differs from the row (never overwritten).
 
 use std::string::String;
+#[cfg(test)]
 use std::sync::Arc;
 use std::vec::Vec;
 
@@ -81,6 +82,7 @@ pub(crate) fn unit_package(env: &CrateEnv<'_>, files: Files) -> Result<Package, 
 
 /// Each calling crate's package, by the crate's index in the names world: the key a call is
 /// routed by. One entry per crate; a lib and a bin of one package are two.
+#[cfg(test)]
 pub(crate) struct Callers {
     /// `(world index, package)`, sorted by index, each index once.
     by_crate: Vec<(usize, Arc<Package>)>,
@@ -94,6 +96,7 @@ pub(crate) struct GivenTwice {
     pub(crate) krate: usize,
 }
 
+#[cfg(test)]
 impl Callers {
     #[cfg(test)]
     pub(crate) fn new() -> Callers {

@@ -347,6 +347,5 @@ mod tests {
         assert!(cfg.per_worker_in_flight >= 1);
         assert!(cfg.steal_low_water >= 1);
         assert!(cfg.hand_wait > core::time::Duration::ZERO);
-        assert!(cfg.end_wait >= cfg.hand_wait);
     }
 }

@@ -1151,15 +1151,6 @@ pub(crate) const BLAZE_APP: CommandSpec<'static> = CommandSpec {
 // Thin helpers over `BLAZE_APP`
 // ---------------------------------------------------------------------------
 
-/// Look up a top-level `blaze` subcommand by canonical name or alias.
-#[must_use]
-pub(crate) fn find_subcommand<'a>(name: &str) -> Option<&'a SubcommandSpec<'a>> {
-    BLAZE_APP
-        .subcommands
-        .iter()
-        .find(|sub| sub.name == name || sub.aliases.iter().any(|&alias| alias == name))
-}
-
 /// Render a concise single-line usage summary for `blaze` listing all visible commands.
 pub(crate) fn render_usage(out: &mut impl fmt::Write) -> fmt::Result {
     write!(out, "usage: {} <command> [options] (commands: ", BLAZE_APP.name)?;

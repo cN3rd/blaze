@@ -59,7 +59,9 @@ use core::cell::Cell;
 use core::fmt;
 
 use blaze_drive::{Condition, Input, Key, Kind, Locate, Name, Part, Task, TaskFailure};
-use blaze_engine::{Row, SMap, Stage};
+#[cfg(test)]
+use blaze_engine::SMap;
+use blaze_engine::{Row, Stage};
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
 use std::path::Path;
@@ -167,19 +169,10 @@ pub(crate) enum PlanPlant {
     /// The control: the proof dropped, every request discovers the graph in full (the fetches'
     /// rows still stand, so none runs).
     Discover,
-    /// As built, and the graph's record sealed with a list whose first member row has `flag`
-    /// flipped ([`sealed`]): a fact of the list moved under one graph key (the `PUBLIC` flag
-    /// is what a lock entry's checksum moving would move), which a world made by need must
-    /// refuse (names.rs `made_or_make`).
-    SealsFlipped { flag: u8 },
     /// As built, and the read back makes the world at once (the eager make the switch removed):
     /// the control of the tests that count the world's makes. A ready request takes the phase
     /// path's setup under it ([`ready_lays_out`]), so it has a read back to plant in.
     WorldAtReadBack,
-    /// A ready request takes the phase path's setup (the layout, this stage, the file walk) in
-    /// place of its own (engine_check.rs `ready_setup`): the control of the test that counts the
-    /// setup steps a ready request takes.
-    ReadyLaysOut,
     /// As built, and the plan's reach (D191, engine_bodies.rs `plan_reach`) read from the crate
     /// list of the graph's record in the store, as it was read before 2026-11-21: the control
     /// of tests/engine_unit_files_tests.rs's reach tests (the record is filed only when the
@@ -188,7 +181,7 @@ pub(crate) enum PlanPlant {
 }
 
 /// Whether a ready request takes the phase path's setup in place of its own: never as built;
-/// under the tests' plants [`PlanPlant::WorldAtReadBack`] and [`PlanPlant::ReadyLaysOut`].
+/// under the test plant [`PlanPlant::WorldAtReadBack`].
 #[cfg(not(test))]
 pub(crate) fn ready_lays_out() -> bool {
     false
@@ -196,7 +189,7 @@ pub(crate) fn ready_lays_out() -> bool {
 
 #[cfg(test)]
 pub(crate) fn ready_lays_out() -> bool {
-    matches!(PLAN_PLANT.with(Cell::get), PlanPlant::WorldAtReadBack | PlanPlant::ReadyLaysOut)
+    PLAN_PLANT.with(Cell::get) == PlanPlant::WorldAtReadBack
 }
 
 #[cfg(test)]
@@ -216,34 +209,9 @@ fn planted(stood: Option<Stood>) -> Option<Stood> {
 #[cfg(test)]
 fn planted(stood: Option<Stood>) -> Option<Stood> {
     match PLAN_PLANT.with(Cell::get) {
-        PlanPlant::Built
-        | PlanPlant::SealsFlipped { .. }
-        | PlanPlant::WorldAtReadBack
-        | PlanPlant::ReadyLaysOut
-        | PlanPlant::ReachFromStore => stood,
+        PlanPlant::Built | PlanPlant::WorldAtReadBack | PlanPlant::ReachFromStore => stood,
         PlanPlant::Discover => None,
     }
-}
-
-/// The list bytes the graph's record is sealed with: as written.
-#[cfg(not(test))]
-fn sealed(list: &[u8]) -> std::borrow::Cow<'_, [u8]> {
-    std::borrow::Cow::Borrowed(list)
-}
-
-/// The list bytes the graph's record is sealed with: as written, or under
-/// [`PlanPlant::SealsFlipped`] a copy whose first member row has its flag flipped.
-#[cfg(test)]
-fn sealed(list: &[u8]) -> std::borrow::Cow<'_, [u8]> {
-    use blaze_world::crate_list::{CrateGraph, CrateList, FLAGS_AT, HEADER_LEN, ROW};
-    let PlanPlant::SealsFlipped { flag } = PLAN_PLANT.with(Cell::get) else { return list.into() };
-    let opened = CrateList::open(list).expect("SealsFlipped: the list written opens");
-    let row = (0..CrateGraph::len(&opened))
-        .find(|r| opened.member(*r))
-        .expect("SealsFlipped: the world has a member row to plant in");
-    let mut planted = list.to_vec();
-    planted[HEADER_LEN + row * ROW + FLAGS_AT] ^= flag;
-    planted.into()
 }
 
 /// The plan's reads of the stored answer, the profile's `plan:` line: the units stage's rows read
@@ -1212,7 +1180,21 @@ fn seal_world<'f>(
         Ok(made) => made,
         Err(error) => {
             match &error {
-                NamesError::List(_) | NamesError::ListFact { .. } | NamesError::ListDiffers(_) => {
+                NamesError::List(_) | NamesError::ListFact { .. } => {
+                    let words = std::fmt::format(core::format_args!(
+                        "the crate list of the world could not be written: {error}"
+                    ));
+                    let failure = TaskFailure {
+                        name,
+                        why: blaze_drive::Why::Refused {
+                            what: "the crate list",
+                            rule: "crate_list.rs",
+                        },
+                    };
+                    return Err(Failure { failure, words: Some(words) });
+                }
+                #[cfg(test)]
+                NamesError::ListDiffers(_) => {
                     let words = std::fmt::format(core::format_args!(
                         "the crate list of the world could not be written: {error}"
                     ));
@@ -1247,7 +1229,7 @@ fn seal_world<'f>(
             return Err(Failure { failure, words: Some(words) });
         }
     };
-    record.out = crate::work::seal_graph(&mut record, &sealed(made.list_bytes()))
+    record.out = crate::work::seal_graph(&mut record, made.list_bytes())
         .map_err(|why| Failure { failure: TaskFailure { name, why }, words: None })?;
     Ok((record, made))
 }
@@ -1294,10 +1276,12 @@ pub(crate) fn stored_graph_at<'m>(
 /// its `/`; empty for a crate whose root is at the checkout's top) and its package's edition,
 /// from the stored unit graph: the member crate enclosing each outlined file,
 /// never an edition chosen for it.
+#[cfg(test)]
 pub(crate) struct Editions {
     roots: GuardedVec<(String, blaze_surface::Edition)>,
 }
 
+#[cfg(test)]
 impl Editions {
     #[cfg(test)]
     /// The edition of the crate whose root folder is the deepest one holding `path`; `None`

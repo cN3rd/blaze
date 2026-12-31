@@ -16,7 +16,6 @@ use core::fmt::Write as _;
 use blaze_fetch::pkg_index::{
     PkgMatch, search_with_overlay, write_completion_description, write_stars,
 };
-use std::io::Write as _;
 
 use crate::CliError;
 

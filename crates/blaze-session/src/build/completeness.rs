@@ -8,7 +8,6 @@ use blaze_ladder::front2::project_records::{Listing, list_crate_with};
 use blaze_ladder::front2::source::NamesSource;
 use blaze_ladder::run::make_one::NamesRecords;
 use std::fmt::Write as _;
-use std::io::Write as _;
 use std::path::Path;
 
 use crate::CliError;

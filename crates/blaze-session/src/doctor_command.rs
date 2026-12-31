@@ -13,6 +13,7 @@ use std::fs::{self, Metadata};
 use std::io::{Read as _, Write as IoWrite};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(test)]
 use std::vec::Vec;
 
 use crate::bin_shelf::{DEFAULT_KEEP_RECENT, doctor_history, is_snapshot_hash_name};

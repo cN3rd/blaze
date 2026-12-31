@@ -326,9 +326,6 @@ pub(crate) struct Counts {
     /// Segments mapped of those the head names.
     pub(crate) mapped: u32,
     pub(crate) named: u32,
-    /// Arena batches written on the command's path.
-    pub(crate) commits: u32,
-    pub(crate) segments_written: u32,
 }
 
 /// The store handle the command's `Store` seam is implemented on: the namespace a record goes
@@ -340,7 +337,6 @@ pub(crate) struct PlainPlace<'m> {
     public_writer: bool,
     plant: PlacePlant,
     commits: u32,
-    segments_written: u32,
     watermark: u64,
     /// `Visibility::InArena`: the wall time (the store's driver's clock) of the first phase
     /// boundary that saw uncommitted puts, from which [`CHECKPOINT_AGE_NS`] runs; cleared by
@@ -375,6 +371,7 @@ impl<'m> PlainPlace<'m> {
     /// is past [`COMMIT_BYTES`], or has waited [`CHECKPOINT_AGE_NS`] since the first boundary
     /// that saw it; else nothing (the phase's records are read from the shared arena). Whether
     /// it staged. Under `AfterCommit`, every boundary stages.
+    #[cfg(test)]
     pub(crate) fn checkpoint(&mut self) -> Result<bool, PlaceError> {
         self.checkpoint_par(&Serial)
     }
@@ -415,7 +412,6 @@ impl<'m> PlainPlace<'m> {
             public_writer,
             plant,
             commits: 0,
-            segments_written: 0,
             live: hashbrown::HashMap::with_hasher_in(
                 foldhash::fast::FixedState::default(),
                 *lent.alloc(),
@@ -439,6 +435,7 @@ impl<'m> PlainPlace<'m> {
     #[cfg(not(test))]
     /// Adds what names this machine (the checkout's and the home's paths, in each spelling the
     /// caller knows) to the scan of every put into a shared namespace (rule 25).
+    #[cfg(test)]
     pub(crate) fn machine(&self, paths: &[&std::path::Path]) {
         self.lent.machine(paths);
     }
@@ -506,6 +503,7 @@ impl<'m> PlainPlace<'m> {
     /// Stages arena puts at a stage boundary when they reach [`STAGE_FLUSH_BYTES`] or have
     /// waited [`CHECKPOINT_AGE_NS`]. Under `Visibility::AfterCommit`, stages whenever the
     /// arena has puts. Returns `true` when staging ran.
+    #[cfg(test)]
     pub(crate) fn flush_puts_if_large(&mut self) -> Result<bool, PlaceError> {
         self.flush_puts_if_large_par(&Serial)
     }
@@ -554,6 +552,7 @@ impl<'m> PlainPlace<'m> {
     /// `bytes` under `key`, copied once into the arena. A key held with equal bytes is left as
     /// it is (rule 25); with other bytes it is refused (rule 21). Past [`COMMIT_BYTES`]
     /// uncommitted, one commit first.
+    #[cfg(test)]
     pub(crate) fn put(
         &mut self,
         key: Key,
@@ -565,6 +564,7 @@ impl<'m> PlainPlace<'m> {
 
     /// [`PlainPlace::put`] of the concatenation of `parts`, never joined (blaze-cas
     /// `Lent::put_parts`).
+    #[cfg(test)]
     pub(crate) fn put_parts(
         &mut self,
         key: Key,
@@ -614,6 +614,7 @@ impl<'m> PlainPlace<'m> {
     /// keeping exact `TwoValues` verification while avoiding per-page `CxPar` / namespace dispatch
     /// overhead. Returns the number of items written, or `(failed_index, error)` on failure so
     /// callers can render a rich `TwoValues` clash diagnostic for the exact failing key.
+    #[cfg(test)]
     pub(crate) fn put_local_batch_par<P: Par>(
         lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
         items: &[(Key, &[u8])],
@@ -696,6 +697,7 @@ impl<'m> PlainPlace<'m> {
     /// filed under [`ReservedTag::Drive`]), is [`Put::Same`], so a toolchain crate's public record and a
     /// workspace crate's local one share it; else put in the namespace `all_names_public` (its
     /// owner's) says. Other bytes under `key` are refused (rule 21).
+    #[cfg(test)]
     pub(crate) fn put_record(
         &mut self,
         key: Key,
@@ -763,6 +765,7 @@ impl<'m> PlainPlace<'m> {
     /// so reach keeps `keys` and every record an owner was put with (a names record's expansion
     /// records: engine_store.rs `put_all`), with no read of the owners. An owner with no index
     /// beside it was put with none.
+    #[cfg(test)]
     pub(crate) fn pin_through(
         &self,
         name: &str,
@@ -799,6 +802,7 @@ impl<'m> PlainPlace<'m> {
     #[cfg(not(test))]
     /// O(segments + roots + retired) check of whether compaction or GC housekeeping is due at
     /// `now_ns` (`Lent::needs_housekeeping`).
+    #[cfg(test)]
     pub(crate) fn needs_housekeeping(&self, now_ns: u64) -> bool {
         self.lent.needs_housekeeping(now_ns)
     }
@@ -814,6 +818,7 @@ impl<'m> PlainPlace<'m> {
 
     #[cfg(not(test))]
     /// Batch [`PlainPlace::index_beside`] for pre-sorted, pre-hashed inputs with known CRCs.
+    #[cfg(test)]
     pub(crate) fn index_beside_presorted_batch_par<P: Par>(
         lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
         items: &[(CasKey, &[u8], u32)],
@@ -838,6 +843,7 @@ impl<'m> PlainPlace<'m> {
     #[cfg(not(test))]
     /// Every segment named mapped, and every one parked checked: restricted to explicit
     /// maintenance, scrub, GC, and whole-store audit paths (never CLI/JIT boot; Rule 16, Rule 54).
+    #[cfg(test)]
     pub(crate) fn map_all_for_maintenance(&self) -> Result<(), PlaceError> {
         self.map_all_par_for_maintenance(&Serial)
     }
@@ -848,12 +854,14 @@ impl<'m> PlainPlace<'m> {
     }
 
     /// What is not yet committed, laid out as one segment per namespace, and one flip.
+    #[cfg(test)]
     pub(crate) fn commit(&mut self) -> Result<(), PlaceError> {
         self.commit_par(&Serial)
     }
 
     /// Parallel twin of [`PlainPlace::commit`]: runs `TwoValues` verification, BLAKE3 segment
     /// sealing, and Bloom construction through `par`.
+    #[cfg(test)]
     pub(crate) fn commit_par<P: Par>(&mut self, par: &P) -> Result<(), PlaceError> {
         let _phase = crate::code_pool::enter_active_phase(
             crate::code_pool::BuildPhase::Commit,
@@ -896,10 +904,9 @@ impl<'m> PlainPlace<'m> {
         lent.stage_payloads_par(par)
     }
 
-    fn note_commit(&mut self, committed: Committed<StoreAlloc>) {
+    fn note_commit(&mut self, _committed: Committed<StoreAlloc>) {
         self.aging_since = None;
         self.commits += 1;
-        self.segments_written += u32::try_from(committed.segments.len()).unwrap_or(u32::MAX);
     }
 
     /// A `Send + Sync` snapshot of committed and staged segments with its list in `alloc`.
@@ -921,14 +928,7 @@ impl<'m> PlainPlace<'m> {
     /// This command's counts so far (before the commit after the answer: [`after_answer`]).
     pub(crate) fn counts(&self) -> Counts {
         let (mapped, named) = self.lent.mapped_of_named();
-        Counts {
-            lent: self.lent.counts(),
-            probes: self.lent.probes(),
-            mapped,
-            named,
-            commits: self.commits,
-            segments_written: self.segments_written,
-        }
+        Counts { lent: self.lent.counts(), probes: self.lent.probes(), mapped, named }
     }
 }
 

@@ -26,7 +26,7 @@ use blaze_ladder::front2::index::{Index, LangTwice};
 use blaze_ladder::front2::keys::{Keys, MemberKind, checker_of, member_key_of};
 use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_ladder::front2::tables::head::{ConstValues, StoreConsts};
-use blaze_ladder::front2::tables::recorder::{MOST_READS, ReadSink, TableRead};
+use blaze_ladder::front2::tables::recorder::{ReadSink, TableRead};
 use blaze_ladder::front2::tables::view::Tables;
 use blaze_scope::names_cells::NameCell;
 use blaze_scope::prepares::Prepares;
@@ -87,42 +87,6 @@ pub(crate) fn lang_index<'n>(
     lang: &[usize],
 ) -> Result<Index<'n>, LangTwice> {
     Index::from_source(tables.reading_into(reads), lang)
-}
-
-/// What a body stretch's evaluator read (engine_bodies.rs `run_stretch`), kept as it grows so
-/// each body's read list can take what was read up to its end: a stretch's [`HeadConsts`]
-/// serves every body of it, and its prepared set is the stretch's, so a body takes every read
-/// the evaluator made until then (a superset of its own: never a read missed, rule 21). At
-/// most [`MOST_READS`] reads (rule 18); past it, [`EvalSink::reads`] refuses.
-pub(crate) struct EvalSink {
-    reads: core::cell::RefCell<std::vec::Vec<TableRead>>,
-    full: core::cell::Cell<bool>,
-    /// The binding reads' cell keys, each derived once (front2 recorder.rs `ReadSink::binding`).
-    binding_keys: core::cell::RefCell<blaze_scope::cell_key::BindingKeys>,
-}
-
-impl EvalSink {}
-
-impl ReadSink for EvalSink {
-    fn read(&self, read: TableRead) {
-        let mut reads = self.reads.borrow_mut();
-        // The same read again (an evaluation reads one cell many times): kept once in a row.
-        if reads.last() == Some(&read) {
-            return;
-        }
-        if reads.len() >= MOST_READS {
-            self.full.set(true);
-            return;
-        }
-        {
-            reads.push(read);
-        }
-    }
-
-    fn binding(&self, module: LibKey, ns: blaze_surface::Namespace, name: &str) {
-        let key = self.binding_keys.borrow_mut().key(module, ns, name).key;
-        self.read(TableRead::Names(NameCell::Binding { module, name: key }));
-    }
 }
 
 /// Why an evaluation's read of item `key`'s text could not be placed (rule 21: a read no edit

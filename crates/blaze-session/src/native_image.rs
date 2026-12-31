@@ -199,6 +199,15 @@ pub(crate) enum ScriptOpen {
     Outputs(blaze_build_script::outputs::RecordError),
 }
 
+impl core::fmt::Display for ScriptOpen {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            ScriptOpen::NotARun => f.write_str("NotARun"),
+            ScriptOpen::Outputs(error) => write!(f, "Outputs({error:?})"),
+        }
+    }
+}
+
 /// A `Script` record's payload opened as its run's outputs, with the home's file area its stored
 /// files (a native script's archives) are mapped from when the link reads them, never read into
 /// memory here. The caller holds the area for as long as it reads the outputs

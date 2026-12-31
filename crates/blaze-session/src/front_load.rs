@@ -44,7 +44,9 @@ use blaze_scope::expansion_records::{
 
 use crate::CliError;
 use crate::names::expansion_texts::ExpansionTexts;
-use crate::names::sections::{self, SectionsError};
+#[cfg(test)]
+use crate::names::sections;
+use crate::names::sections::SectionsError;
 use crate::store::{Store, StoreSnapshot};
 use crate::work::FileEdition;
 
@@ -52,9 +54,6 @@ use crate::work::FileEdition;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CrateRecords<'n> {
     pub(crate) key: CrateItemKey,
-    /// Present checkout surfaces in the drive record's read list, sorted by
-    /// subject. A directory module's surface identifies the slot that owns its bodies.
-    pub(crate) file_slots: &'n [blaze_ids::ContentId],
     pub(crate) names: &'n [u8],
     /// The names section's one form check this process (rule 74): every later read of `names`
     /// opens it from here, in O(1), with no check again.
@@ -233,7 +232,6 @@ pub(crate) fn checked_records<'n>(
     }
     Ok(CrateRecords {
         key,
-        file_slots: &[],
         names,
         names_proof,
         exports_proof,
@@ -284,7 +282,6 @@ pub(crate) fn checked_records_lazy<'n>(
     }
     Ok(CrateRecords {
         key,
-        file_slots: &[],
         names,
         names_proof,
         exports_proof,
@@ -304,21 +301,13 @@ fn read_crate<'n>(
     input: &Input,
     key: CrateItemKey,
     storage: &'n ScopeStorage<'_>,
-    file_slots: &'n FrozenVec<Vec<ContentId>>,
 ) -> Result<CrateRecords<'n>, LoadError> {
     let Some(held) = store.get(input.at).map_err(LoadError::Store)? else {
         return Err(LoadError::NotInStore { name: input.name, at: input.at });
     };
     match blaze_drive::record::open(held.bytes) {
         Ok(blaze_drive::record::Stored::Whole(view)) => {
-            let mut slots = std::vec::Vec::from_iter(view.reads().filter_map(|(name, out)| {
-                (name.kind == blaze_drive::Kind::Surface && out != blaze_drive::key::ABSENT)
-                    .then_some(name.subject)
-            }));
-            slots.sort_unstable();
-            let mut records = crate_records_in_place(input.name, view.payload, key, storage)?;
-            records.file_slots = file_slots.push_get(slots);
-            Ok(records)
+            crate_records_in_place(input.name, view.payload, key, storage)
         }
         Ok(blaze_drive::record::Stored::Shape(_)) => Err(LoadError::NotWhole {
             name: input.name,
@@ -2240,15 +2229,11 @@ impl<'r> CrateRecordsCache<'r> {
         let name = blaze_drive::key::crate_scope_name(&list.key(at));
         let krate = blaze_world::crate_list::CrateGraph::name(list, at);
         let input = names.input_of(name).ok_or_else(|| {
-            crate::engine_bodies::ScopeRefusal::NoNamesRecord {
-                krate,
-                at,
-                failed: names.failed(name),
-            }
+            crate::engine_bodies::ScopeRefusal::NoNamesRecord { krate, failed: names.failed(name) }
         })?;
         let records = read
             .scope_records(store, &input, list.key(at), krate)
-            .map_err(|error| crate::engine_bodies::ScopeRefusal::Records { krate, at, error })?;
+            .map_err(|error| crate::engine_bodies::ScopeRefusal::Records { krate, error })?;
         if let Some(slot) = self.slots.get_mut(at) {
             *slot = Some((input, records));
         }
@@ -2830,7 +2815,13 @@ pub(crate) struct StoreLoad<'n> {
 /// One expansion a question asked that was not served ([`StoreLoad::unserved`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Unserved {
-    pub(crate) krate: usize,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "missing expansion-record tests compare the call key to the recorded refusal"
+        )
+    )]
     pub(crate) call: ItemKey,
     pub(crate) why: Option<ExpansionReadError>,
 }
@@ -3011,13 +3002,8 @@ impl<'n> StoreLoad<'n> {
         Some(out)
     }
 
-    /// `answer` for the call `call` of crate `krate`: `Some` served, else filed unserved.
-    fn served<T>(
-        &self,
-        krate: usize,
-        call: ItemKey,
-        answer: Result<Option<T>, ExpansionReadError>,
-    ) -> Option<T> {
+    /// `answer` for `call`: `Some` served, else filed unserved.
+    fn served<T>(&self, call: ItemKey, answer: Result<Option<T>, ExpansionReadError>) -> Option<T> {
         // Each arm moves its refusal where it goes: a refused read is filed with its cause, never
         // held past a test that the pass cannot read as "no error here".
         let why = match answer {
@@ -3025,7 +3011,7 @@ impl<'n> StoreLoad<'n> {
             Ok(None) => None,
             Err(error) => Some(error),
         };
-        self.unserved.borrow_mut().push(Unserved { krate, call, why });
+        self.unserved.borrow_mut().push(Unserved { call, why });
         None
     }
 
@@ -3137,11 +3123,11 @@ impl<'n> Load<'n> for StoreLoad<'n> {
     }
 
     fn expansion(&self, krate: usize, call: ItemKey) -> Option<LoadedExpansion<'n>> {
-        self.served(krate, call, self.expansion_read(krate, call))
+        self.served(call, self.expansion_read(krate, call))
     }
 
     fn expansion_call_part(&self, krate: usize, call: ItemKey) -> Option<Option<&'n [u8]>> {
-        let entry = self.served(krate, call, self.expansion_entry(krate, call))?;
+        let entry = self.served(call, self.expansion_entry(krate, call))?;
         Some(Some(entry.call_part))
     }
 
@@ -3895,7 +3881,7 @@ pub(crate) mod tests {
         let input =
             Input { name, at, out: ContentId::of("blaze-cli front load test out", b"absent") };
         let scope_storage = &ScopeStorage::default();
-        match read_crate(&mut Empty, &input, key, scope_storage, &elsa::FrozenVec::new()) {
+        match read_crate(&mut Empty, &input, key, scope_storage) {
             Err(error @ LoadError::NotInStore { .. }) => {
                 assert!(error.to_string().starts_with("not in the store: "), "{error}")
             }

@@ -138,6 +138,10 @@ pub(crate) enum ItemDelta {
 pub(crate) struct FileDelta<'a> {
     #[cfg(test)]
     pub(crate) path: &'a str,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "overlay-drain tests assert the live per-item source changes")
+    )]
     pub(crate) items: &'a [ItemDelta],
 }
 

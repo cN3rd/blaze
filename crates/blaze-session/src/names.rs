@@ -167,6 +167,10 @@ pub(crate) enum UnsafePolicy {
     Allow,
     /// Opt-in strict policy: non-blessed crates may not use `unsafe`, `extern` blocks,
     /// `#[no_mangle]`, `#[export_name]`, `#[link_section]`, `static mut`, or `asm!`.
+    #[expect(
+        dead_code,
+        reason = "the strict policy is keyed in scope and body checks but has no CLI selector yet"
+    )]
     ForbidNonBlessed,
 }
 
@@ -515,6 +519,7 @@ pub(crate) enum NamesError {
     ListFact { row: usize, what: &'static str },
     /// Under test only: the list just written answers otherwise than the world it was written
     /// from ([`Names::list_differences`], the oracle every test world's discovery runs).
+    #[cfg(test)]
     ListDiffers(ListDiffers),
 }
 
@@ -803,6 +808,7 @@ impl core::fmt::Display for NamesError {
             }
             NamesError::List(error) => write!(f, "the crate list: {error}"),
             NamesError::ListFact { row, what } => write!(f, "the crate list's row {row}: {what} (names.rs `of_list`)"),
+            #[cfg(test)]
             NamesError::ListDiffers(differs) => {
                 write!(f, "the crate list written answers otherwise than its own world (names.rs `differences_from`, the tests' oracle): {differs}")
             }
@@ -1292,11 +1298,11 @@ impl core::fmt::Display for Unwritten {
 /// Resolve a contiguous list of modules or outline entries. Each item id starts
 /// a subtree. A chunk owns all descendants up to the next chunk's first id.
 #[derive(Clone, Copy)]
-pub(crate) struct NamesPool(pub(crate) Option<core::num::NonZeroU32>);
+pub(crate) struct NamesPool;
 
 impl NamesPool {
-    pub(crate) fn new(workers: core::num::NonZeroU32) -> Self {
-        Self(Some(workers))
+    pub(crate) fn new() -> Self {
+        Self
     }
 
     pub(crate) fn map<T: Send>(

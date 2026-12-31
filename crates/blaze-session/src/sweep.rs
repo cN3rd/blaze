@@ -26,7 +26,6 @@ pub(crate) use blaze_driver::edition::source_slot::{
 };
 use blaze_ids::ContentId;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -2108,18 +2107,6 @@ impl<'f> Leaves<'f> {
             bytes.extend_from_slice(&marker.unwrap_or([0; SNAPSHOT_BYTES]));
         }
         Ok(bytes)
-    }
-}
-
-/// The slots found at `x/mod.rs` or at both, by their file name's subject: where a slot's file
-/// is read and printed from.
-pub(crate) struct Found {
-    flags: BTreeMap<ContentId, u8>,
-}
-
-impl Found {
-    pub(crate) fn new() -> Found {
-        Found { flags: BTreeMap::new() }
     }
 }
 

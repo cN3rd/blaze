@@ -35,7 +35,6 @@ pub(crate) mod world;
 
 use core::fmt::{self, Write as _};
 use core::num::NonZeroU32;
-use std::io::Write as _;
 
 use blaze_drive::{Kind, Locate, Name, Why};
 use blaze_engine::pages::FilePlace;
@@ -880,9 +879,6 @@ pub(crate) struct CheckResult {
     pub(crate) counts: blaze_report::frame::Counts,
 }
 
-#[cfg(test)]
-const WARM_TOOLCHAIN_USAGE: &str = "blaze warm-toolchain [--target <triple>] [--workers N] [--power auto|eco|max] [--origin <url|folder>] [--origin-key <hex>] [--fresh] [--offline] [--stats]: warm core/alloc/std/proc_macro (target and wasm32-wasip1 macro side, edition 2024), and the pinned clang toolchain shelf into the shared home store";
-
 const WARM_WORKSPACE_TOML: &[u8] =
     b"[workspace]\nmembers = [\"std_probe\", \"pm_probe\"]\nresolver = \"2\"\n";
 const WARM_STD_TOML: &[u8] =
@@ -1440,7 +1436,6 @@ pub(crate) struct LazySdk<'f> {
     shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
     async_sdk: crate::sdk::AsyncSdk,
     sdk_storage: &'f crate::sdk::SdkStorage<'f>,
-    frame: &'f RequestStorage,
 
     resolved:
         core::cell::OnceCell<Result<blaze_apple_sdk::Sdk<'f>, blaze_apple_sdk::SdkRefused<'f>>>,
@@ -1604,7 +1599,6 @@ pub(crate) struct Edge<'f> {
     pub(crate) frame: &'f RequestStorage,
     pub(crate) place: Place<'f>,
     pub(crate) lazy_sdk: LazySdk<'f>,
-    pub(crate) tools: blaze_engine::Tools,
     pub(crate) workers: NonZeroU32,
     pub(crate) producers: &'f blaze_ids::producer::Producers,
     /// The member's folder the command was given, relative to the root (run_package.rs
@@ -1834,7 +1828,6 @@ fn edge_at<R>(
         shelf_mode,
         async_sdk,
         sdk_storage: &sdk_storage,
-        frame,
         resolved: core::cell::OnceCell::new(),
         linux_sysroot: core::cell::OnceCell::new(),
         linux_sysroot_id: core::cell::OnceCell::new(),
@@ -1942,7 +1935,6 @@ fn edge_at<R>(
         frame,
         place,
         lazy_sdk,
-        tools,
         workers,
         producers: &producers,
         member,
@@ -2003,7 +1995,6 @@ pub(crate) struct Standing<'r, 'm> {
     pub(crate) names: &'r dyn Fn(Name) -> Option<blaze_drive::Input>,
     /// How many errors the check printed (the summary line is already out).
     pub(crate) errors: u32,
-    pub(crate) warnings: u32,
     /// How many task/check failures the check printed (e.g. `error[unsafe-blocked]`, failed
     /// `MacroModule` / `Script` / `CrateScope` tasks). When nonzero, downstream `run` / `test` /
     /// `build` / `ci` return cleanly without querying missing `CrateScope` rows.
@@ -2224,18 +2215,9 @@ impl<'r, 'm> Standing<'r, 'm> {
 /// The contract's shape returns `Standing`; it is handed to `start` instead, because the store
 /// borrows the lent store opened here and the answer borrows both (a returned value would
 /// refer to itself). COST: the check's, then one pointer get, one root get and the snapshot.
-/// What `blaze ci` reads after the engine's check completes: the placed findings (`shown`),
-/// the check summary (`checked`), and optionally `standing` (present whenever `UnitGraph`
-/// succeeded, so `blaze test` runs over the exact same check answer without checking twice).
-pub(crate) struct CiContext<'r, 'm, 'f> {
-    pub(crate) checkout: &'r std::path::Path,
-    pub(crate) shown: &'r print::Shown<'f>,
-    pub(crate) checked: &'r Checked,
+/// The standing answer handed to a command after the engine's check completes.
+pub(crate) struct CiContext<'r, 'm> {
     pub(crate) standing: Option<Standing<'r, 'm>>,
-    pub(crate) fixes_applied: u32,
-    pub(crate) files_fixed: u32,
-    pub(crate) frame: &'f RequestStorage,
-    pub(crate) member: &'f str,
 }
 
 /// Which workspace units a check request covers.
@@ -4269,7 +4251,6 @@ pub(crate) fn open_pinned_standing<R>(
         shelf_mode,
         async_sdk,
         sdk_storage: &sdk_storage,
-        frame,
         resolved: core::cell::OnceCell::new(),
         linux_sysroot: core::cell::OnceCell::new(),
         linux_sysroot_id: core::cell::OnceCell::new(),
@@ -4384,7 +4365,6 @@ pub(crate) fn open_pinned_standing<R>(
         graph,
         names: &input,
         errors: 0,
-        warnings: 0,
         failures: 0,
         status: 0,
         checkout: &root,
@@ -5430,7 +5410,7 @@ fn check_and_open<R>(
     shared_store: Option<&mut Option<crate::store::Opened>>,
     home_root_override: Option<&std::path::Path>,
     mut before_then: impl FnMut(&mut dyn std::io::Write) -> Result<(), CliError>,
-    then: impl for<'r, 'm, 'f> FnOnce(CiContext<'r, 'm, 'f>, &mut Phases) -> Result<R, CliError>,
+    then: impl for<'r, 'm> FnOnce(CiContext<'r, 'm>, &mut Phases) -> Result<R, CliError>,
 ) -> Result<R, CliError> {
     let request = RequestStorage::default();
     edge(out, err, phases, flags, home_root_override, &request, |edge, phases| {
@@ -5449,8 +5429,6 @@ fn check_and_open<R>(
             unsafe_policy,
             ..
         } = edge;
-        let fixes_applied: u32 = 0;
-        let files_fixed: u32 = 0;
         // One store open shared across pre-check warm selection, `check_live`, and `Standing`
         // (eliminating the second `open_for_command` on every `blaze run`/`test`/`ci`/`export`).
         let keep_store = shared_store.is_some();
@@ -5939,7 +5917,6 @@ fn check_and_open<R>(
                         graph,
                         names: &input,
                         errors,
-                        warnings: shown.counts.warnings,
                         failures: checked.failures,
                         status: checked.status,
                         checkout: root,
@@ -5994,16 +5971,7 @@ fn check_and_open<R>(
                 | (_, _, _, _, None)
                 | (Some(_), Some(_), Some(_), Some(_), Some(_)) => None,
             };
-            let ci_ctx = CiContext {
-                checkout: root,
-                shown: &shown,
-                checked: &checked,
-                standing,
-                fixes_applied,
-                files_fixed,
-                frame,
-                member,
-            };
+            let ci_ctx = CiContext { standing };
             let started = then(ci_ctx, phases);
             if let Some(fault) = impl_shelf.as_ref().and_then(|s| s.fault()) {
                 if let Err(later) = started {
@@ -6275,6 +6243,13 @@ pub(crate) struct EarlyEntry {
 }
 
 /// What one [`check`] did: its exit status, and the engine's counts.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "live engine-check tests assert phase counts, cache reads, and stored records"
+    )
+)]
 pub(crate) struct Checked {
     early_jit: Option<EmittedEntry>,
     ready_bodies: Option<ReadyBodies>,
@@ -8606,7 +8581,6 @@ fn checking<'f, 's: 'f>(
             expand_woken_views(reach, &pre_files, &mut woken);
             match crate::engine_ready_edit::admit(&woken) {
                 Ok(crate::engine_ready_edit::EditPath::Ready(_)) => {}
-                Ok(crate::engine_ready_edit::EditPath::Phases(why)) => return Ok(Err(ReadyRefused::Root(why))),
                 Err(why) => return Ok(Err(why)),
             }
             let entering_tasks = crate::engine_ready_edit::entering_tasks(last_stored, &tools, &pre_files, &woken)?;
@@ -9178,14 +9152,9 @@ fn checking<'f, 's: 'f>(
                         Some(bodies.kept.list(&mut store, &graph)?)
                     }
                     (PlanPlant::ReachFromStore, None)
-                    | (
-                        PlanPlant::Built
-                        | PlanPlant::Discover
-                        | PlanPlant::SealsFlipped { .. }
-                        | PlanPlant::WorldAtReadBack
-                        | PlanPlant::ReadyLaysOut,
-                        _,
-                    ) => None,
+                    | (PlanPlant::Built | PlanPlant::Discover | PlanPlant::WorldAtReadBack, _) => {
+                        None
+                    }
                 }
             };
             #[cfg(test)]
@@ -9540,9 +9509,6 @@ fn checking<'f, 's: 'f>(
                             ready_woken = Some((names, woke, tasks));
                             None
                         }
-                        Ok(crate::engine_ready_edit::EditPath::Phases(why)) => {
-                            Some(ReadyRefused::Root(why))
-                        }
                         Err(why) => Some(why),
                     }
                 }
@@ -9742,12 +9708,6 @@ fn checking<'f, 's: 'f>(
     if woke.is_some() && last_root.is_some() {
         match crate::engine_ready_edit::admit(&woken).map_err(EngineCheckError::ReadyRefused)? {
             crate::engine_ready_edit::EditPath::Ready(_) => {}
-            crate::engine_ready_edit::EditPath::Phases(why) => {
-                return Err(EngineCheckError::ReadyRefused(
-                    crate::engine_ready_edit::ReadyRefused::Root(why),
-                )
-                .into());
-            }
         }
     }
     // Then, on the ready setup (piece B2), only the outlines the edit needs read back
@@ -9939,12 +9899,6 @@ fn checking<'f, 's: 'f>(
         Some(_) => {
             match crate::engine_ready_edit::admit(&woken).map_err(EngineCheckError::ReadyRefused)? {
                 crate::engine_ready_edit::EditPath::Ready(entering) => Some(entering),
-                crate::engine_ready_edit::EditPath::Phases(why) => {
-                    return Err(EngineCheckError::ReadyRefused(
-                        crate::engine_ready_edit::ReadyRefused::Root(why),
-                    )
-                    .into());
-                }
             }
         }
         None => None,
@@ -16898,12 +16852,6 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
                     .map_err(EngineCheckError::ReadyRefused)?
                 {
                     crate::engine_ready_edit::EditPath::Ready(_) => {}
-                    crate::engine_ready_edit::EditPath::Phases(why) => {
-                        return Err(EngineCheckError::ReadyRefused(
-                            crate::engine_ready_edit::ReadyRefused::Root(why),
-                        )
-                        .into());
-                    }
                 }
                 let refreshed =
                     crate::engine_ready_edit::entering_tasks(stored, tools, files, woken)?;

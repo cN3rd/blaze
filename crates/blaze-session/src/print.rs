@@ -16,7 +16,6 @@ use blaze_run::guarded::GuardedVec;
 use std::string::String;
 
 use crate::fix::{Change, Id, Listed};
-use std::io::Write as _;
 use std::path::Path;
 
 use crate::CliError;
@@ -370,7 +369,7 @@ fn unplaced<'f>(
     })
 }
 
-/// A finding only counted under its cause ([`Place::Counted`]): listed with its file's path and
+/// A finding counted before its place is resolved: listed with its file's path and
 /// its words, and nothing made for it (no id, no name's text, no file read). Tempo's no-op
 /// check has 31,000 such findings beside 626 drawn.
 fn counted<'f>(wanted: &Wanted<'f>, finding: &Print, no_text: blaze_ids::ContentId) -> Listed<'f> {
@@ -624,9 +623,6 @@ pub(crate) enum Place {
     /// file's unit), each child before the range given its length again from that outline
     /// today (lints.rs `own_to_item`), so a child that grew moves no stored place (rule 71).
     Own(Option<u64>, blaze_surface::Edition),
-    /// Not placed: a finding only counted under its cause (not drawn without `--each`), listed
-    /// with its file's path and its task's name, its file never read for it.
-    Counted,
 }
 
 /// Whether drawing `finding` ([`finding`]) adds a row to one of [`Shown`]'s lists (an item not
@@ -682,8 +678,7 @@ pub(crate) fn list_some<'f>(
     into.try_reserve(prints.len()).map_err(|_| no_room())?;
     let no_text = crate::fix::text_id(&[]);
     // Each finding at its own index, first as counted ([`counted`]: nothing made); the placed
-    // ones are overwritten below. The counted-only findings ([`Place::Counted`]) stay so: no
-    // file is read, nothing hashed or sorted for them.
+    // ones are overwritten below.
     into.extend(
         wanted.iter().zip(prints.iter()).map(|(wanted, finding)| counted(wanted, finding, no_text)),
     );
@@ -708,12 +703,11 @@ pub(crate) fn place_listed<'f>(
     if prints.len() != wanted.len() || prints.len() != into.len() {
         return Err(CliError::Text { what: "finding and placement counts differ" });
     }
-    let is_counted = |i: usize| matches!(wanted[i].place, Place::Counted);
     // The placed, by file (stable: a file's findings stay in the order they came), the
     // fileless first.
     let mut order = GuardedVec::new();
     order.try_reserve(prints.len()).map_err(|_| no_room())?;
-    order.extend((0..prints.len()).filter(|&i| !is_counted(i) && only(wanted[i].path)));
+    order.extend((0..prints.len()).filter(|&i| only(wanted[i].path)));
     order.sort_by_key(|&i| wanted[i].path);
     for run in crate::adjacent_runs(order.as_slice(), |&a, &b| wanted[a].path == wanted[b].path) {
         let Some(&first) = run.first() else { continue };
@@ -753,8 +747,6 @@ pub(crate) fn place_listed<'f>(
                 // The item's start and the finding's bytes from it.
                 let place = match wanted[i].place {
                     Place::At(place) => Some((place, own)),
-                    // Listed above, with no file read.
-                    Place::Counted => None,
                     Place::Chain(chain, edition) | Place::Tokens(chain, edition, _) => {
                         // That edition's facts of the file, made the first time a finding asks.
                         let slot =

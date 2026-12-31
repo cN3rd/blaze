@@ -857,11 +857,22 @@ pub(crate) enum ScopeReadsAs {
     /// Goldilocks 3-grain interface cells (`ModNames` / `ModExports` / `CrateMeta` + 128-bit
     /// `ModBloom` filters): the one default production path.
     Interface,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "differential body-read tests compare live interface cells with whole reads"
+        )
+    )]
     Whole,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "differential body-read tests compare live interface cells with per-cell reads"
+        )
+    )]
     Cells,
-    /// PLANTED BUG, tests only: [`PlantedCells`].
-    #[cfg(test)]
-    PlantedCells,
 }
 
 impl ScopeReadsAs {
@@ -907,8 +918,6 @@ impl ScopeReadsAs {
             ScopeReadsAs::Interface => <Interface as ScopeReads>::TABLES_AT_CELLS,
             ScopeReadsAs::Whole => <Whole as ScopeReads>::TABLES_AT_CELLS,
             ScopeReadsAs::Cells => <Cells as ScopeReads>::TABLES_AT_CELLS,
-            #[cfg(test)]
-            ScopeReadsAs::PlantedCells => <PlantedCells as ScopeReads>::TABLES_AT_CELLS,
         }
     }
 }
@@ -1022,24 +1031,6 @@ impl ScopeReads for Cells {
     const TABLES_AT_CELLS: bool = true;
 
     fn incoherent_fact(_scope: &[Name], _push: &mut dyn FnMut(Name, Cell)) {}
-}
-
-/// PLANTED BUG, tests only: [`Cells`] that also drops every cell read of the member's own
-/// names (a glob's member set among them: the `Binding` and `Module` cells a glob import is
-/// resolved through). A body whose answer a glob's new member changes then stands on a stale
-/// answer, which the oracle (a fresh run) must catch (tests/engine_scope_reads_tests.rs).
-#[cfg(test)]
-pub(crate) struct PlantedCells;
-
-#[cfg(test)]
-impl ScopeReads for PlantedCells {
-    const TABLES_AT_CELLS: bool = true;
-
-    fn incoherent_fact(_scope: &[Name], _push: &mut dyn FnMut(Name, Cell)) {}
-
-    fn keeps(own: Name, id: CellId) -> bool {
-        !(id.of == own && id.cell != WHOLE)
-    }
 }
 
 #[cfg(test)]

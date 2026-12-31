@@ -206,32 +206,6 @@ pub(crate) fn expired(form: &OtherForm, now_ns: u64) -> bool {
     now_ns.saturating_sub(form.used_ns) > EXPIRY_DAYS * DAY_NS
 }
 
-/// The line said of `form` (no newline).
-pub(crate) struct Note<'a>(pub(crate) &'a OtherForm);
-
-impl core::fmt::Display for Note<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let OtherForm { kind, files, bytes, .. } = self.0;
-        let noun = if *files == 1 { "file" } else { "files" };
-        let size = blaze_report::ui::fmt_bytes(*bytes);
-        match kind {
-            FormKind::Legacy => write!(
-                f,
-                "blaze: note: ~/.blaze/{STORE_ROOT} (format <=4 · {files} {noun} · {size})"
-            )?,
-            FormKind::Folder(name) => write!(
-                f,
-                "blaze: note: ~/.blaze/{STORE_ROOT}/{} (other version · {files} {noun} · {size})",
-                name.as_str()
-            )?,
-        }
-        write!(
-            f,
-            " — active: ~/.blaze/{STORE_DIR}; run `blaze clean` to remove (auto-expires after {EXPIRY_DAYS} days)"
-        )
-    }
-}
-
 /// THE NOTE, once in the life of this blaze's store: each store of another form by name and
 /// size on `err` (a note, not an error: the command goes on), then the root that says it was
 /// said, committed after the answer with the command's records. The store root's cache

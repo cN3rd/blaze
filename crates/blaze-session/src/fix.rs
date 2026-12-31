@@ -370,23 +370,13 @@ fn atomic_fix_refuses_symlinked_parent() {
     assert_eq!(std::fs::read(outside.join("source.rs")).expect("source"), b"unchanged");
 }
 
-/// THE PLANTED BUG of the crash test: the file truncated and written in place, never synced.
-#[cfg(test)]
-#[derive(Default)]
-pub(crate) struct InPlace;
-
-#[cfg(test)]
-impl Writer for InPlace {
-    fn replace(&self, root: &Path, path: &Path, bytes: &[u8]) -> Result<(), CliError> {
-        std::fs::write(root.join(path), bytes).map_err(CliError::Fs)?;
-        Ok(())
-    }
-}
-
 /// What `--fix` applied: the findings fixed, in file order.
 pub(crate) struct Applied {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "live --fix tests verify the IDs of applied findings")
+    )]
     pub(crate) fixed: GuardedVec<Id>,
-    pub(crate) files: u32,
 }
 
 /// The findings `selectors` choose, each with a fix, or the refusal.
@@ -519,7 +509,7 @@ pub(crate) fn apply<'s, W: Writer>(
         texts.push(now);
     }
     let mut fixed = GuardedVec::with_capacity(chosen.len());
-    let files =
+    let _ =
         u32::try_from(texts.len()).map_err(|_| CliError::Text { what: "too many files to fix" })?;
     let mut texts = texts.into_iter();
     for group in groups() {
@@ -554,7 +544,7 @@ pub(crate) fn apply<'s, W: Writer>(
             .ok_or_else(|| CliError::Text { what: "missing validated path for a fix" })?;
         writer.replace(root, Path::new(path), &bytes)?;
     }
-    Ok(Ok(Applied { fixed, files }))
+    Ok(Ok(Applied { fixed }))
 }
 
 #[cfg(test)]

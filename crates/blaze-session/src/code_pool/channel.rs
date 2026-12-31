@@ -13,7 +13,13 @@ pub(super) enum SendError<T> {
 pub(super) enum RecvError {
     Closed {},
     Empty {},
-    Stopped(std::io::Error),
+    Stopped(
+        #[expect(
+            dead_code,
+            reason = "retains the OS timeout or disconnect error for diagnostic Debug output"
+        )]
+        std::io::Error,
+    ),
 }
 
 struct State<T> {

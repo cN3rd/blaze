@@ -218,10 +218,6 @@ fn report_build_activity(
 
 pub(crate) struct BuildResult {
     pub(crate) status: u8,
-    pub(crate) errors: u32,
-    pub(crate) warnings: u32,
-    pub(crate) failures: u32,
-    pub(crate) artifacts: std::vec::Vec<std::string::String>,
 }
 
 pub(crate) fn build_options(
@@ -302,32 +298,10 @@ fn command_with_flags<'a>(
         }
     }
     let select = run_package::Select { test_packages: packages, ..flags.select };
-    let mut checked_counts = (0u32, 0u32, 0u32);
-    let mut artifacts = std::vec::Vec::new();
     if flags.multi_target_count() == 1 {
-        let status = build_target(
-            out,
-            err,
-            phases,
-            &flags,
-            select,
-            target,
-            mode,
-            failure_policy,
-            None,
-            &mut checked_counts,
-            &mut artifacts,
-        )?;
-        if status != 0 {
-            artifacts.clear();
-        }
-        return Ok(BuildResult {
-            status,
-            errors: checked_counts.0,
-            warnings: checked_counts.1,
-            failures: checked_counts.2,
-            artifacts,
-        });
+        let status =
+            build_target(out, err, phases, &flags, select, target, mode, failure_policy, None)?;
+        return Ok(BuildResult { status });
     }
 
     let mut session = crate::multi_target::Session::new(flags.multi_target_count());
@@ -339,7 +313,6 @@ fn command_with_flags<'a>(
             flags.active_target = Some(target);
             let mode = select_build_mode(target, flags.jit, flags.aot_experimental, flags.release)?;
             let _target = session.enter_target(index);
-            let before = artifacts.len();
             let status = build_target(
                 out,
                 err,
@@ -350,11 +323,8 @@ fn command_with_flags<'a>(
                 mode,
                 failure_policy,
                 Some(&mut session.store),
-                &mut checked_counts,
-                &mut artifacts,
             )?;
             if status != 0 {
-                artifacts.truncate(before);
                 return Ok(status);
             }
         }
@@ -372,13 +342,7 @@ fn command_with_flags<'a>(
     if flags.stats {
         phases.write_multi_target_stats(err)?;
     }
-    Ok(BuildResult {
-        status,
-        errors: checked_counts.0,
-        warnings: checked_counts.1,
-        failures: checked_counts.2,
-        artifacts,
-    })
+    Ok(BuildResult { status })
 }
 
 #[expect(
@@ -395,8 +359,6 @@ fn build_target(
     mode: BuildMode,
     failure_policy: crate::code_pool::FailurePolicy,
     shared_store: Option<&mut Option<crate::store::Opened>>,
-    checked_counts: &mut (u32, u32, u32),
-    artifacts: &mut std::vec::Vec<std::string::String>,
 ) -> Result<u8, CliError> {
     let started_ns = phases.now();
     let stats = flags.stats;
@@ -447,9 +409,6 @@ fn build_target(
             shared_store,
             |standing, phases| {
                 drop(check_phase);
-                checked_counts.0 = checked_counts.0.saturating_add(standing.errors);
-                checked_counts.1 = checked_counts.1.saturating_add(standing.warnings);
-                checked_counts.2 = checked_counts.2.saturating_add(standing.failures);
                 let root = standing.checkout;
                 if let Some(status) = crate::engine_check::check_blocks_start(
                     standing.errors,
@@ -483,7 +442,6 @@ fn build_target(
                 watch.see(blaze_cli_core::status::Step::Target(picked_target.as_str()));
                 let output = output_path(flags, target, picked.bin);
                 let output_flag = output.as_deref();
-                artifacts.push(output_flag.unwrap_or(picked.bin).to_owned());
                 match mode {
                     BuildMode::JitOnCall => {
                         // build_jit_program doesn't lock internally. Launcher reuse, direct cloning and write_executable must exclude AOT
@@ -770,7 +728,7 @@ fn export_program_core<'f>(
     let root = standing.checkout;
     // The start/export path does not run lints (`Standing::tools` already uses `Lints::NONE`);
     // skip reading/parsing root `Cargo.toml` for unused lint rules.
-    let mut facts = start_facts(&standing, crate::lints::Lints::NONE);
+    let mut facts = start_facts(&standing);
     let answered = run_names::FromEngine { graph: standing.graph, names: standing.names };
     let asked = crate::run_ids::Asked::default();
     // The active root manifest comes from command-local scope.

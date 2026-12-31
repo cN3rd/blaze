@@ -450,17 +450,6 @@ pub(crate) enum Said<E> {
     Task(E),
     /// The body's check panicked: this body alone failed (rule 20).
     Panicked,
-    /// A frame refused an allocation for this body. Capture its use before unwinding drops
-    /// the body's lists. The operation and read count identify the work that exhausted it.
-    FrameUsedUp {
-        used: u64,
-        reserve: u64,
-        what: &'static str,
-        offers: u64,
-        kept: u64,
-        kinds: TopKept,
-        stands: Stands,
-    },
     /// This stage could not give the body a check, and why.
     Refused(&'static str),
     /// The plan refused the body before any check (engine_body_plan.rs `Decision::Refused`):
@@ -498,9 +487,6 @@ impl<E> Said<E> {
         match self {
             Said::Task(error) => Said::Task(map(error)),
             Said::Panicked => Said::Panicked,
-            Said::FrameUsedUp { used, reserve, what, offers, kept, kinds, stands } => {
-                Said::FrameUsedUp { used, reserve, what, offers, kept, kinds, stands }
-            }
             Said::Refused(why) => Said::Refused(why),
             Said::RefusedAtPlan(why) => Said::RefusedAtPlan(why),
             Said::Unchecked { why, calls } => Said::Unchecked { why, calls },
@@ -522,12 +508,6 @@ impl Said<&str> {
         match self {
             Said::Task(error) => each(Cause::Task { error }),
             Said::Panicked => each(Cause::Panicked),
-            Said::FrameUsedUp { reserve, stands: Stands::OwedNextRequest, .. } => {
-                each(Cause::StretchFilled { reserve: *reserve })
-            }
-            Said::FrameUsedUp { reserve, what, .. } => {
-                each(Cause::FrameUsedUp { what, reserve: *reserve })
-            }
             Said::Refused(why) => each(Cause::Refused { why }),
             Said::RefusedAtPlan(why) => each(Cause::PlanRefused { why }),
             Said::Unchecked { why, calls } if why.is_empty() && calls.is_empty() => {
@@ -587,11 +567,7 @@ impl<'f> Ran<'f> {
         matches!(
             self.said(),
             Some(
-                Said::Refused(_)
-                    | Said::RefusedAtPlan(_)
-                    | Said::Unchecked { .. }
-                    | Said::Panicked
-                    | Said::FrameUsedUp { .. }
+                Said::Refused(_) | Said::RefusedAtPlan(_) | Said::Unchecked { .. } | Said::Panicked
             )
         )
     }
@@ -1570,10 +1546,6 @@ pub(crate) fn refused_cause(
                 cause.push_str("Panicked");
                 None
             }
-            Said::FrameUsedUp { .. } => {
-                cause.push_str("FrameUsedUp");
-                None
-            }
             Said::Refused(words) | Said::RefusedAtPlan(words) => {
                 cause.push_str("Refused: ");
                 Some(first_refusal_class(words))
@@ -1626,7 +1598,6 @@ impl Held {
 // coordinator's thread when a phase begins ([`BodiesStage::run_phase`]).
 #[cfg(test)]
 thread_local! {
-    pub(crate) static PLANT_KEEP_SCRATCH: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     /// PLANTED BUG, tests only (rule 23): the old arm of `groups`, every body entry the records
     /// list no body at taken as no unit's (`ENTRY_ABSENT`), silent: the control of the coverage
     /// tests. Read on the coordinator's thread ([`absent_entry`]).
@@ -1659,8 +1630,6 @@ thread_local! {
 pub(crate) enum BodyFault {
     WidenPanic,
     MissingFact,
-    OweMissingFact,
-    DropMissingFactRead,
     /// The control of a computed data include: its read's leaf row is not kept, so no task
     /// defines its `Given` cell.
     DropDataLeaf,
@@ -1708,6 +1677,13 @@ pub(crate) trait OpenWorld {
 }
 
 /// Every member's world opened at the phase's start (the oracle arm).
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "type-level whole-world oracle compares live by-need opening in body-stage tests"
+    )
+)]
 pub(crate) struct Whole;
 
 /// A member's world opened at its first need (the command's arm).
@@ -2362,7 +2338,6 @@ fn execute_member_job<'f, 'r, 'snap>(
             ctx.snapshot,
             ctx.expansion_keys,
             None,
-            ctx.clock,
             &storage,
         )
     });
@@ -4750,16 +4725,6 @@ fn planted_rows() -> RowPlants {
 }
 
 #[cfg(test)]
-fn planted_keep_scratch() -> bool {
-    PLANT_KEEP_SCRATCH.with(core::cell::Cell::get)
-}
-
-#[cfg(not(test))]
-fn planted_keep_scratch() -> bool {
-    false
-}
-
-#[cfg(test)]
 fn planted_silent_absent() -> bool {
     PLANT_SILENT_ABSENT.with(core::cell::Cell::get)
 }
@@ -5099,9 +5064,9 @@ impl core::fmt::Display for CutCause<'_> {
 pub(crate) enum ScopeRefusal {
     /// The crate's own `CrateScope` task defines no names record this command: it failed
     /// (`failed`, reported at it), or no `Names` task was planned for it.
-    NoNamesRecord { krate: &'static str, at: usize, failed: bool },
+    NoNamesRecord { krate: &'static str, failed: bool },
     /// Its own names record is defined but could not be read in place.
-    Records { krate: &'static str, at: usize, error: crate::engine_records::ReadError },
+    Records { krate: &'static str, error: crate::engine_records::ReadError },
     /// Its check scope could not be made from the crate graph (blaze-world check_scope.rs).
     CheckScope { error: blaze_world::check_scope::ScopeError<'static> },
 }
@@ -5484,13 +5449,9 @@ fn note_rule<E>(said: Option<&Said<E>>, checked: bool) -> Option<u16> {
     match said {
         Some(Said::Unchecked { .. }) => Some(crate::body_types::TYPES_NOT_CHECKED),
         Some(Said::BorrowsUnchecked(_)) => Some(crate::body_types::BORROWS_NOT_CHECKED),
-        Some(
-            Said::Task(_)
-            | Said::Panicked
-            | Said::FrameUsedUp { .. }
-            | Said::Refused(_)
-            | Said::RefusedAtPlan(_),
-        ) => Some(work::NOT_RUN),
+        Some(Said::Task(_) | Said::Panicked | Said::Refused(_) | Said::RefusedAtPlan(_)) => {
+            Some(work::NOT_RUN)
+        }
         None if !checked => Some(work::NOT_RUN),
         None => None,
     }
@@ -6247,11 +6208,6 @@ struct DependencyFiles {
 }
 
 impl DependencyFiles {
-    #[cfg(test)]
-    fn new() -> DependencyFiles {
-        Self::with_shared(None)
-    }
-
     fn with_shared(
         shared: Option<std::sync::Arc<crate::front_load::SharedPackOutlines>>,
     ) -> DependencyFiles {
@@ -6262,11 +6218,6 @@ impl DependencyFiles {
             #[cfg(test)]
             plant: DepFilesPlant::None,
         }
-    }
-
-    #[cfg(test)]
-    fn with_plant(plant: DepFilesPlant) -> DependencyFiles {
-        DependencyFiles { plant, ..Self::new() }
     }
 
     #[cfg(test)]
@@ -6779,7 +6730,6 @@ struct BodiesLoad<'n> {
     unread_digests: Option<&'n [(String, ContentId)]>,
     dep_files: &'n DependencyFiles,
     snapshot: &'n StoreSnapshot,
-    clock: &'n Clock,
 }
 
 impl<'n> blaze_ladder::front2::source::Load<'n> for BodiesLoad<'n> {
@@ -7031,7 +6981,6 @@ fn open_stretch_records<'n>(
     snapshot: &'n StoreSnapshot,
     expansion_keys: &'n SharedSet<Key, foldhash::fast::FixedState>,
     expansion_cache: Option<&'n crate::front_load::SharedExpansionCache>,
-    clock: &'n Clock,
     storage: &'n BodyScopeStorage<'n>,
 ) -> crate::run_names::Opened<'n> {
     use core::cell::RefCell;
@@ -7100,7 +7049,6 @@ fn open_stretch_records<'n>(
         unread_digests,
         dep_files,
         snapshot,
-        clock,
     }));
     storage.names.open(&columns.keys, crate_names, load, bodies_load, texts)
 }
@@ -7385,14 +7333,12 @@ pub(crate) struct Prepared<'s, 'f, 'r> {
     root: &'s std::path::Path,
     board: &'s crate::engine_status::Board<'s>,
     clock: &'s Clock,
-    workers: usize,
     listings: &'s crate::engine_heads::Listings,
     seeds: Option<&'s crate::engine_seeds::RequestTable<'s>>,
     names_keys: Option<crate::engine_names::NamesKeys<'s>>,
     procs: Option<&'static crate::proc_runner::ProcRunner<'static>>,
 
     given_tool: blaze_drive::Tool,
-    keep_scratch: bool,
     has_unread_outlines: bool,
     unread_digests: Option<std::sync::Arc<std::vec::Vec<(String, ContentId)>>>,
     plants: RowPlants,
@@ -7603,7 +7549,6 @@ pub(crate) struct BodyRunner<'v, 'f, 'r> {
     /// Sorted `(task.planned.name, index in ones)` for O(log N) lookup.
     ones_by_name: &'v [(Name, usize)],
     clock: &'v Clock,
-    workers: usize,
     /// The request's scope records opened by need ([`Prepared::scope_records`]): every run's
     /// crates past its member ([`GroupCrates::ByNeed`]) are opened here at their first question.
     by_need: &'v dyn crate::front_load::OpenByNeed,
@@ -7712,7 +7657,6 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
     ) -> BodyRunner<'v, 'f, 'r> {
         let (packs, corrected) = &found.trees;
         BodyRunner {
-            workers: self.workers,
             names_keys: self.names_keys,
             snapshots: Vec::from_iter(found.groups.iter().zip(scopes).map(
                 |(group, storage)| -> std::boxed::Box<dyn MemberSnapshot + 'v> {
@@ -8561,13 +8505,11 @@ impl<'f> BodiesStage<'f> {
                 root: handles.root,
                 board: handles.board,
                 clock: handles.clock,
-                workers: usize::try_from(handles.workers.get()).unwrap_or(1).max(1),
                 listings,
                 seeds: request_heads,
                 names_keys,
                 procs,
                 given_tool: handles.given_tool,
-                keep_scratch: planted_keep_scratch(),
                 has_unread_outlines: stage
                     .unread
                     .as_ref()
@@ -8965,13 +8907,11 @@ impl<'f> BodiesStage<'f> {
             root: handles.root,
             board: handles.board,
             clock: handles.clock,
-            workers: usize::try_from(handles.workers.get()).unwrap_or(1).max(1),
             listings,
             seeds: request_heads,
             names_keys,
             procs,
             given_tool: handles.given_tool,
-            keep_scratch: planted_keep_scratch(),
             has_unread_outlines: self.unread.as_ref().map_or(false, |unread| !unread.is_empty()),
             unread_digests: self.unread_digests.as_ref().map(Clone::clone),
             plants,
@@ -10304,7 +10244,7 @@ impl<'f> BodiesStage<'f> {
     /// rules, as the lines record keeps them) and the one rule its note says: `Said::Unchecked`
     /// is `TYPES_NOT_CHECKED`, `Said::BorrowsUnchecked` is `BORROWS_NOT_CHECKED`, and every
     /// refusal, panic, frame refusal and task fault ([`Said::Task`], [`Said::Panicked`],
-    /// [`Said::FrameUsedUp`], [`Said::Refused`]) is `work::NOT_RUN`, since these notes carry no
+    /// [`Said::Refused`]) is `work::NOT_RUN`, since these notes carry no
     /// rule number of their own (only [`RULE`], the file's name). A body that was not checked and
     /// has no note (no unit holds its file, or none holds the file's crate) is `NOT_RUN` too: never
     /// `Clean` for a body nobody checked. So only a body whose check ran to a verdict, with no error
@@ -10441,7 +10381,7 @@ impl<'f> BodiesStage<'f> {
                             + core::mem::size_of_val(calls.as_slice())
                             + calls.iter().map(|call| call.len()).sum::<usize>()
                     }
-                    Said::Panicked | Said::FrameUsedUp { .. } => 0,
+                    Said::Panicked => 0,
                 };
                 let head = note.head_failed.map_or(0, |first| first.head.len() + first.why.len());
                 held.words += (core::mem::size_of_val(note) + words + head) as u64;
@@ -10510,17 +10450,6 @@ impl<'f> BodiesStage<'f> {
                     metric(fit.densest.0) / metric(fit.densest.1) / ns_a_byte
                 }
             )?;
-        }
-        for one in &self.ran {
-            if let Some(Said::FrameUsedUp { used, reserve, what, offers, kept, kinds, .. }) =
-                one.said()
-            {
-                writeln!(
-                    into,
-                    "bodies: frame used up by `{}`: {what}, {used} of {reserve} bytes reserved, offers {offers}, kept {kept} distinct, top kept [{kinds}]",
-                    one.label
-                )?;
-            }
         }
         let mut refused = std::collections::BTreeMap::new();
         for one in self.ran.iter() {
@@ -12559,11 +12488,7 @@ fn join_slices<'f>(
                         why.as_ref()
                     }
                     Said::BorrowsUnchecked(why) => why.as_str(),
-                    Said::Task(_)
-                    | Said::Panicked
-                    | Said::FrameUsedUp { .. }
-                    | Said::Refused(_)
-                    | Said::RefusedAtPlan(_) => {
+                    Said::Task(_) | Said::Panicked | Said::Refused(_) | Said::RefusedAtPlan(_) => {
                         return Err(EngineCheckError::Sliced {
                             body: name,
                             what: "a checked slice's note is no not-checked note",
@@ -12991,7 +12916,6 @@ where
             shared.snapshot,
             shared.expansion_keys,
             Some(shared.expansion_cache),
-            clock,
             &storage,
         )
     };
@@ -13460,14 +13384,7 @@ where
                 #[cfg(test)]
                 let result = result.and_then(|body| {
                     use blaze_ladder::front2::tables::recorder::ReadSink;
-                    if !matches!(
-                        mem.fault,
-                        Some(
-                            BodyFault::MissingFact
-                                | BodyFault::OweMissingFact
-                                | BodyFault::DropMissingFactRead
-                        )
-                    ) {
+                    if !matches!(mem.fault, Some(BodyFault::MissingFact)) {
                         return Ok(body);
                     }
                     let log = opened.sources.0.data.borrow();
@@ -14162,19 +14079,6 @@ where
                 };
                 let (mut done, stands) = (done, data_stands(stands, data_unnamed));
                 saw_data(&mut done.reads, &data_seen).map_err(GatherFailure::MissingData)?;
-                #[cfg(test)]
-                let (done, stands) = match mem.fault {
-                    Some(BodyFault::OweMissingFact) => (done, Stands::OwedNextRequest),
-                    Some(BodyFault::DropMissingFactRead) => {
-                        let mut done = done;
-                        done.reads.retain(|(id, _)| *id != data_reads[0]);
-                        (done, stands)
-                    }
-                    None
-                    | Some(
-                        BodyFault::WidenPanic | BodyFault::MissingFact | BodyFault::DropDataLeaf,
-                    ) => (done, stands),
-                };
                 let note = Some((said.map_task(|error| std::boxed::Box::new(error)), head_failed));
                 // Its locals keep the entry's class: a call of one is refused naming it, not
                 // as a fn the table holds nothing for.
@@ -15040,16 +14944,6 @@ fn widen_as<'w, 'n, 's: 'n, R: ?Sized + CellDigests>(
         ScopeReadsAs::Cells => {
             widen::<Cells, R>(shared, reads, group, owners, records, impl_buckets, mem)
         }
-        #[cfg(test)]
-        ScopeReadsAs::PlantedCells => widen::<crate::engine_scope_reads::PlantedCells, R>(
-            shared,
-            reads,
-            group,
-            owners,
-            records,
-            impl_buckets,
-            mem,
-        ),
     }
 }
 

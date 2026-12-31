@@ -8,7 +8,6 @@ use blaze_ladder::front2::program::WorldImage;
 use blaze_ladder::front2::program::lazy::SharedLazyFrontHandle;
 use blaze_ladder::run::closure::SharedTyping;
 use blaze_ladder::run::special::run_roots;
-use std::io::Write as _;
 use std::vec::Vec;
 
 use crate::body_types::{SyncPackDirs, TreesSeen};
@@ -830,7 +829,6 @@ enum LauncherPrefetchError {
     /// `launcher_beside` returns `!Send` `OwnError`: recomputed on the coordinator to preserve
     /// the exact `ExportCliError::LauncherBeside(OwnError)` variant losslessly.
     RecomputeLauncherBeside(String),
-    OutputPath(std::io::Error),
 }
 
 impl LauncherPrefetchError {
@@ -851,7 +849,6 @@ impl LauncherPrefetchError {
                     },
                 }
             }
-            Self::OutputPath(why) => ExportCliError::OutputPath(why),
         };
         box_err(err)
     }
@@ -1010,7 +1007,7 @@ pub(super) fn build_jit_program<'f>(
     let root = standing.checkout;
     // The JIT build path does not run lints (`Standing::tools` already uses `Lints::NONE`);
     // skip reading and parsing the root `Cargo.toml` just to build unused lint rules.
-    let mut facts = start_facts(&standing, crate::lints::Lints::NONE);
+    let mut facts = start_facts(&standing);
     let answered = run_names::FromEngine { graph: standing.graph, names: standing.names };
     let launcher_home = if bundle_scope.is_none() {
         Some(standing.place.home_root().ok_or_else(|| {

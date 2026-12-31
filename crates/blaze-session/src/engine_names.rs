@@ -778,11 +778,6 @@ pub(crate) enum NamesOracle {
     /// solved again under both block-scope strategies with its impl tables compared (blaze-scope
     /// crate_scope.rs `block_scopes_differential`; names/scope.rs).
     Blocks,
-    /// The oracle's control (rule 23, names_oracle_tests.rs): the on-demand decision planted
-    /// wrong (blaze-scope task/fill.rs `DecidePlant::CachesOpenCycle`); the whole solve, and so
-    /// the answer, as `On`'s.
-    #[cfg(test)]
-    Planted,
 }
 
 impl NamesOracle {
@@ -801,8 +796,6 @@ impl NamesOracle {
             NamesOracle::Off | NamesOracle::On | NamesOracle::Blocks => {
                 blaze_scope::task::DecidePlant::None
             }
-            #[cfg(test)]
-            NamesOracle::Planted => blaze_scope::task::DecidePlant::CachesOpenCycle,
         }
     }
 }
@@ -4550,7 +4543,7 @@ impl Job<'_, '_> {
         let d189_sidecar = if ok { d189 } else { None };
         let prev_names_info = self.prev_scope_key.zip(self.prev_snap.as_deref());
         let mut answer = finish(
-            NamesPool::new(self.workers),
+            NamesPool::new(),
             task,
             input.name,
             input.shown_from,
@@ -5690,12 +5683,12 @@ fn shadowed_in_names(
 
 #[cfg(test)]
 fn has_shadowed_test_attr(names_bytes: &[u8]) -> bool {
-    shadowed_in_names(NamesPool(None), names_bytes, &[]).test
+    shadowed_in_names(NamesPool::new(), names_bytes, &[]).test
 }
 
 #[cfg(test)]
 fn has_shadowed_expr_macro(names_bytes: &[u8], dep_exports: &[Verified<'_>]) -> bool {
-    shadowed_in_names(NamesPool(None), names_bytes, dep_exports).any_expr()
+    shadowed_in_names(NamesPool::new(), names_bytes, dep_exports).any_expr()
 }
 
 /// Returns `true` if `index` or any enclosing ancestor in `view` appears in the sorted `allowed`
@@ -5810,7 +5803,7 @@ fn record_attr_fn_definition_reads(
     reads: &mut SVec<(CellId, ContentId)>,
 ) {
     record_shadowed_definition_reads(
-        NamesPool(None),
+        NamesPool::new(),
         file_name,
         file_path,
         view,
@@ -6220,7 +6213,7 @@ pub(crate) mod schedule_test {
         let mut record_reads: Vec<(Name, ContentId)> = Vec::new();
         let mut reads: SVec<(CellId, ContentId)> = SVec::new();
         record_shadowed_definition_reads(
-            NamesPool(None),
+            NamesPool::new(),
             file_name,
             b"local/lib.rs",
             view,
@@ -6267,8 +6260,8 @@ pub(crate) mod schedule_test {
         let view =
             blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&bytes, &storage))
                 .expect("file outline");
-        let run = |workers| {
-            let pool = NamesPool::new(core::num::NonZeroU32::new(workers).expect("worker count"));
+        let run = |_workers| {
+            let pool = NamesPool::new();
             let mut record = Vec::new();
             let mut cells = SVec::new();
             record_shadowed_definition_reads(
@@ -6384,12 +6377,12 @@ pub(crate) mod schedule_test {
             blaze_scope::names_record::encode(user_solved.names).expect("encode user names");
 
         assert!(
-            !shadowed_in_names(NamesPool(None), &user_names, &[core_verified]).test,
+            !shadowed_in_names(NamesPool::new(), &user_names, &[core_verified]).test,
             "importing core::prelude::v1::* built-in #[test] must not falsely trigger shadowed_test"
         );
         // Without stdlib exports proof, the same glob conservatively flags shadowed_test=true (planted-bug control).
         assert!(
-            shadowed_in_names(NamesPool(None), &user_names, &[]).test,
+            shadowed_in_names(NamesPool::new(), &user_names, &[]).test,
             "unrecognized #[test] macro binding must conservatively flag shadowed_test"
         );
     }
@@ -6469,7 +6462,7 @@ pub(crate) mod schedule_test {
         let rg = solved.krate(0);
         let rg_names = blaze_scope::names_record::encode(rg).expect("encode rg names");
         let rg_items = blaze_scope::items_record::encode(rg).expect("encode rg items");
-        let shadowed = shadowed_in_names(NamesPool(None), &rg_names, &[]);
+        let shadowed = shadowed_in_names(NamesPool::new(), &rg_names, &[]);
 
         let root_mod = rg.root;
         let doc_mod = rg
@@ -6576,7 +6569,7 @@ pub(crate) mod schedule_test {
         let mut record_reads: Vec<(Name, ContentId)> = Vec::new();
         let mut reads: SVec<(CellId, ContentId)> = SVec::new();
         record_shadowed_definition_reads(
-            NamesPool(None),
+            NamesPool::new(),
             Name::file(b"rg/doc/help.rs"),
             b"rg/doc/help.rs",
             help_view,
@@ -6612,7 +6605,7 @@ pub(crate) mod schedule_test {
         record_reads.clear();
         reads.clear();
         record_shadowed_definition_reads(
-            NamesPool(None),
+            NamesPool::new(),
             Name::file(b"rg/doc/help/child.rs"),
             b"rg/doc/help/child.rs",
             child_view,
@@ -6631,7 +6624,7 @@ pub(crate) mod schedule_test {
             blaze_scope::names_record::encode(inline_krate).expect("encode inline names");
         let inline_items =
             blaze_scope::items_record::encode(inline_krate).expect("encode inline items");
-        let inline_shadowed = shadowed_in_names(NamesPool(None), &inline_names, &[]);
+        let inline_shadowed = shadowed_in_names(NamesPool::new(), &inline_names, &[]);
         let inline_root = inline_krate.root;
         let inline_sub = inline_krate
             .done
@@ -6671,7 +6664,7 @@ pub(crate) mod schedule_test {
         record_reads.clear();
         reads.clear();
         record_shadowed_definition_reads(
-            NamesPool(None),
+            NamesPool::new(),
             Name::file(b"inline/lib.rs"),
             b"inline/lib.rs",
             inline_view,

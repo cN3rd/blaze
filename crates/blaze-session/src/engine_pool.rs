@@ -23,6 +23,7 @@ use core::marker::PhantomData;
 use core::num::NonZeroU32;
 #[cfg(test)]
 use core::ops::Range;
+#[cfg(test)]
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_engine::{Buffer, Pool, Stage, Task};
@@ -49,13 +50,16 @@ pub(crate) trait Schedule: Copy + Default + Send + Sync + 'static {
     fn plan(len: usize, workers: usize, buffers: usize, starts: &mut Vec<usize>);
 
     /// How many claimers take `chunks` chunks: at most `buffers`, one buffer each.
+    #[cfg(test)]
     fn claimers(workers: usize, buffers: usize, chunks: usize) -> usize;
 }
 
 /// Today's: `buffers` equal chunks, one claimer each.
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg(test)]
 pub(crate) struct Static;
 
+#[cfg(test)]
 impl Schedule for Static {
     const NAME: &'static str = "static";
 
@@ -97,6 +101,7 @@ impl Schedule for Guided {
         starts.push(len);
     }
 
+    #[cfg(test)]
     fn claimers(workers: usize, buffers: usize, chunks: usize) -> usize {
         workers.max(1).min(buffers).min(chunks)
     }
@@ -104,11 +109,13 @@ impl Schedule for Guided {
 
 /// The chunks of one phase and the cursor its claimers take them from, in order: the sans-IO
 /// core of the pool's scheduling (its simulation is `tests/engine_pool_tests.rs`).
+#[cfg(test)]
 pub(crate) struct Claims<'p> {
     starts: &'p [usize],
     next: AtomicUsize,
 }
 
+#[cfg(test)]
 impl<'p> Claims<'p> {
     #[cfg(test)]
     /// The chunks a [`Schedule::plan`] wrote.
@@ -136,6 +143,7 @@ impl<'p> Claims<'p> {
 /// What one claimer made of one chunk: who claimed it, how many of its tasks ran (all, unless a
 /// stop came), and how many results of each list it added to its buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(test)]
 pub(crate) struct Piece {
     pub(crate) claimer: usize,
     pub(crate) ran: usize,
@@ -144,6 +152,7 @@ pub(crate) struct Piece {
     pub(crate) owed: usize,
 }
 
+#[cfg(test)]
 impl Piece {
     #[cfg(test)]
     /// A chunk no claimer took (a stop came first): it added nothing.

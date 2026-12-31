@@ -32,6 +32,7 @@ impl Label {
     const EMPTY: Label = Label { bytes: [0; LABEL], len: 0 };
 
     /// `args` written into a label, cut at [`LABEL`] bytes.
+    #[cfg(test)]
     pub(crate) fn of(args: fmt::Arguments<'_>) -> Label {
         let mut label = Label::EMPTY;
         // Truncation stops formatting. Keep the complete characters written so far.
@@ -74,7 +75,6 @@ struct KindRecords {
 struct ScopeSections {
     records: u64,
     summed: [u64; SECTIONS],
-    largest: u64,
     parts: [u64; SECTIONS],
     of: Label,
     /// A `CrateScope` payload, not empty, that `sections::sections` refused: counted, never
@@ -97,7 +97,6 @@ impl Records {
             scope: ScopeSections {
                 records: 0,
                 summed: [0; SECTIONS],
-                largest: 0,
                 parts: [0; SECTIONS],
                 of: Label::EMPTY,
                 unread: 0,
@@ -116,29 +115,6 @@ impl Records {
         if row.records == 1 || payload > row.largest {
             row.largest = payload;
             row.of = name();
-        }
-    }
-
-    #[cfg(test)]
-    /// A `CrateScope` record of `payload` bytes with these section lengths (in
-    /// [`Section::ALL`]'s order); `name` names its crate, asked only when it is the largest so far.
-    pub(crate) fn scope(
-        &mut self,
-        parts: [usize; SECTIONS],
-        payload: usize,
-        name: impl FnOnce() -> Label,
-    ) {
-        let s = &mut self.scope;
-        let payload = payload as u64;
-        let parts = parts.map(|part| part as u64);
-        s.records += 1;
-        for (sum, part) in s.summed.iter_mut().zip(parts) {
-            *sum += part;
-        }
-        if s.records == 1 || payload > s.largest {
-            s.largest = payload;
-            s.parts = parts;
-            s.of = name();
         }
     }
 }
@@ -225,7 +201,7 @@ impl fmt::Display for TaskFrames {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, LABEL, Label, Records, SECTIONS};
+    use super::{Kind, Label, Records};
 
     /// Three records of two kinds give two rows, each with its kind's count and sum and its
     /// largest named; a smaller record after the largest does not take its name. Prints
@@ -249,26 +225,5 @@ mod tests {
         std::println!(
             "record rows: FileItems 2 records 40 bytes, largest 30 (src/big.rs); CrateScope 1 record 20 bytes (core)"
         );
-    }
-
-    /// A largest record's sections are kept with its crate's name, and every record's are
-    /// summed; a label longer than [`LABEL`] is cut at a char boundary.
-    #[test]
-    fn scope_sections_sum_and_keep_the_largest() {
-        let mut records = Records::new();
-        let mut small = [0usize; SECTIONS];
-        small[0] = 5;
-        let mut large = [0usize; SECTIONS];
-        large[0] = 7;
-        large[SECTIONS - 1] = 100;
-        records.scope(small, 5, || Label::of(format_args!("alloc")));
-        records.scope(large, 107, || Label::of(format_args!("core")));
-        let text = std::format!("{records}");
-        assert!(text.contains("scope section bytes: exports (summed over the command, in the largest: core) 12 7\n"), "{text}");
-        let long = "é".repeat(LABEL);
-        assert_eq!(Label::of(format_args!("{long}")).as_str().len(), LABEL);
-        let almost = "a".repeat(LABEL - 1);
-        let wide = 'é';
-        assert_eq!(Label::of(format_args!("{almost}{wide}x")).as_str(), almost.as_str());
     }
 }

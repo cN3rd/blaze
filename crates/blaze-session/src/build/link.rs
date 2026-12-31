@@ -893,15 +893,8 @@ pub(super) enum OutputIoWorkerError {
         path: String,
         why: OutputPathIssue,
     },
-    OutputPath(std::io::Error),
-    OutputHome(std::io::Error),
     WriteOutput(std::io::Error),
     ReadOutput(std::io::Error),
-    #[cfg(unix)]
-    Chmod {
-        path: String,
-        errno: rustix::io::Errno,
-    },
     #[cfg(unix)]
     ExecutableIo {
         path: String,
@@ -922,14 +915,8 @@ impl OutputIoWorkerError {
             OutputIoWorkerError::BadOutputPath { path, why } => {
                 ExportCliError::BadOutputPath { path: owned_str(path.as_str()), why }
             }
-            OutputIoWorkerError::OutputPath(e) => ExportCliError::OutputPath(e),
-            OutputIoWorkerError::OutputHome(e) => ExportCliError::OutputHome(e),
             OutputIoWorkerError::WriteOutput(e) => ExportCliError::WriteOutput(e),
             OutputIoWorkerError::ReadOutput(e) => ExportCliError::ReadOutput(e),
-            #[cfg(unix)]
-            OutputIoWorkerError::Chmod { path, errno } => {
-                ExportCliError::Chmod { path: owned_str(path.as_str()), errno }
-            }
             #[cfg(unix)]
             OutputIoWorkerError::ExecutableIo { path, what, errno } => {
                 let shown = super::error::ErrorText::format(format_args!(

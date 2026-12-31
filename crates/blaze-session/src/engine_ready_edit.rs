@@ -109,6 +109,13 @@ pub(crate) enum CommitPlant {
             reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
         )
     )]
+    #[cfg_attr(
+        test,
+        expect(
+            dead_code,
+            reason = "the ready-driver mutation control is not constructed by current fixtures"
+        )
+    )]
     DropsMovedPage,
     /// The ready path's head entries, found on their pages (engine_seeds.rs `PagedHeads`),
     /// answer every name "no head task": a body reading a member's head is refused, so the
@@ -120,6 +127,13 @@ pub(crate) enum CommitPlant {
             reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
         )
     )]
+    #[cfg_attr(
+        test,
+        expect(
+            dead_code,
+            reason = "the ready-driver mutation control is not constructed by current fixtures"
+        )
+    )]
     PagedHeadsMiss,
     /// The ready setup's members taken from the members record (engine_members_record.rs) give
     /// no head subjects: a body reading a standing member's head is placed otherwise or refused,
@@ -129,6 +143,13 @@ pub(crate) enum CommitPlant {
         expect(
             dead_code,
             reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
+    #[cfg_attr(
+        test,
+        expect(
+            dead_code,
+            reason = "the ready-driver mutation control is not constructed by current fixtures"
         )
     )]
     StandingDropsHeads,
@@ -143,6 +164,13 @@ pub(crate) enum CommitPlant {
             reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
         )
     )]
+    #[cfg_attr(
+        test,
+        expect(
+            dead_code,
+            reason = "the ready-driver mutation control is not constructed by current fixtures"
+        )
+    )]
     ReadsNoVisitedTree,
     /// Every member's listing row keyed by its unit and the tool alone, without its names
     /// record's `out` or its files' heads (engine_member_rows.rs `row_key`), on either driver:
@@ -153,6 +181,13 @@ pub(crate) enum CommitPlant {
         expect(
             dead_code,
             reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
+    #[cfg_attr(
+        test,
+        expect(
+            dead_code,
+            reason = "the ready-driver mutation control is not constructed by current fixtures"
         )
     )]
     RowKeyUnitOnly,
@@ -167,6 +202,13 @@ pub(crate) enum CommitPlant {
             reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
         )
     )]
+    #[cfg_attr(
+        test,
+        expect(
+            dead_code,
+            reason = "the ready-driver mutation control is not constructed by current fixtures"
+        )
+    )]
     HoldersKeyedByText,
     /// The ready setup never visits a member it stood below its heads, even where an entered
     /// body no unit ranked before it holds needs its claims (engine_bodies.rs `groups`, piece A):
@@ -177,6 +219,13 @@ pub(crate) enum CommitPlant {
         expect(
             dead_code,
             reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
+    #[cfg_attr(
+        test,
+        expect(
+            dead_code,
+            reason = "the ready-driver mutation control is not constructed by current fixtures"
         )
     )]
     DeferredNeverVisited,
@@ -286,8 +335,6 @@ pub(crate) enum EditPath<'e> {
     /// Only source files' texts moved, every one already in the stored answer, the answer owes
     /// nothing, and every entering task is of a kind the `Ready` path runs ([`READY_KINDS`]).
     Ready(Entering<'e>),
-    /// The phase path, and why.
-    Phases(PhasesWhy),
 }
 
 /// Ready starts with an empty frontier on a missing answer. Discovery supplies
@@ -589,7 +636,6 @@ impl core::fmt::Display for EditPath<'_> {
             EditPath::Ready(entering) => {
                 write!(f, "driver: ready ({} tasks entering)", entering.len())
             }
-            EditPath::Phases(why) => write!(f, "driver: phases ({})", why.words()),
         }
     }
 }

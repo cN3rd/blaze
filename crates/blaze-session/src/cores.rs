@@ -60,6 +60,7 @@ impl PowerMode {
         }
     }
 
+    #[cfg(test)]
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Auto => "auto",
@@ -128,6 +129,7 @@ impl Cores {
     }
 
     /// The budget `setting` gives on a machine of `machine` cores.
+    #[cfg(test)]
     pub(crate) fn resolve(setting: Setting, machine: NonZero<usize>) -> Cores {
         let budget = match setting {
             Setting::Default => default_budget(machine),
@@ -138,17 +140,20 @@ impl Cores {
     }
 
     /// Whether the process runs at background priority: every setting but `all`.
+    #[cfg(test)]
     pub(crate) fn lowered(&self) -> bool {
         !matches!(self.setting, Setting::All)
     }
 
     /// Whether a process with `other` runs work the same way: the same budget at the same
     /// priority (`BLAZE_CORES` unset and `BLAZE_CORES=<the default budget>` agree).
+    #[cfg(test)]
     pub(crate) fn agrees(&self, other: &Cores) -> bool {
         self.budget == other.budget && self.lowered() == other.lowered()
     }
 }
 
+#[cfg(test)]
 impl fmt::Display for Cores {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.setting {
@@ -168,6 +173,7 @@ impl fmt::Display for Cores {
 }
 
 /// The default budget on a machine of `machine` cores: [`RESERVED`] fewer, at least 1.
+#[cfg(test)]
 pub(crate) fn default_budget(machine: NonZero<usize>) -> NonZero<usize> {
     NonZero::new(machine.get().saturating_sub(RESERVED)).unwrap_or(NonZero::<usize>::MIN)
 }
@@ -236,6 +242,7 @@ impl core::error::Error for CoresError {}
 /// # Errors
 ///
 /// As [`parse`].
+#[cfg(test)]
 pub(crate) fn of(
     value: Option<&std::ffi::OsStr>,
     machine: NonZero<usize>,

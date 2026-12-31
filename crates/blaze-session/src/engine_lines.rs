@@ -1474,17 +1474,13 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
             let at_item = match place {
                 print::Place::Chain(chain, _) => (1, chain),
                 print::Place::At(start) => (0, u64::from(start)),
-                print::Place::Counted => (2, 0),
                 print::Place::Tokens(chain, ..) => (3, chain),
                 print::Place::Own(Some(chain), _) => (4, chain),
                 print::Place::Own(None, _) => (5, 0),
             };
             let inside = match place {
                 print::Place::Tokens(_, _, at) => at.inside,
-                print::Place::Chain(..)
-                | print::Place::At(_)
-                | print::Place::Counted
-                | print::Place::Own(..) => None,
+                print::Place::Chain(..) | print::Place::At(_) | print::Place::Own(..) => None,
             };
             // Unfolded (the control), a row at a view is its own line.
             let row = match (VF::FOLDS, view) {
@@ -1650,6 +1646,7 @@ fn said(finding: &blaze_report::finding::Finding<'_>) -> Result<String, CliError
 }
 
 /// A body's stored refusal ([`Last::body_refusal`]), said as the check printed it under `--each`.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Refusal<'m> {
     /// A failure, unchecked or borrows note's words as stored (a note of no noted finding: a
@@ -1659,6 +1656,7 @@ pub(crate) enum Refusal<'m> {
     Finding(blaze_report::finding::Finding<'m>),
 }
 
+#[cfg(test)]
 impl fmt::Display for Refusal<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -2623,7 +2621,6 @@ fn findings_digest(prints: &[Print], wanted: &[print::Wanted<'_>]) -> ContentId 
                     .update(&from.to_le_bytes())
                     .update(&to.to_le_bytes())
             }
-            print::Place::Counted => h.update(&[3]),
             print::Place::Own(chain, edition) => h
                 .update(&[4, u8::from(chain.is_some())])
                 .update(&chain.unwrap_or(0).to_le_bytes())

@@ -23,11 +23,6 @@ pub struct Session;
 
 pub struct Outcome {
     pub status: u8,
-    pub(crate) counts: blaze_report::frame::Counts,
-    pub(crate) tests_passed: u64,
-    pub(crate) tests_failed: u64,
-    pub(crate) elapsed_ns: u64,
-    pub(crate) artifact_paths: std::vec::Vec<std::string::String>,
 }
 
 pub struct VersionInfo {
@@ -61,14 +56,7 @@ impl Session {
         let checked = with_output(output, |out, err| {
             engine_check::check_options(opts, out, err, &mut phases)
         })?;
-        Ok(Outcome {
-            status: checked.status,
-            counts: checked.counts,
-            tests_passed: 0,
-            tests_failed: 0,
-            elapsed_ns: phases.in_main(),
-            artifact_paths: std::vec::Vec::new(),
-        })
+        Ok(Outcome { status: checked.status })
     }
 
     pub fn run(
@@ -82,20 +70,7 @@ impl Session {
         let mut phases = Phases::new();
         let started =
             with_output(output, |out, err| engine_start::run_options(opts, out, err, &mut phases))?;
-        let counts = blaze_report::frame::Counts {
-            errors: started.errors,
-            warnings: started.warnings,
-            failures: started.failures,
-            ..Default::default()
-        };
-        Ok(Outcome {
-            status: started.status,
-            counts,
-            tests_passed: 0,
-            tests_failed: 0,
-            elapsed_ns: phases.in_main(),
-            artifact_paths: std::vec::Vec::new(),
-        })
+        Ok(Outcome { status: started.status })
     }
 
     pub fn test(
@@ -111,20 +86,7 @@ impl Session {
         let started = with_output(output, |out, err| {
             engine_start::test_options(opts, out, err, &mut phases)
         })?;
-        let execution = phases.test_stats.unwrap_or_default();
-        Ok(Outcome {
-            status: started.status,
-            counts: blaze_report::frame::Counts {
-                errors: started.errors,
-                warnings: started.warnings,
-                failures: started.failures,
-                ..Default::default()
-            },
-            tests_passed: execution.tests_passed,
-            tests_failed: execution.tests_failed,
-            elapsed_ns: phases.in_main(),
-            artifact_paths: std::vec::Vec::new(),
-        })
+        Ok(Outcome { status: started.status })
     }
 
     pub fn build(
@@ -139,19 +101,7 @@ impl Session {
         let mut phases = Phases::new();
         let built =
             with_output(output, |out, err| build::build_options(opts, out, err, &mut phases))?;
-        Ok(Outcome {
-            status: built.status,
-            counts: blaze_report::frame::Counts {
-                errors: built.errors,
-                warnings: built.warnings,
-                failures: built.failures,
-                ..Default::default()
-            },
-            tests_passed: 0,
-            tests_failed: 0,
-            elapsed_ns: phases.in_main(),
-            artifact_paths: built.artifacts,
-        })
+        Ok(Outcome { status: built.status })
     }
 
     pub fn jit_exec(
@@ -162,27 +112,12 @@ impl Session {
         let mut phases = Phases::new();
         let status =
             with_output(output, |out, err| jit_exec::execute(opts, out, err, &mut phases))?;
-        Ok(Outcome {
-            status,
-            counts: blaze_report::frame::Counts::default(),
-            tests_passed: 0,
-            tests_failed: 0,
-            elapsed_ns: phases.in_main(),
-            artifact_paths: std::vec::Vec::new(),
-        })
+        Ok(Outcome { status })
     }
 
     pub fn gc(&mut self, opts: GcOpts, output: &mut dyn Output) -> Result<Outcome, CliError> {
-        let phases = Phases::new();
         let status = with_output(output, |out, err| gc::run_options(out, err, opts))?;
-        Ok(Outcome {
-            status,
-            counts: blaze_report::frame::Counts::default(),
-            tests_passed: 0,
-            tests_failed: 0,
-            elapsed_ns: phases.in_main(),
-            artifact_paths: std::vec::Vec::new(),
-        })
+        Ok(Outcome { status })
     }
 
     pub fn clean(
@@ -190,19 +125,11 @@ impl Session {
         opts: CleanOpts<'_>,
         output: &mut dyn Output,
     ) -> Result<Outcome, CliError> {
-        let phases = Phases::new();
         let blaze_home = crate::blaze_home()?;
         let user_home = crate::user_home()?;
         let home = crate::store::HomeRoot::resolve(blaze_home.as_deref(), user_home.as_deref());
         let status = with_output(output, |out, _err| clean::run_options(opts, home, out))?;
-        Ok(Outcome {
-            status,
-            counts: blaze_report::frame::Counts::default(),
-            tests_passed: 0,
-            tests_failed: 0,
-            elapsed_ns: phases.in_main(),
-            artifact_paths: std::vec::Vec::new(),
-        })
+        Ok(Outcome { status })
     }
 
     pub fn doctor(
@@ -210,21 +137,13 @@ impl Session {
         opts: DoctorOpts,
         output: &mut dyn Output,
     ) -> Result<Outcome, CliError> {
-        let phases = Phases::new();
         let (status, [_, warnings, errors]) =
             with_output(output, |out, _err| doctor_command::run_options(out, opts))?;
-        let warnings = u32::try_from(warnings)
+        let _ = u32::try_from(warnings)
             .map_err(|_| CliError::Text { what: "doctor warning count exceeds u32" })?;
-        let errors = u32::try_from(errors)
+        let _ = u32::try_from(errors)
             .map_err(|_| CliError::Text { what: "doctor failure count exceeds u32" })?;
-        Ok(Outcome {
-            status,
-            counts: blaze_report::frame::Counts { errors, warnings, ..Default::default() },
-            tests_passed: 0,
-            tests_failed: 0,
-            elapsed_ns: phases.in_main(),
-            artifact_paths: std::vec::Vec::new(),
-        })
+        Ok(Outcome { status })
     }
 
     pub fn warm_toolchain(
@@ -236,14 +155,7 @@ impl Session {
         let checked = with_output(output, |out, err| {
             engine_check::warm_options(opts, out, err, &mut phases)
         })?;
-        Ok(Outcome {
-            status: checked.status,
-            counts: checked.counts,
-            tests_passed: 0,
-            tests_failed: 0,
-            elapsed_ns: phases.in_main(),
-            artifact_paths: std::vec::Vec::new(),
-        })
+        Ok(Outcome { status: checked.status })
     }
 }
 

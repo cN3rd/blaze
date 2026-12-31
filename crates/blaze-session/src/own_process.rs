@@ -3505,6 +3505,7 @@ impl SymbolTierFlags {
         if flags.bits() == bits { Some(flags) } else { None }
     }
 
+    #[cfg(test)]
     const fn from_bits_truncate(bits: u8) -> Self {
         Self(bits & Self::ALL.bits())
     }

@@ -41,7 +41,6 @@
 //! is not this program's image is refused by its key, never made again over (rule 3).
 
 use core::fmt;
-use std::io::Write as _;
 
 use blaze_drive::record::Stored;
 use blaze_drive::{Input, Key, Kind, Name};
@@ -953,7 +952,7 @@ impl fmt::Display for NativeError<'_> {
             ),
             NativeError::Script { package, script, why } => write!(
                 f,
-                "the build script run {script} of `{package}` is not a script's outputs: {why:?} (native_image.rs `script_outputs`, {RULE})"
+                "the build script run {script} of `{package}` is not a script's outputs: {why} (native_image.rs `script_outputs`, {RULE})"
             ),
             NativeError::Link { what, words } => write!(f, "{what}: {words} ({RULE})"),
             NativeError::Sdk { words } => write!(
