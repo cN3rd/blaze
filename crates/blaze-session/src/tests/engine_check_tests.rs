@@ -645,7 +645,10 @@ impl StackUse {
         reason = "Mach VM reads only live thread stack pages into a bounded buffer"
     )]
     fn now() -> StackUse {
+        // SAFETY: both pthread calls inspect only the live calling thread
+        // and return its current stack range without retaining references.
         let top = unsafe { libc::pthread_get_stackaddr_np(libc::pthread_self()) } as usize;
+        // SAFETY: same live calling thread as the stack address above.
         let size = unsafe { libc::pthread_get_stacksize_np(libc::pthread_self()) };
         let low = top.checked_sub(size).expect("this thread's stack range");
         let mut at = low;

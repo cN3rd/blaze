@@ -116,7 +116,8 @@ fn script_child_entry() {
     let answers = std::env::var("BLAZE_TEST_CHILD_ANSWERS").expect("answers path");
     let mut script = std::fs::File::open(&script)
         .unwrap_or_else(|error| panic!("open child script {script}: {error}"));
-    // The linked spawn gives this test process sole ownership of fd 3.
+    // SAFETY: the linked spawn gives this test process sole ownership of the
+    // open Unix stream on fd 3; no other owner will close it while `link` lives.
     let mut link = unsafe { std::os::unix::net::UnixStream::from_raw_fd(3) };
     link.set_read_timeout(Some(std::time::Duration::from_secs(15))).expect("read timeout");
     let mut received = 0u32;

@@ -3802,8 +3802,9 @@ pub(crate) fn run_tests_status(
         let grants_digest = crate::test_cache::grants_digest(launch.grants_wire);
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         let grants_digest = {
-            // rustix does not expose the online-processor sysconf selector. Preserve
-            // the exact libc answers in the execution cache key, including -1.
+            // SAFETY: both sysconf selectors read integer process configuration,
+            // pass no pointers, and preserve their exact libc answers (including -1)
+            // in the execution cache key.
             #[allow(
                 unsafe_code,
                 reason = "sysconf reads two integer process configuration selectors"
