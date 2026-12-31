@@ -4116,8 +4116,7 @@ fn synthesize_dag(
     let push_mitm = |mitm: &mut [MitmEntry; MAX_MITM_STATES],
                      mitm_len: &mut usize,
                      sig: FastSig,
-                     inst: SynthInst,
-                     cost: u32| {
+                     inst: SynthInst| {
         if *mitm_len >= MAX_MITM_STATES {
             return;
         }
@@ -4146,7 +4145,7 @@ fn synthesize_dag(
                     return Some(CachedRewrite::Better(cand));
                 }
             }
-            push_mitm(&mut mitm, &mut mitm_len, sig, inst, model.simple_alu);
+            push_mitm(&mut mitm, &mut mitm_len, sig, inst);
         }
     }
 
@@ -4178,7 +4177,7 @@ fn synthesize_dag(
                         return Some(CachedRewrite::Better(cand));
                     }
                 }
-                push_mitm(&mut mitm, &mut mitm_len, sig, inst, model.simple_alu);
+                push_mitm(&mut mitm, &mut mitm_len, sig, inst);
             }
         }
     }
@@ -4205,7 +4204,7 @@ fn synthesize_dag(
                         return Some(CachedRewrite::Better(cand));
                     }
                 }
-                push_mitm(&mut mitm, &mut mitm_len, sig, inst, model.fused_alu);
+                push_mitm(&mut mitm, &mut mitm_len, sig, inst);
             }
         }
     }
