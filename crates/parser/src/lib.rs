@@ -6,8 +6,6 @@
 #![deny(unsafe_code)]
 // `#[expect(blaze::..)]` names blaze's own lints; inert under rustc.
 
-extern crate rustc_lexer;
-
 pub mod cook;
 mod event;
 mod frontmatter;
