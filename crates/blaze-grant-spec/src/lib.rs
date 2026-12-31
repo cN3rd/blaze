@@ -15,7 +15,7 @@
 //! - [`GrantSpec::try_merge`]: combines multiple specs additively (`--grants` plus repeated
 //!   `--grant` flags) so adding a grant never revokes a broader one.
 //! - [`GrantSpec::encode_wire`]: validates every entry and emits the exact `1:<tokens>` wire
-//!   header shared verbatim with `library/std` via [`wire`].
+//!   header defined by [`wire`].
 //! - [`load_grants_spec_with`]: sans-IO loader over caller-supplied readers.
 
 use core::fmt::{self, Write as _};
@@ -24,8 +24,7 @@ use arrayvec::ArrayString;
 use indexmap::IndexSet as OrderSet;
 use std::string::String;
 
-/// Shared capability-grants wire grammar from the tracked std overlay, also used by std.
-#[path = "../../../toolchain/library-overlay/std/src/sys/provider/grants_wire.rs"]
+/// Capability-grants wire grammar for the CLI and launcher.
 pub(crate) mod wire;
 
 pub use wire::{GrantToken, VAR};
@@ -417,7 +416,7 @@ impl GrantSpec {
     }
 
     /// Validates all entries and encodes `self` into the exact `1:<tokens>` wire string
-    /// defined by [`wire`] (`library/std/src/sys/provider/grants_wire.rs`).
+    /// defined by [`wire`].
     ///
     /// - Deny-all encodes as `"1:"`.
     /// - `self.all == true` encodes as `"1:all"`.

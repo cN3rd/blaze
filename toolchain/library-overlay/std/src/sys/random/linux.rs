@@ -160,11 +160,6 @@ fn getrandom(mut bytes: &mut [u8], insecure: bool) {
 }
 
 pub fn fill_bytes(bytes: &mut [u8]) {
-    // blaze: capability gate / deterministic seed / mock hook (`sys::provider::caps`), then
-    // legacy provider (`sys::provider`); every unrestricted process is as the nightly's.
-    if crate::sys::provider::caps::random_fill(bytes) {
-        return;
-    }
     if crate::sys::provider::fill(bytes) {
         return;
     }
@@ -174,11 +169,6 @@ pub fn fill_bytes(bytes: &mut [u8]) {
 pub fn hashmap_random_keys() -> (u64, u64) {
     // blaze: as in `fill_bytes`.
     let mut bytes = [0; 16];
-    if crate::sys::provider::caps::random_fill(&mut bytes) {
-        let k1 = u64::from_ne_bytes(bytes[..8].try_into().unwrap());
-        let k2 = u64::from_ne_bytes(bytes[8..].try_into().unwrap());
-        return (k1, k2);
-    }
     if let Some(keys) = crate::sys::provider::hashmap_keys() {
         return keys;
     }

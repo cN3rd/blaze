@@ -1644,12 +1644,6 @@ pub(crate) fn format_purity_detail(detail: PurityDetail<'_>) -> String {
 /// provably deterministic/isolated in `blaze test` ONLY at those exact `std` items (rule 21).
 ///
 /// Never granted to user crates or arbitrary `std` items:
-/// - [`StdPurityGrant::StdEnvEnviron`] (`std::sys::env::unix::environ` in the pinned toolchain):
-///   permits `_NSGetEnviron` (macOS) / `environ` (Linux). Its private `std` callers without other
-///   taints are `std::sys::provider::given` (`__BLAZE_PROVIDER`, seeded from the test key) and
-///   `std::sys::provider::caps` (`__BLAZE_GRANTS`, covered by `TestId`). `std::env::vars()` calls
-///   `walked()` (`WeakOutside("__blaze_environ_walked") -> Untraced`), `std::env::var()` calls
-///   `getenv` (`Foreign`), and process spawns call `posix_spawn`/`fork` (`Foreign`).
 /// - [`StdPurityGrant::StdFdWrite`] (`std::sys::fd::unix::FileDesc::{write, write_vectored}` in
 ///   the pinned toolchain): permits `write` / `writev`. Opening any file, socket, or pipe already
 ///   enters `open`/`openat`/`socket`/`pipe` (`Foreign`/`Network`), so a pure test reaches
@@ -1663,7 +1657,6 @@ pub(crate) fn format_purity_detail(detail: PurityDetail<'_>) -> String {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum StdPurityGrant {
     None,
-    StdEnvEnviron,
     StdFdWrite,
     StdLinuxTlsDtor,
 }
@@ -1672,7 +1665,6 @@ impl StdPurityGrant {
     fn permits(self, symbol: &str) -> bool {
         match self {
             StdPurityGrant::None | StdPurityGrant::StdLinuxTlsDtor => false,
-            StdPurityGrant::StdEnvEnviron => matches!(symbol, "_NSGetEnviron" | "environ"),
             StdPurityGrant::StdFdWrite => matches!(symbol, "write" | "writev"),
         }
     }
@@ -4590,7 +4582,6 @@ mod tests {
                 let expected = (why, PurityDetail::WeakOutside(name));
                 for grant in [
                     StdPurityGrant::None,
-                    StdPurityGrant::StdEnvEnviron,
                     StdPurityGrant::StdFdWrite,
                     StdPurityGrant::StdLinuxTlsDtor,
                 ] {
@@ -4686,6 +4677,12 @@ mod tests {
             check_record_purity_detail(build_record("socket").as_slice()),
             Err((NotKept::Network, PurityDetail::Symbol("socket"))),
         );
+        for symbol in ["environ", "_NSGetEnviron"] {
+            assert_eq!(
+                check_record_purity_detail(build_record(symbol).as_slice()),
+                Err((NotKept::Foreign, PurityDetail::Symbol(symbol))),
+            );
+        }
         assert_eq!(
             check_record_purity_detail(build_record("pthread_create").as_slice()),
             Err((NotKept::Threads, PurityDetail::Symbol("pthread_create"))),
@@ -4699,30 +4696,6 @@ mod tests {
             format_purity_detail(PurityDetail::WeakOutside("getrandom")).as_str(),
             "weak extern `getrandom`"
         );
-
-        // 3. `StdPurityGrant::StdEnvEnviron` permits ONLY `_NSGetEnviron`/`environ`, never `getenv`/`open`/`pcre2_compile_8`/`write`.
-        assert_eq!(
-            check_record_purity_with_grant(
-                build_record("_NSGetEnviron").as_slice(),
-                StdPurityGrant::StdEnvEnviron
-            ),
-            Ok(())
-        );
-        assert_eq!(
-            check_record_purity_with_grant(
-                build_record("environ").as_slice(),
-                StdPurityGrant::StdEnvEnviron
-            ),
-            Ok(())
-        );
-        for refused in ["getenv", "CCRandomGenerateBytes", "write", "open", "pcre2_compile_8"] {
-            let rec = build_record(refused);
-            assert_eq!(
-                check_record_purity_with_grant(rec.as_slice(), StdPurityGrant::StdEnvEnviron),
-                Err((NotKept::Foreign, PurityDetail::Symbol(refused))),
-                "StdEnvEnviron must never permit `{refused}`"
-            );
-        }
 
         // 4. `StdPurityGrant::StdFdWrite` permits ONLY `write`/`writev`, never `open`/`read`/`_NSGetEnviron`/`pcre2_compile_8`.
         assert_eq!(
@@ -4760,9 +4733,7 @@ mod tests {
             Ok(()),
             "StdLinuxTlsDtor must permit weak extern `__cxa_thread_atexit_impl`"
         );
-        for other_grant in
-            [StdPurityGrant::None, StdPurityGrant::StdEnvEnviron, StdPurityGrant::StdFdWrite]
-        {
+        for other_grant in [StdPurityGrant::None, StdPurityGrant::StdFdWrite] {
             assert_eq!(
                 check_record_purity_with_grant(weak_tls_dtor.as_slice(), other_grant),
                 Err((NotKept::Untraced, PurityDetail::WeakOutside("__cxa_thread_atexit_impl"))),

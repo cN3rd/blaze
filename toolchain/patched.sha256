@@ -662,7 +662,6 @@ d4b9c49ce6549fb432f4e024b7bda53228d0b0b1eca30c8375488fce32b5e01f  ./core/src/arc
 af77d0d10e6ea00fbba6701136bf0fabe94f26eb17097ee84050f0a373ecd2a0  ./core/src/async_iter/mod.rs
 a677c38fddc4f46953e61dd6937629cf7f0ca0ddbc5608e139d97c40a2e69aa5  ./core/src/attribute_docs.rs
 429a4eb199d67739a3ee0bff74d0d9dd378938f5d7a362dccf18c23cd95bd791  ./core/src/autodiff.md
-1c5e8a7c95061fd3681e4f102186ce6413cefbe5527eab894a847b98648add4d  ./core/src/blaze_simd.rs
 94b75de3918bb04ef26bf04b334dcdcf1336a090ab11e6c48d956214ae39b41a  ./core/src/bool.rs
 ad98374c332f6a41c4994ffcb0d348d3b0d43ec466a639f546cac91c011d2c43  ./core/src/borrow.rs
 b226ca9d3d6610301e05d7789bb657eaa6831949d3861b18dc83b0faf02dd269  ./core/src/byte_str/mod.rs
@@ -675,7 +674,7 @@ c0832adbdb9414884c59c9c751c297f7d4ebad7a378b19512d5715b04a340fe4  ./core/src/cha
 4617c15c9d74efe7e82a9862994718dce66f6ddb8943f2583f0984477923da9a  ./core/src/char/decode.rs
 64f399f062cd94ff28dfc05960d9918b72876277b37e189c264137f1d9991d7f  ./core/src/char/methods.rs
 6c8a71de95e84ac89e1bcad321dfcb6ec437b6ea904a74a965ff0b2997aee8dc  ./core/src/char/mod.rs
-f7667b710ff3bd0f4911d13d6ce5ead5f2838bd70206ec6c2a626b2e3c8fce5b  ./core/src/clone.rs
+b6de898880b65eb48930446a4e5babf7145c9373a54d1100d567b413123757c4  ./core/src/clone.rs
 98aa23a7472366f8cb5e23eaaeea0b7b35a5beee8d13d15582c0959d5137a6da  ./core/src/clone/uninit.rs
 d3483dc7d11df42f41d9abb8305d91c30c0662a304511552bdcc1f12ecd77988  ./core/src/cmp.rs
 cbbdc835ed4d5f08a2da8d54c09a51f1698ce2c0ce177b04a2d63887e807454e  ./core/src/cmp/bytewise.rs
@@ -803,7 +802,7 @@ e3e4d41ee4a07d030d9e241000d91ef9453b64a3d11729763195c6a76c56be12  ./core/src/ite
 43cd28d56c17fd94e54972e0f6f2c24995099459044b3b0eb6a0a7c87f82c83c  ./core/src/iter/traits/mod.rs
 cf548aa88abdebc55e41d2cbe187cecbc8ad4f999a0c3c88bd81f4cc9d5af98e  ./core/src/keyword_docs.rs
 5d4498ef41d8b1310b3ebc4bbbb2c3b24a92bb45ef37602dcf108e361943ace2  ./core/src/lib.miri.rs
-0033d67019975327979f4d4ef86b46aa7453b4e905beb5c1e4dd53743183d18f  ./core/src/lib.rs
+a5087705cedf6a24e505c5d3d723e7ceb3185a631576c3dab085c4dc16ab1ea0  ./core/src/lib.rs
 1047cdefcee59eed22b3e91dbefee792bc1e3e45b32684f5881c4e1a42dc954f  ./core/src/macros/mod.rs
 bf3c4f4a80494eecbdcd895e81a9c17f4860bb0a9bf22e4af11e03ae9bad7b38  ./core/src/macros/panic.md
 6f354c7b178c3fcc3a694c417e6a9ab762bd386a5e8bead68b91d6ba83f1ed95  ./core/src/marker.rs
@@ -879,7 +878,7 @@ be7f1a663156319aa4762288c44b726338276f0bcb1c36a5ced5003d329deb8f  ./core/src/ops
 5d791bd2ee8997e93ac72c35db831815d9acbb7aed05cd1539799b7677a13d20  ./core/src/ops/range.rs
 9c96f4304652ca69728324da45ee790548c5d4e8da953950b128e11b735cb79e  ./core/src/ops/try_trait.rs
 3cf1a4d1b838b433a6d59f5d0bf5ef1aad978b096deb2dbafee97b07655cb06e  ./core/src/ops/unsize.rs
-725b134b87da414d12909ebb0ea750b0ec30d6c9ed343f04195ba8fdd25f3d3e  ./core/src/option.rs
+693df7245cf3e669b2c442b62c96c76c43ad1f9cfe79f6bf4306e71c32fa9f5d  ./core/src/option.rs
 77554512dbda3decb0c46ca07271988a328fbdb2b42615ba0034f61e2cd7f4b7  ./core/src/os/darwin/mod.rs
 7c381c72e2ef6dc01edd09f6486e3a12bd5e43a78dba32cde5e28a933cd21aab  ./core/src/os/darwin/objc.rs
 a8eabf69eb9c7b218e6fb86d575164508f4909010b4347ac6b703aaccb4b47ae  ./core/src/os/mod.rs
@@ -916,7 +915,7 @@ ea7f4f597e31324898ab25f74018e8b886ccc74f5f35ca14cb532fbe5917666c  ./core/src/ptr
 2a544bd7d4cca9a79a791f366bc468287df47c2e273587593c2ef08074d5442b  ./core/src/range.rs
 bd87b23d224c5103210478a1d6aeee8f7f2d719fa37c2e14f021039cc7e12722  ./core/src/range/iter.rs
 1d839ac41e0b6837ffe8aed94657f3217922cb5600ca78726bf2a1b1831dc250  ./core/src/range/legacy.rs
-ea9c65ce3106e548b7256336e542e33d5b5200dfdc91fceea2102a244e20b363  ./core/src/result.rs
+418f952ac225871d6b4cb3bbf1f11aa83d6bb0a09fca827e611021d124ae5e0b  ./core/src/result.rs
 d9fb69133eb8e6d87e1b34bb8ec317d411e3438fc7a03a8de80c3f171b55bba3  ./core/src/slice/ascii.rs
 3e19537561663791197c68762d3f83df1435e89acf74f2b116a19d02c5990908  ./core/src/slice/cmp.rs
 080ad30d5226cc0089ba585248b88118921d19440f9c57c48371bca0d67e219d  ./core/src/slice/index.rs
@@ -1472,10 +1471,10 @@ b23f5cc7048ed83e6662f5be1e2da1751541f1df23446862c2e7a24348985638  ./std/src/os/u
 6953b7cd23241c1813b714be4f9437ad5bf38e146ab0ae355ea2c67bd2754dae  ./std/src/os/unix/mod.rs
 82c88827acb93f0ed0e76c76890e0a69ede0fc1ed4d736ac3378f4cc61ad5c0d  ./std/src/os/unix/net/addr.rs
 26689d7079afdbe5a17741fea2c078a96d8373d78ce767ca8fb1872ac7656d86  ./std/src/os/unix/net/ancillary.rs
-5fc846f5ee81fd18b0a412a1ad324196c06ab041e7f5f76a6d4760cc55139841  ./std/src/os/unix/net/datagram.rs
-003cd69b21743786fe53086b0d01e8e5a0caa4fd1710d75d2c9320d68aef0e7d  ./std/src/os/unix/net/listener.rs
+31d3de9351ab1f7f50a52cd2f5878dec41ef8107917f9d8a4223293a7d3e9cf3  ./std/src/os/unix/net/datagram.rs
+c935d51ff974336eb1112d0f7732b1d6cd206fd8befc8955691ca9a8554fb3cc  ./std/src/os/unix/net/listener.rs
 f2fb07c12caff2feb6d81254a60b60526cb33225f3a043fd967522e561f4ca45  ./std/src/os/unix/net/mod.rs
-67cf4777a134743b74290571be83490b7a4f175fd49e2a29fc60c022efcccec0  ./std/src/os/unix/net/stream.rs
+9e51cd455c0dd23cf8a1f9ec2ae572c8ca1b0b7f61b12650daa9b6828af3223c  ./std/src/os/unix/net/stream.rs
 228bf06bc3b8256d92c168e62950ece086da4e35b6cbbfa572145148d35b5c7d  ./std/src/os/unix/net/tests.rs
 df188509cbb3b83cd85c705c261482bfdd91e36ca2352ec198edce011a3d2964  ./std/src/os/unix/net/ucred.rs
 d157dae0966f47b323151f9c591fa22908c4f66196385320d3db3b09f9321244  ./std/src/os/unix/net/ucred/tests.rs
@@ -1530,7 +1529,7 @@ a8f0b3f02b1a0515e333c22338c2a2fd3c153c2f2c0005f537c897488e1bce53  ./std/src/pat.
 ef31e08b8872d298ce9d96ee1ca71b3ad9ff36e11a14e090fe34c46c6c9d0973  ./std/src/process.rs
 3f5ac2b18199753849d595e58faab802b1874df1b58029b8b912210157543e4b  ./std/src/process/tests.rs
 ec04beb5a63776bd71b6c8798d0f2085df5b2dc746d17a947b63fcb7ba10688a  ./std/src/random.rs
-43d1c5133f3ec0c3ae5c2ff4780565afff44bec500c64c1b1a338359f3097a94  ./std/src/rt.rs
+1b463d8bb8849cca93fd0c217378ebe14679e6099bef7ebde364994805a1c48f  ./std/src/rt.rs
 0184129bc9d951c493ee34400f14e6f90ad681f5afe468f6f36e09e601673291  ./std/src/sync/barrier.rs
 cf635f7b7a7ca14650db879e7ee1f660d7bd52e7d297e1958f62b85e55d1a9c9  ./std/src/sync/lazy_lock.rs
 4afb6b0cf6664ae2142e749971e66cd6f26b268c4db23af0e13fa36704ef3cf4  ./std/src/sync/mod.rs
@@ -1596,7 +1595,7 @@ c509f6e86d3c6bbb83d69aa227e0a7611b1647fa39b696095417da70ba3e17c6  ./std/src/sys/
 26f8929ccd60bd5d26c55d205ef9843e65cf4b640e4eb484952168baebe747b7  ./std/src/sys/env/sgx.rs
 688d19dcb2b0d22baa6b0d9bfc87ae18c179381693a407bdbb046f77adf4a0b3  ./std/src/sys/env/solid.rs
 53d7c5c0e987ff3fa67488265b04d67cea353735caab01031eb78e8d3d88f53a  ./std/src/sys/env/uefi.rs
-a18b933347cf6388ef769c1ec3347739e0da1011ebe820ce47301dc51b383310  ./std/src/sys/env/unix.rs
+7b7bfb062992815c5fd597375b8975241dde1b51d467b1107665c9c09e745fc5  ./std/src/sys/env/unix.rs
 98dfdc48510c03fa3cbab5886ff1f2fc7497c0caa362da44a7ae75936d116bb1  ./std/src/sys/env/unsupported.rs
 47e50cf800db1f2c0fc8f71617579425260fd6ab4c86634a73d47d5d1a2b98f4  ./std/src/sys/env/wasi.rs
 b15a41e11d7c7d86bbc065cc6df57fdf22ba69af8a8de04cbecb4ff531ae0640  ./std/src/sys/env/windows.rs
@@ -1616,7 +1615,7 @@ d33d8016204a82537df486293f1a74bfdc47352e9acde56fca79a450c4a9bc98  ./std/src/sys/
 9fb737e20f82b0a86296374336230b9d14026ecbe535c632c32eedd7c2b9784a  ./std/src/sys/fs/motor.rs
 e87a3f828c16599b7483f509a609e7b70de982cb57b693eb054a999a62472a63  ./std/src/sys/fs/solid.rs
 112d676aecd3127c2c42ca00fad78f99c6ac0562cd699ab1b7b74fad2d179982  ./std/src/sys/fs/uefi.rs
-703f6b865cb4c9a090e54347398505fa208da06ef8859a14b0af1b8d1e01f115  ./std/src/sys/fs/unix.rs
+1c9463e398e077d093284364aeeffe816047b31904de2cd0ecdd8b7c9034d24d  ./std/src/sys/fs/unix.rs
 e73f406783a1d1715394aa9ab768f52d8591f4df31f6b0958b9f174472cc2e97  ./std/src/sys/fs/unix/dir.rs
 2a5e562490023a1bfb6c17a75fea9d7722825fcd462eb7e9665d4a0b009371e6  ./std/src/sys/fs/unix/tests.rs
 fe4a8d0ce2e9b4350ef754cb613ccd01bf66aa9ff751616da3f8221046fa433d  ./std/src/sys/fs/unsupported.rs
@@ -1655,10 +1654,10 @@ eded75aa20ecb3d72f74cdb2c8a7955bb790d126c044d7209c96e2092c2a07a3  ./std/src/sys/
 5ffb03b20e99adb3cde6052c7a929b715e109b1487c420792913542853e06fc2  ./std/src/sys/net/connection/motor.rs
 c3d9e37a98a513d5c45fb1356f5d02524b8b4f9c38fa5ae946b51e311d4f0ac4  ./std/src/sys/net/connection/sgx.rs
 f563bd57fa4c3811d5c22aaed559e1a2e869ec49b5742f1a8a0917aa7399dfb3  ./std/src/sys/net/connection/socket/hermit.rs
-fa491b5ed633903ab18ebebaf9e2747fba8e3c9e2e8eb23feceebd735a4f3a01  ./std/src/sys/net/connection/socket/mod.rs
+f357735a08342086420fbda12537cdf3ae2a2704bc5e5c6aae3ab267c5f5ae19  ./std/src/sys/net/connection/socket/mod.rs
 ac59bb4ff20ff10098b3c41420135bddbb700c8920c7728d018e8be1b34696f0  ./std/src/sys/net/connection/socket/solid.rs
 cd3e3db2db20f06c1c0f5f8e2690c08e1c691827fb3e6cfe7fbbfa5d5c333668  ./std/src/sys/net/connection/socket/tests.rs
-596be713cd34e9510e6a51b8053347814fe60ba6886ef2097a681582cf937dcc  ./std/src/sys/net/connection/socket/unix.rs
+b8ddebf3fbaf0e57a41a9aa88be9600afc62e020f1d535ad5cd31f143fe904ff  ./std/src/sys/net/connection/socket/unix.rs
 cd53ec669361ed642ba6a0cedc65cb550b0152dfeac92ee818152cdfd84b10ce  ./std/src/sys/net/connection/socket/windows.rs
 c51282d46a18b855d2ad893f55fcf0c6bc990b9545253aac5a39385f2a204db3  ./std/src/sys/net/connection/uefi/mod.rs
 e268a0d7cf7916182e9d5a490bfeb4b699cdd361ff2b838a9339fb419b58ff3a  ./std/src/sys/net/connection/uefi/tcp.rs
@@ -1812,7 +1811,7 @@ da58be83d8e01123bcac5016a9764db12f578d02ce6c49879cc148ab1216ef7a  ./std/src/sys/
 639a5f3c57588dcce848860f977f15afabddfacddca06b724312f07fcdb5ba53  ./std/src/sys/process/unix/mod.rs
 0804c6195ded9bc5810a3a97783d7e9102531e9144389432af0ca45297ce4ade  ./std/src/sys/process/unix/pidfd.rs
 406124ca86aa9f5c0915433ec1ccd42b6b3b2743fe46688ad01331ec3eca5934  ./std/src/sys/process/unix/pidfd/tests.rs
-d9af582fc8cd92f973e2d954195499081716a27d1467aa59de23d69e50204510  ./std/src/sys/process/unix/unix.rs
+d956e99acda3d55e2d2ced0798bf830a657753ddb4f4dd6b0914feed7b0fcfe6  ./std/src/sys/process/unix/unix.rs
 21f9e7a9e3c7677c03e829bbcaf841b40a19fb3be7fb33d63b32173895f22398  ./std/src/sys/process/unix/unix/tests.rs
 95f4f749478e83ec2f7c0f08d7a0c1ff2cc1dc9a757fcf4cb4bf4476c6f957a0  ./std/src/sys/process/unix/unsupported.rs
 c63ad554ef0cb06fd899750339cd514be6c03dc633072480980c235ee92893ce  ./std/src/sys/process/unix/unsupported/wait_status.rs
@@ -1822,19 +1821,17 @@ c63ad554ef0cb06fd899750339cd514be6c03dc633072480980c235ee92893ce  ./std/src/sys/
 f3b53c1788e31319e168e6a3cfbd4bfd570850674d177e6982bf0a3f52607944  ./std/src/sys/process/windows.rs
 f9c5b24101bf6c41a3abf9028325dd3dddecf4304546a9187d5c9f6ab94f57ca  ./std/src/sys/process/windows/child_pipe.rs
 da3ef3b3b774153074c095da8aa94a446f71480936a313775323781baef46e9a  ./std/src/sys/process/windows/tests.rs
-bfd1281732411602e8a7b824e4c61162f818a02d05fe567b644973a1caac45f3  ./std/src/sys/provider/caps.rs
 dfcc654ec9f72af5261cff1c60853f9651205bf0aac82f0f2a1f189138d6038d  ./std/src/sys/provider/derive.rs
 8bf84cbbdbc631d300bd82296e1c455dd92a73a5f8472996f6238b7b6bc8d080  ./std/src/sys/provider/given.rs
-4933d3a21fdbc686fe20990bdb363ee4c2b6260ed673f614b2a608427cb4ca22  ./std/src/sys/provider/grants_wire.rs
-c09020403cd619749b2d48bb1e6d8cc018882ff40a13ea92cad670e08040a391  ./std/src/sys/provider/mod.rs
-c4ff787ffa6c3e5bba67362e00baf447416ce04405539ba9aaf55a13ca7da328  ./std/src/sys/random/apple.rs
+a0f3e15bd7358a69b2e5aa069459fccebf80c23533dae7a6bb2a2b8bf420e55e  ./std/src/sys/provider/mod.rs
+b48fc91cff055a058bec92ee9c7d91ab8dc315fe827cb0a97e7913cf3c45b849  ./std/src/sys/random/apple.rs
 48e7fbe9a269a1b49648a9ea57b7c54bb19a9ffd655f0100263cc4a9977fc157  ./std/src/sys/random/arc4random.rs
 7564bfc08029504452ae0769adfddfaa402941a8fb59c153e75bdc62267b96cb  ./std/src/sys/random/espidf.rs
 e0f24ef83cbb26b0237c20487536d128a8af61fbe9066e35dd9b0a09acfb0337  ./std/src/sys/random/fuchsia.rs
 8d70fb4b15c1a83839fb90a9fe10a2db5eb1cee860b2cfff794b22b707c74f46  ./std/src/sys/random/getentropy.rs
 4dbc0ea38e494f0b953efc23bddc4533848dcf8d9c83cb0122ae49df8e3ffc29  ./std/src/sys/random/getrandom.rs
 9fa2ee3550335c22a7081114519d6761246e8474142a3e6e989ecfe032838b24  ./std/src/sys/random/hermit.rs
-fa5f55b47ac190fac6af6ed967be125a54781b7433b1b39c071f3229b72a11d9  ./std/src/sys/random/linux.rs
+1c51e952e1fc9497ba0e7ea692d90669703d28415f33d27d100afcebc2bf99b0  ./std/src/sys/random/linux.rs
 68936663e7754858d6ca5d4dd220527a4767dcda2ec2b4c2c7c72bb18f35c638  ./std/src/sys/random/mod.rs
 04e2300071c014348db59aa9d16d7a4eb1310429126c1a32ac2b0336187880c7  ./std/src/sys/random/motor.rs
 15fe3b873c4479f238490a520d61355d5f1ac149877959bcabacff8c9bbfd102  ./std/src/sys/random/redox.rs
@@ -1857,7 +1854,7 @@ cf25968a0804fe5935e6f12f7ce74e26f21ce8cbc4a3dfaf15313264e562ed4b  ./std/src/sys/
 28f4f48b96b940f1244085d5b1cbc1353fa96445a1cd3d64c2a32e1ca64c4be5  ./std/src/sys/stdio/teeos.rs
 abfc92dfc44b48b80324e68f7f0662fa22830392d53314f1ad02e03d0ae6fadf  ./std/src/sys/stdio/trusty.rs
 7645ae303ea5b4691e545d9383d87fb06c4a40080a71853c81ac019555754785  ./std/src/sys/stdio/uefi.rs
-c30d9cbb73358a1c783d8f55d00f04edf101f389ec462de3df6f61940d666d64  ./std/src/sys/stdio/unix.rs
+50e156984af5bc199c850cf3024e78a1624c020216d4c9ff931d80d5779134b4  ./std/src/sys/stdio/unix.rs
 068850eddd29ad9630ceeb0ce6226155f59d2a27cfffec4cedb7a310056d6be3  ./std/src/sys/stdio/unsupported.rs
 600acef7675ac89efe1aac7516453cf2cf7c8ccc570e6c057443d76858769f48  ./std/src/sys/stdio/vexos.rs
 b4c45e7ba79aa68d98fdb7b717fc8621dcc34f9436b6f77348dce66c16cf4e26  ./std/src/sys/stdio/windows.rs
@@ -1944,7 +1941,7 @@ ccac03254654ba4530316a62e876cfdc05f88e73d5c69ecf7d216155d188365b  ./std/src/sys/
 97c3b479dd4a8d607771ca7c99a7b5ef5278a3f59c9aadc260854b96d018a8c2  ./std/src/sys/time/sgx.rs
 3338f7c01bb5e8bb4c59c38ec0f917c8b974a399530e067d8fa85bb48967989e  ./std/src/sys/time/solid.rs
 92e982aa83c414e13fde913b7e98a04dbbd32048d44452d8c5a29cf8d2990dd6  ./std/src/sys/time/uefi.rs
-27e41cbbbbcf4acbfbe24c5694b53627e9bb00acd3835ea8bcedb3435cf17873  ./std/src/sys/time/unix.rs
+090e16d153bd597d1544d4a002b72b8bca5da1d7bf88815fb17e11eed2ae8201  ./std/src/sys/time/unix.rs
 e1022bb35359dfaffdb76c4b14d03360ed1ccf8e9b002a89aacec16249c3444a  ./std/src/sys/time/unsupported.rs
 64b47fa42466ee36058ddfb66650a4b0a6ec0a9638da8fc28742f73adcba2fca  ./std/src/sys/time/vexos.rs
 3e344b796c406f5446dc0d31bb7737302723f21b4c606ed2b30794731e9b53de  ./std/src/sys/time/windows.rs

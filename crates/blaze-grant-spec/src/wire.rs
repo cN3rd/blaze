@@ -1,9 +1,6 @@
 //! blaze: capability grants wire format (`__BLAZE_GRANTS`).
 //!
-//! The single home of the capability grants wire grammar. `library/std` uses it
-//! (`super::grants_wire`) to parse grants at process startup, and `blaze-cli` includes
-//! this exact same file via `#[path = "..."]` to encode `--grant` flags, so the two
-//! sides can never disagree.
+//! The CLI and launcher share this capability-grants wire grammar.
 //!
 //! Pure `core`-only: zero `std`, zero allocation, zero `unsafe`.
 //!

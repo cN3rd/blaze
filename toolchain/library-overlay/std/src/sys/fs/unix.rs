@@ -519,11 +519,6 @@ impl FileAttr {
         self.stat.st_size as u64
     }
     pub fn perm(&self) -> FilePermissions {
-        // blaze: WASI preview 1 carries no POSIX permission bits in `st_mode`, so `autocfg::new()`
-        // would falsely reject `OUT_DIR` as read-only; the sandbox enforces writes per syscall.
-        #[cfg(all(target_os = "wasi", target_arch = "wasm64"))]
-        return FilePermissions { mode: (self.stat.st_mode as mode_t) | 0o200 };
-        #[cfg(not(all(target_os = "wasi", target_arch = "wasm64")))]
         FilePermissions { mode: (self.stat.st_mode as mode_t) }
     }
 
@@ -1242,12 +1237,6 @@ impl File {
             | opts.get_access_mode()?
             | opts.get_creation_mode()?
             | (opts.custom_flags as c_int & !libc::O_ACCMODE);
-        #[cfg(unix)]
-        if let crate::sys::provider::caps::HookOutcome::Handled(res) =
-            crate::sys::provider::caps::fs_open_c(path, flags)
-        {
-            return res.map(|fd| File(FileDesc::from_inner(fd)));
-        }
         // The third argument of `open64` is documented to have type `mode_t`. On
         // some platforms (like macOS, where `open64` is actually `open`), `mode_t` is `u16`.
         // However, since this is a variadic function, C integer promotion rules mean that on
@@ -1740,10 +1729,7 @@ impl DirBuilder {
     }
 
     pub fn mkdir(&self, p: &Path) -> io::Result<()> {
-        run_path_with_cstr(p, &|p| {
-            crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Write)?;
-            cvt(unsafe { libc::mkdir(p.as_ptr(), self.mode) }).map(|_| ())
-        })
+        run_path_with_cstr(p, &|p| cvt(unsafe { libc::mkdir(p.as_ptr(), self.mode) }).map(|_| ()))
     }
 
     #[cfg(not(target_os = "wasi"))]
@@ -1887,10 +1873,7 @@ impl fmt::Debug for Mode {
 }
 
 pub fn readdir(path: &Path) -> io::Result<ReadDir> {
-    let ptr = run_path_with_cstr(path, &|p| {
-        crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Read)?;
-        unsafe { Ok(libc::opendir(p.as_ptr())) }
-    })?;
+    let ptr = run_path_with_cstr(path, &|p| unsafe { Ok(libc::opendir(p.as_ptr())) })?;
     if ptr.is_null() {
         Err(Error::last_os_error())
     } else {
@@ -1901,20 +1884,15 @@ pub fn readdir(path: &Path) -> io::Result<ReadDir> {
 }
 
 pub fn unlink(p: &CStr) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Write)?;
     cvt(unsafe { libc::unlink(p.as_ptr()) }).map(|_| ())
 }
 
 pub fn rename(old: &CStr, new: &CStr) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(old, crate::sys::provider::caps::FsOp::ReadWrite)?;
-    crate::sys::provider::caps::check_fs_c(new, crate::sys::provider::caps::FsOp::Write)?;
     cvt(unsafe { libc::rename(old.as_ptr(), new.as_ptr()) }).map(|_| ())
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn rename_noreplace(old: &CStr, new: &CStr) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(old, crate::sys::provider::caps::FsOp::ReadWrite)?;
-    crate::sys::provider::caps::check_fs_c(new, crate::sys::provider::caps::FsOp::Write)?;
     syscall!(
         fn renameat2(
             olddirfd: c_int,
@@ -1949,8 +1927,6 @@ pub fn rename_noreplace(old: &CStr, new: &CStr) -> io::Result<()> {
 
 #[cfg(target_vendor = "apple")]
 pub fn rename_noreplace(old: &CStr, new: &CStr) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(old, crate::sys::provider::caps::FsOp::ReadWrite)?;
-    crate::sys::provider::caps::check_fs_c(new, crate::sys::provider::caps::FsOp::Write)?;
     let res = cvt(unsafe { libc::renamex_np(old.as_ptr(), new.as_ptr(), libc::RENAME_EXCL) });
     match res {
         Ok(_) => Ok(()),
@@ -1969,7 +1945,6 @@ pub fn rename_noreplace(old: &CStr, new: &CStr) -> io::Result<()> {
 }
 
 pub fn set_perm(p: &CStr, perm: FilePermissions) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Write)?;
     cvt_r(|| unsafe { libc::chmod(p.as_ptr(), perm.mode) }).map(|_| ())
 }
 
@@ -1982,7 +1957,6 @@ pub fn set_perm_nofollow(_p: &CStr, _perm: FilePermissions) -> io::Result<()> {
 
 #[cfg(not(target_os = "vxworks"))]
 pub fn set_perm_nofollow(p: &CStr, perm: FilePermissions) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Write)?;
     /// Helper function for fallback open with `O_NOFOLLOW` + `fchmod` behavior. This will
     /// successfully change the permissions of non-symlinks and fail when there's a symlink.
     #[inline]
@@ -2062,12 +2036,10 @@ pub fn set_perm_nofollow(p: &CStr, perm: FilePermissions) -> io::Result<()> {
 }
 
 pub fn rmdir(p: &CStr) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Write)?;
     cvt(unsafe { libc::rmdir(p.as_ptr()) }).map(|_| ())
 }
 
 pub fn readlink(c_path: &CStr) -> io::Result<PathBuf> {
-    crate::sys::provider::caps::check_fs_c(c_path, crate::sys::provider::caps::FsOp::Read)?;
     let p = c_path.as_ptr();
 
     let mut buf = Vec::with_capacity(256);
@@ -2094,13 +2066,10 @@ pub fn readlink(c_path: &CStr) -> io::Result<PathBuf> {
 }
 
 pub fn symlink(original: &CStr, link: &CStr) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(link, crate::sys::provider::caps::FsOp::Write)?;
     cvt(unsafe { libc::symlink(original.as_ptr(), link.as_ptr()) }).map(|_| ())
 }
 
 pub fn link(original: &CStr, link: &CStr) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(original, crate::sys::provider::caps::FsOp::Read)?;
-    crate::sys::provider::caps::check_fs_c(link, crate::sys::provider::caps::FsOp::Write)?;
     cfg_select! {
         any(
             // VxWorks, Redox and ESP-IDF lack `linkat`, so use `link` instead.
@@ -2130,7 +2099,6 @@ pub fn link(original: &CStr, link: &CStr) -> io::Result<()> {
 }
 
 pub fn stat(p: &CStr) -> io::Result<FileAttr> {
-    crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Read)?;
     cfg_has_statx! {
         if let Some(ret) = unsafe { try_statx(
             libc::AT_FDCWD,
@@ -2148,7 +2116,6 @@ pub fn stat(p: &CStr) -> io::Result<FileAttr> {
 }
 
 pub fn lstat(p: &CStr) -> io::Result<FileAttr> {
-    crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Read)?;
     cfg_has_statx! {
         if let Some(ret) = unsafe { try_statx(
             libc::AT_FDCWD,
@@ -2166,7 +2133,6 @@ pub fn lstat(p: &CStr) -> io::Result<FileAttr> {
 }
 
 pub fn canonicalize(path: &CStr) -> io::Result<PathBuf> {
-    crate::sys::provider::caps::check_fs_c(path, crate::sys::provider::caps::FsOp::Read)?;
     let r = unsafe { libc::realpath(path.as_ptr(), ptr::null_mut()) };
     if r.is_null() {
         return Err(io::Error::last_os_error());
@@ -2196,7 +2162,6 @@ fn open_from(from: &Path) -> io::Result<(crate::fs::File, crate::fs::Metadata)> 
 }
 
 fn set_times_impl(p: &CStr, times: FileTimes, follow_symlinks: bool) -> io::Result<()> {
-    crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Write)?;
     cfg_select! {
         any(
             target_os = "redox",
@@ -2418,7 +2383,6 @@ pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
     let (reader, reader_metadata) = open_from(from)?;
 
     let clonefile_result = run_path_with_cstr(to, &|to| {
-        crate::sys::provider::caps::check_fs_c(to, crate::sys::provider::caps::FsOp::Write)?;
         cvt(unsafe { libc::fclonefileat(reader.as_raw_fd(), libc::AT_FDCWD, to.as_ptr(), 0) })
     });
     match clonefile_result {
@@ -2464,7 +2428,6 @@ pub fn copy(from: &Path, to: &Path) -> io::Result<u64> {
 #[cfg(not(target_os = "wasi"))]
 pub fn chown(path: &Path, uid: u32, gid: u32) -> io::Result<()> {
     run_path_with_cstr(path, &|path| {
-        crate::sys::provider::caps::check_fs_c(path, crate::sys::provider::caps::FsOp::Write)?;
         cvt(unsafe { libc::chown(path.as_ptr(), uid as libc::uid_t, gid as libc::gid_t) })
             .map(|_| ())
     })
@@ -2479,7 +2442,6 @@ pub fn fchown(fd: c_int, uid: u32, gid: u32) -> io::Result<()> {
 #[cfg(not(any(target_os = "vxworks", target_os = "wasi")))]
 pub fn lchown(path: &Path, uid: u32, gid: u32) -> io::Result<()> {
     run_path_with_cstr(path, &|path| {
-        crate::sys::provider::caps::check_fs_c(path, crate::sys::provider::caps::FsOp::Write)?;
         cvt(unsafe { libc::lchown(path.as_ptr(), uid as libc::uid_t, gid as libc::gid_t) })
             .map(|_| ())
     })
@@ -2493,10 +2455,7 @@ pub fn lchown(path: &Path, uid: u32, gid: u32) -> io::Result<()> {
 
 #[cfg(not(any(target_os = "fuchsia", target_os = "vxworks", target_os = "wasi")))]
 pub fn chroot(dir: &Path) -> io::Result<()> {
-    run_path_with_cstr(dir, &|dir| {
-        crate::sys::provider::caps::check_fs_c(dir, crate::sys::provider::caps::FsOp::Write)?;
-        cvt(unsafe { libc::chroot(dir.as_ptr()) }).map(|_| ())
-    })
+    run_path_with_cstr(dir, &|dir| cvt(unsafe { libc::chroot(dir.as_ptr()) }).map(|_| ()))
 }
 
 #[cfg(target_os = "vxworks")]
@@ -2508,7 +2467,6 @@ pub fn chroot(dir: &Path) -> io::Result<()> {
 #[cfg(not(target_os = "wasi"))]
 pub fn mkfifo(path: &Path, mode: u32) -> io::Result<()> {
     run_path_with_cstr(path, &|path| {
-        crate::sys::provider::caps::check_fs_c(path, crate::sys::provider::caps::FsOp::Write)?;
         cvt(unsafe { libc::mkfifo(path.as_ptr(), mode.try_into().unwrap()) }).map(|_| ())
     })
 }
@@ -2690,7 +2648,6 @@ mod remove_dir_impl {
     }
 
     fn remove_dir_all_modern(p: &CStr) -> io::Result<()> {
-        crate::sys::provider::caps::check_fs_c(p, crate::sys::provider::caps::FsOp::Write)?;
         // We cannot just call remove_dir_all_recursive() here because that would not delete a passed
         // symlink. No need to worry about races, because remove_dir_all_recursive() does not recurse
         // into symlinks.

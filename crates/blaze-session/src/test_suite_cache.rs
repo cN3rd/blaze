@@ -1853,11 +1853,6 @@ impl<'h> SuiteCache<'h> {
                 record.module(key)
             })
         };
-        if self.names.records.name_of(lib) == Some("environ")
-            && module_is(lib, &["std", "sys", "env", "unix"])?
-        {
-            return Ok(StdPurityGrant::StdEnvEnviron);
-        }
         if let Some((owner, member)) = self.names.records.member_owner(lib) {
             if matches!(member, "write" | "write_vectored")
                 && module_is(owner, &["std", "sys", "fd", "unix"])?
