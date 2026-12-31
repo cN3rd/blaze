@@ -864,21 +864,7 @@ fn write_sanitized_tab_field(text: &str, out: &mut impl Write) -> fmt::Result {
 }
 
 fn write_json_string(text: &str, out: &mut impl Write) -> fmt::Result {
-    out.write_char('"')?;
-    for ch in text.chars() {
-        match ch {
-            '"' => out.write_str("\\\"")?,
-            '\\' => out.write_str("\\\\")?,
-            '\n' => out.write_str("\\n")?,
-            '\r' => out.write_str("\\r")?,
-            '\t' => out.write_str("\\t")?,
-            c if u32::from(c) < 0x20 => {
-                write!(out, "\\u{:04x}", u32::from(c))?;
-            }
-            other => out.write_char(other)?,
-        }
-    }
-    out.write_char('"')
+    out.write_str(&serde_json::to_string(text).map_err(|_| fmt::Error)?)
 }
 
 // ---------------------------------------------------------------------------

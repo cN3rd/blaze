@@ -882,21 +882,7 @@ fn is_rfc8259_json_int(s: &str) -> bool {
 }
 
 fn write_json_str(s: &str, out: &mut impl fmt::Write) -> fmt::Result {
-    out.write_char('"')?;
-    for ch in s.chars() {
-        match ch {
-            '"' => out.write_str("\\\"")?,
-            '\\' => out.write_str("\\\\")?,
-            '\x08' => out.write_str("\\b")?,
-            '\x0C' => out.write_str("\\f")?,
-            '\n' => out.write_str("\\n")?,
-            '\r' => out.write_str("\\r")?,
-            '\t' => out.write_str("\\t")?,
-            c if u32::from(c) < 0x20 => write!(out, "\\u{:04x}", u32::from(c))?,
-            other => out.write_char(other)?,
-        }
-    }
-    out.write_char('"')
+    out.write_str(&serde_json::to_string(s).map_err(|_| fmt::Error)?)
 }
 
 #[cfg(test)]

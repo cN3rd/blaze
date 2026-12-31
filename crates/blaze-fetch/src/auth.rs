@@ -1267,33 +1267,7 @@ pub fn encode_credential_request_in(
 }
 
 fn write_json_str(s: &str, out: &mut String) {
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => {
-                write!(out, "{}", "\\\"").expect("writing formatted text");
-            }
-            '\\' => {
-                write!(out, "{}", "\\\\").expect("writing formatted text");
-            }
-            '\n' => {
-                write!(out, "{}", "\\n").expect("writing formatted text");
-            }
-            '\r' => {
-                write!(out, "{}", "\\r").expect("writing formatted text");
-            }
-            '\t' => {
-                write!(out, "{}", "\\t").expect("writing formatted text");
-            }
-            c if u32::from(c) < 0x20 => {
-                write!(out, "\\u{:04X}", u32::from(c)).expect("writing formatted text");
-            }
-            c => {
-                out.push(c);
-            }
-        }
-    }
-    out.push('"');
+    out.push_str(&serde_json::to_string(s).expect("string serialization cannot fail"));
 }
 
 /// Parses a Cargo credential-process v1 JSON response from `stdout` without ever echoing raw

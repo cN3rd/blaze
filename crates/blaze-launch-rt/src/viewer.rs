@@ -1267,25 +1267,6 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
 
-fn escape_json(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str(r#"\""#),
-            '\\' => out.push_str(r"\\"),
-            '\n' => out.push_str(r"\n"),
-            '\r' => out.push_str(r"\r"),
-            '\t' => out.push_str(r"\t"),
-            c if u32::from(c) < 0x20 => {
-                // Formatting primitive values into String cannot return fmt::Error.
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out
-}
-
 /// Appends live host CPU, cache, memory and NUMA topology to the response.
 pub fn host_topology_json(out: &mut String) {
     #[cfg(target_os = "macos")]
@@ -1353,8 +1334,8 @@ pub fn host_topology_json(out: &mut String) {
         write_fmt(
             out,
             format_args!(
-                r#"{{"arch":"aarch64","os":"macos","brand":"{}","ncpu":{ncpu},"p_cores":{p_cores},"e_cores":{e_cores},"numa_nodes":1,"l1d_bytes":{l1d},"l2_bytes":{l2},"mem_bytes":{mem}}}"#,
-                escape_json(&brand),
+                r#"{{"arch":"aarch64","os":"macos","brand":{},"ncpu":{ncpu},"p_cores":{p_cores},"e_cores":{e_cores},"numa_nodes":1,"l1d_bytes":{l1d},"l2_bytes":{l2},"mem_bytes":{mem}}}"#,
+                serde_json::to_string(&brand).expect("string serialization"),
             ),
         );
     }
@@ -1434,8 +1415,10 @@ fn read_source_snippet_json(query: &str) -> Option<String> {
     }
     let bytes = read_bounded(path, 512 * 1024).ok()?;
     let content = core::str::from_utf8(bytes.as_slice()).ok()?;
-    let mut out =
-        format!(r#"{{"file":"{}","line":{line},"full":true,"lines":["#, escape_json(&path_str));
+    let mut out = format!(
+        r#"{{"file":{},"line":{line},"full":true,"lines":["#,
+        serde_json::to_string(&path_str).ok()?
+    );
     let mut first = true;
     for (idx, text) in content.lines().take(2500).enumerate() {
         let ln = idx + 1;
@@ -1444,7 +1427,7 @@ fn read_source_snippet_json(query: &str) -> Option<String> {
         }
         first = false;
         // Formatting primitive values into String cannot return fmt::Error.
-        let _ = write!(out, r#"{{"n":{ln},"text":"{}"}}"#, escape_json(text));
+        let _ = write!(out, r#"{{"n":{ln},"text":{}}}"#, serde_json::to_string(text).ok()?);
     }
     out.push_str("]}");
     Some(out)

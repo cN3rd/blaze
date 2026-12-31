@@ -17,6 +17,7 @@ doctest = false
 [dependencies]
 # `ItemKey`: what an item is in the arena's item column (`Def` is a row of it).
 blaze-ids.workspace = true
+serde_json = { workspace = true, default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 arrayvec.workspace = true

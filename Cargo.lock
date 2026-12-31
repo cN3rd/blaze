@@ -765,6 +765,7 @@ dependencies = [
  "memmap2",
  "parking_lot 0.13.0",
  "rustix",
+ "serde_json",
  "sha1",
  "tempfile",
  "windows-sys 0.61.2",
@@ -1234,6 +1235,7 @@ dependencies = [
  "arrayvec",
  "blaze-ids",
  "blaze-sim",
+ "serde_json",
 ]
 
 [[package]]

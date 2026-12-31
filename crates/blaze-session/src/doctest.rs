@@ -1804,12 +1804,10 @@ fn report_case_failed(
     match format {
         Format::Text => writeln!(out, "FAILED doctest {name}: {reason}").map_err(CliError::Out),
         Format::Json => {
-            let escaped = json_escape(reason);
-            writeln!(
-                out,
-                "{{\"event\":\"doctest_failed\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}"
-            )
-            .map_err(CliError::Out)
+            let escaped = serde_json::to_string(reason).expect("string serialization");
+            let name = serde_json::to_string(name).expect("string serialization");
+            writeln!(out, "{{\"event\":\"doctest_failed\",\"path\":{name},\"reason\":{escaped}}}")
+                .map_err(CliError::Out)
         }
     }
 }
@@ -1823,12 +1821,10 @@ fn report_case_not_run(
     match format {
         Format::Text => writeln!(out, "NOT RUN doctest {name}: {reason}").map_err(CliError::Out),
         Format::Json => {
-            let escaped = json_escape(reason);
-            writeln!(
-                out,
-                "{{\"event\":\"doctest_not_run\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}"
-            )
-            .map_err(CliError::Out)
+            let escaped = serde_json::to_string(reason).expect("string serialization");
+            let name = serde_json::to_string(name).expect("string serialization");
+            writeln!(out, "{{\"event\":\"doctest_not_run\",\"path\":{name},\"reason\":{escaped}}}")
+                .map_err(CliError::Out)
         }
     }
 }
@@ -1868,25 +1864,6 @@ fn report_summary(
             )
             .map_err(CliError::Out),
     }
-}
-
-fn json_escape(input: &str) -> std::string::String {
-    let mut out = std::string::String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => {
-                std::fmt::write(&mut out, format_args!("\\u{:04x}", u32::from(c)))
-                    .expect("formatting into a String");
-            }
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@ doctest = false
 
 # On `std`, not bstd: blaze-launch's src/lib.rs says why and when that changes.
 [dependencies]
+serde_json.workspace = true
 arrayvec.workspace = true
 parking_lot.workspace = true
 blaze-launch.workspace = true
