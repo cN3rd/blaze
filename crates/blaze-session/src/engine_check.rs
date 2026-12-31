@@ -1857,7 +1857,6 @@ fn edge_at<R>(
         linux_sysroot: Ok(None),
         linux_sysroot_env,
         exe_dir,
-        lan_peer: crate::fetch::LanPeerConfig::from_env(var("BLAZE_NO_LAN_PEER")?),
         shelf_mode,
         target,
         target_given,
@@ -4194,7 +4193,6 @@ pub(crate) fn open_pinned_standing<R>(
         "NIX_CFLAGS_COMPILE",
         "NIX_LDFLAGS",
         "BLAZE_SYSROOT_AARCH64_APPLE_DARWIN",
-        "BLAZE_NO_LAN_PEER",
     ]
     .into_iter()
     .map(|name| Ok((name, crate::env_var(name)?)))
@@ -4277,7 +4275,6 @@ pub(crate) fn open_pinned_standing<R>(
         linux_sysroot: Ok(None),
         linux_sysroot_env,
         exe_dir: exe_dir.as_ref().map(|dir| dir.as_str()).map_err(|why| *why),
-        lan_peer: crate::fetch::LanPeerConfig::from_env(var("BLAZE_NO_LAN_PEER")?),
         shelf_mode,
         target: pinned_target,
         target_given: false,
@@ -6072,7 +6069,6 @@ pub(crate) struct Place<'f> {
     pub(crate) linux_sysroot: Result<Option<crate::sdk::ResolvedLinuxHost<'f>>, &'f str>,
     pub(crate) linux_sysroot_env: crate::sdk::LinuxSysrootEnv<'f>,
     pub(crate) exe_dir: Result<&'f str, crate::fetch::ExeDirWhy>,
-    pub(crate) lan_peer: crate::fetch::LanPeerConfig,
     pub(crate) shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
     pub(crate) target: crate::graph::TargetTriple,
     pub(crate) target_given: bool,
@@ -6103,7 +6099,6 @@ impl<'f> Place<'f> {
             linux_sysroot: self.linux_sysroot,
             linux_sysroot_env: self.linux_sysroot_env,
             exe_dir: self.exe_dir,
-            lan_peer: self.lan_peer,
             shelf_mode: self.shelf_mode,
             target: self.target,
             target_given: self.target_given,
@@ -21128,7 +21123,6 @@ mod r4_tests {
                 linux_sysroot: Ok(None),
                 linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
                 exe_dir: Err(crate::fetch::ExeDirWhy::NotRead),
-                lan_peer: crate::fetch::LanPeerConfig::DISABLED,
                 shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
                 target: crate::graph::TargetTriple::host()
                     .unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin),
