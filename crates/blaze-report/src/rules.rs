@@ -95,13 +95,3 @@ pub fn find(id: &str) -> Option<&'static Rule> {
     let at = RULES.binary_search_by(|rule| rule.id.cmp(id)).ok()?;
     RULES.get(at)
 }
-
-/// `rule` as `blaze explain` prints it: its id and title, then its long text.
-pub fn explain_into(out: &mut String, rule: &Rule) {
-    out.push_str(rule.id);
-    out.push_str(": ");
-    out.push_str(rule.title);
-    out.push_str("\n\n");
-    out.push_str(rule.text);
-    out.push('\n');
-}

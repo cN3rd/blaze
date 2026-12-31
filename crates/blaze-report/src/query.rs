@@ -92,11 +92,6 @@ pub fn each(finding: &Finding<'_>, out: &mut dyn fmt::Write) -> Result<(), SayEr
     finding.words(out)
 }
 
-/// Whether the default view draws `kind` a line a finding (`--each` draws every kind so).
-pub fn drawn_alone(kind: Kind) -> bool {
-    kind != Kind::Grouped
-}
-
 /// The tally of a command's findings by what they make the exit status.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Counts {

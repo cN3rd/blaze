@@ -380,12 +380,8 @@ pub fn render_into(out: &mut dyn Output, input: &Input<'_>, caps: Caps) -> Resul
     Ok(())
 }
 
-/// Append the evidence beneath a frame, in the order supplied by its producer.
-pub fn render_witness(out: &mut String, steps: &[WitnessStepRef<'_>], caps: Caps) {
-    render_witness_into(out, steps, caps);
-}
-
 /// Draw one unwrapped line per step in pipes. On a terminal, wrap under the tree branch.
+#[cfg(test)]
 pub fn render_witness_into(out: &mut impl Output, steps: &[WitnessStepRef<'_>], caps: Caps) {
     let mut pen = Pen::new(out, if caps.form == Form::Lines { Caps::LINES } else { caps });
     if caps.form == Form::Lines {
@@ -422,6 +418,7 @@ pub fn render_witness_into(out: &mut impl Output, steps: &[WitnessStepRef<'_>], 
     }
 }
 
+#[cfg(test)]
 fn witness_line(pen: &mut Pen<'_>, step: &WitnessStepRef<'_>) {
     pen.safe(Style::BOLD, step.kind.prefix());
     pen.put(Style::PLAIN, ": ", 2);

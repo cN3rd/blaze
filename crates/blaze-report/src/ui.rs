@@ -283,46 +283,6 @@ impl Theme {
         out
     }
 
-    /// Renders a crisp, low-noise run summary footer (`blaze run · 106 compiled · 0 cached · 4.02 s`).
-    pub fn run_footer(
-        &self,
-        command: &str,
-        compiled: usize,
-        cached: usize,
-        unkeyed: usize,
-        duration_ns: Option<u64>,
-    ) -> String {
-        let dot = self.paint(Token::Dim, "·");
-        let mut parts = Vec::new();
-        parts.push(self.paint(Token::Success, command));
-        if compiled > 0 {
-            parts.push(format!(
-                "{} {}",
-                self.paint(Token::Number, &fmt_count(u64::try_from(compiled).unwrap_or(u64::MAX))),
-                self.paint(Token::Dim, "compiled")
-            ));
-        }
-        if cached > 0 || compiled == 0 {
-            parts.push(format!(
-                "{} {}",
-                self.paint(Token::Cached, &fmt_count(u64::try_from(cached).unwrap_or(u64::MAX))),
-                self.paint(Token::Dim, "cached")
-            ));
-        }
-        if unkeyed > 0 {
-            parts.push(format!(
-                "{} {}",
-                self.paint(Token::Warning, &fmt_count(u64::try_from(unkeyed).unwrap_or(u64::MAX))),
-                self.paint(Token::Dim, "unkeyed")
-            ));
-        }
-        if let Some(ns) = duration_ns {
-            parts.push(self.paint(Token::Dim, &fmt_duration_ns(ns)));
-        }
-        let sep = format!(" {dot} ");
-        format!("  {}", parts.join(&sep))
-    }
-
     fn cell<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
         if self.depth == Depth::None { safe(text) } else { decorated(text, false) }
     }

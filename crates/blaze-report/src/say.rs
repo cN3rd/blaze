@@ -7,7 +7,7 @@
 //! ```
 //!
 //! [`Part::span`] gives each part its role. Static strings are prose. Use [`Words`] for
-//! runtime prose and [`Code`], [`Cmd`], [`At`], [`Pkg`], [`Count`], `Duration` or [`Strong`]
+//! runtime prose and [`Code`], [`Cmd`], [`At`], [`Count`], `Duration` or [`Strong`]
 //! for typed values. A terminal styles commands, a pipe gets backticks and JSON carries
 //! the role.
 
@@ -41,8 +41,6 @@ pub struct Code<'a>(pub &'a str);
 pub struct Cmd<'a>(pub &'a str);
 /// A file or directory.
 pub struct At<'a>(pub &'a str);
-/// A package by its name.
-pub struct Pkg<'a>(pub &'a str);
 /// A count.
 pub struct Count(pub u64);
 /// What the line is about, said with weight.
@@ -69,12 +67,6 @@ impl Part for Cmd<'_> {
 impl Part for At<'_> {
     fn span(self) -> Span {
         Span::Path(self.0.to_owned()) // alloc: as above
-    }
-}
-
-impl Part for Pkg<'_> {
-    fn span(self) -> Span {
-        Span::Package { name: self.0.to_owned(), version: None } // alloc: as above
     }
 }
 

@@ -6,15 +6,6 @@ use std::vec::Vec;
 
 use super::{Caps, Colour, Form, frame_size, index_of};
 
-/// How a cell is underlined.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
-pub(crate) enum Under {
-    #[default]
-    None,
-    Single,
-    Curly,
-}
-
 /// A cell's look: an index into the terminal's own 16 colours or a 24-bit colour (the
 /// literals' tint, truecolor only), weight, slant and lines.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -27,8 +18,6 @@ pub(crate) struct Style {
     pub(crate) italic: bool,
     pub(crate) strike: bool,
     pub(crate) inverse: bool,
-    pub(crate) under: Under,
-    pub(crate) under_colour: Option<u8>,
 }
 
 impl Style {
@@ -40,8 +29,6 @@ impl Style {
         italic: false,
         strike: false,
         inverse: false,
-        under: Under::None,
-        under_colour: None,
     };
     pub(crate) const DIM: Style = Style { dim: true, ..Style::PLAIN };
     pub(crate) const BOLD: Style = Style { bold: true, ..Style::PLAIN };
@@ -235,22 +222,6 @@ impl<'o> Pen<'o> {
             self.out.write_str(";").unwrap();
             write!(self.out, "{}", code).unwrap();
         }
-        match style.under {
-            Under::None => {}
-            Under::Curly if self.caps.curly => {
-                self.out.write_str(";4:3").unwrap();
-            }
-            Under::Single | Under::Curly => {
-                self.out.write_str(";4").unwrap();
-            }
-        }
-        let underlined = style.under != Under::None;
-        if let (Some(colour), true, true) =
-            (style.under_colour, self.caps.underline_colour, underlined)
-        {
-            self.out.write_str(";58;5;").unwrap();
-            write!(self.out, "{}", colour).unwrap();
-        }
         self.out.write_str("m").unwrap();
     }
 
@@ -397,7 +368,7 @@ impl<'o> Pen<'o> {
             return;
         }
         let now = self.now;
-        if now.under != Under::None || now.inverse || now.strike {
+        if now.inverse || now.strike {
             self.style(Style::PLAIN);
         }
         for _ in 0..n {

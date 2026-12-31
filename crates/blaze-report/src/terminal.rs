@@ -418,20 +418,6 @@ pub enum Progress {
     Paused(u8),
 }
 
-/// Encode OSC 9;4 without allocation, doubling the inner ESC for tmux passthrough.
-/// Clear and indeterminate states have no percentage field.
-pub fn write_osc_progress(
-    out: &mut dyn core::fmt::Write,
-    progress: Progress,
-    enabled: bool,
-    tmux: bool,
-) -> core::fmt::Result {
-    if !enabled {
-        return Ok(());
-    }
-    out.write_str(progress_sequence(progress, tmux).as_str())
-}
-
 // At most 12 bytes for OSC 9;4 and 10 more for the tmux envelope.
 fn progress_sequence(progress: Progress, tmux: bool) -> String {
     use core::fmt::Write;
