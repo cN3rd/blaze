@@ -1,2 +1,0 @@
-compiler-builtins/ci/ci-util.py
-compiler-builtins/etc/update-api-list.py

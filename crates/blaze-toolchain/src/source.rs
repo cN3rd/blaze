@@ -1,4 +1,4 @@
-//! Materialize the pinned Rust library from verified rust-src and Blaze's small overlay.
+//! Resolve the pinned, unmodified rust-src library.
 //! Used by the cutter and tests that exercise the pinned library.
 
 use sha2::{Digest, Sha256};
@@ -12,14 +12,9 @@ use std::{format, string::String, vec, vec::Vec};
 const PIN: &str = include_str!("../../../toolchain/UPSTREAM");
 const FILES: &str = include_str!("../../../toolchain/rust-src.sha256");
 const VENDOR_FILES: &str = include_str!("../../../toolchain/vendor.sha256");
-const PATCHED_FILES: &str = include_str!("../../../toolchain/patched.sha256");
-const OVERLAY_FILES: &str = include_str!("../../../toolchain/overlay.sha256");
 const BRIDGE_FILES: &str = include_str!("../../../toolchain/bridge.sha256");
 const PRISTINE_EXEC: &str = include_str!("../../../toolchain/executable-files.txt");
-const PATCHED_EXEC: &str = include_str!("../../../toolchain/patched-executable-files.txt");
 const VENDOR_CONFIG: &str = include_str!("../../../toolchain/vendor-config.toml");
-const OVERLAY: &str = "toolchain/library-overlay";
-const REMOVED: &str = include_str!("../../../toolchain/library-remove.txt");
 #[cfg(feature = "fetch")]
 const MAX_ARCHIVE: u64 = 128 << 20;
 #[cfg(feature = "fetch")]
@@ -116,11 +111,17 @@ fn verify_inventory(root: &Path, manifest: &str, ignored: &[&str]) -> Result<(),
 
 fn verify_pristine(root: &Path) -> Result<(), String> {
     verify_inventory(root, FILES, &["vendor", ".cargo"])?;
-    verify_modes(root, PRISTINE_EXEC)
+    verify_modes(root, PRISTINE_EXEC)?;
+    verify_inventory(&root.join("vendor"), VENDOR_FILES, &[])?;
+    let config = root.join(".cargo/config.toml");
+    if fs::read_to_string(&config).map_err(|err| error(&config, err))? != VENDOR_CONFIG {
+        return Err(format!("{}: pinned vendor config differs", config.display()));
+    }
+    Ok(())
 }
 
 pub fn pinned_executable(path: &str) -> bool {
-    PATCHED_EXEC.lines().any(|entry| entry == path)
+    PRISTINE_EXEC.lines().any(|entry| entry == path)
 }
 
 fn verify_modes(root: &Path, expected: &str) -> Result<(), String> {
@@ -163,29 +164,14 @@ fn hex_digest(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
-    for rel in files_under(from)? {
-        let src = from.join(&rel);
-        let dst = to.join(&rel);
-        let parent = dst.parent().ok_or_else(|| error(&dst, "missing parent"))?;
-        fs::create_dir_all(parent).map_err(|err| error(parent, err))?;
-        fs::copy(&src, &dst).map_err(|err| error(&src, err))?;
-    }
-    Ok(())
-}
-
-fn verify_checkout(tree: &Path, patched: &Path) -> Result<(), String> {
+fn verify_checkout(tree: &Path, library: &Path) -> Result<(), String> {
     for (name, compiled) in [
         ("UPSTREAM", PIN),
         ("rust-src.sha256", FILES),
         ("vendor.sha256", VENDOR_FILES),
         ("vendor-config.toml", VENDOR_CONFIG),
-        ("patched.sha256", PATCHED_FILES),
-        ("overlay.sha256", OVERLAY_FILES),
         ("bridge.sha256", BRIDGE_FILES),
         ("executable-files.txt", PRISTINE_EXEC),
-        ("patched-executable-files.txt", PATCHED_EXEC),
-        ("library-remove.txt", REMOVED),
     ] {
         let path = tree.join("toolchain").join(name);
         let disk = fs::read_to_string(&path).map_err(|err| error(&path, err))?;
@@ -193,46 +179,16 @@ fn verify_checkout(tree: &Path, patched: &Path) -> Result<(), String> {
             return Err(format!("{} changed since this Blaze binary was built", path.display()));
         }
     }
-    let overlay = tree.join(OVERLAY);
-    verify_inventory(&overlay, OVERLAY_FILES, &[])?;
-    for rel in files_under(&overlay)? {
-        let source = overlay.join(&rel);
-        let destination = patched.join(&rel);
-        let source_hash = hex_digest(&source)?;
-        let patched_hash = hex_digest(&destination)?;
-        if source_hash != patched_hash {
+    let bridge = tree.join("toolchain/bridge");
+    verify_inventory(&bridge, BRIDGE_FILES, &[])?;
+    for rel in files_under(&bridge)? {
+        let source = bridge.join(&rel);
+        let destination = library.join("proc_macro/src/bridge").join(&rel);
+        if hex_digest(&source)? != hex_digest(&destination)? {
             return Err(format!(
-                "{}: checked-out overlay differs from the cached patched rust-src",
+                "{}: compile-time proc-macro bridge differs from the pinned rust-src",
                 source.display()
             ));
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let source_mode =
-                fs::metadata(&source).map_err(|err| error(&source, err))?.permissions().mode();
-            if (source_mode & 0o111 != 0)
-                != pinned_executable(
-                    rel.to_str().ok_or_else(|| error(&source, "non-UTF-8 source name"))?,
-                )
-            {
-                return Err(format!(
-                    "{}: executable mode differs from the pinned overlay",
-                    source.display()
-                ));
-            }
-        }
-        let bridge = tree.join("toolchain/bridge");
-        verify_inventory(&bridge, BRIDGE_FILES, &[])?;
-        for rel in files_under(&bridge)? {
-            let source = bridge.join(&rel);
-            let destination = patched.join("proc_macro/src/bridge").join(&rel);
-            if hex_digest(&source)? != hex_digest(&destination)? {
-                return Err(format!(
-                    "{}: compile-time proc-macro bridge differs from the pinned rust-src",
-                    source.display()
-                ));
-            }
         }
     }
     Ok(())
@@ -266,7 +222,6 @@ fn rustup_library(nightly: &str) -> Result<Option<PathBuf>, String> {
         let dir = entry.path().join("lib/rustlib/src/rust/library");
         if dir.is_dir() {
             verify_pristine(&dir)?;
-            verify_inventory(&dir.join("vendor"), VENDOR_FILES, &[])?;
             return Ok(Some(dir));
         }
     }
@@ -327,8 +282,7 @@ fn download(url: &str, checksum: &str, dest: &Path) -> Result<(), String> {
             return Err(format!("{}: unsupported rust-src archive entry type", path.display()));
         }
     }
-    verify_pristine(dest)?;
-    verify_inventory(&dest.join("vendor"), VENDOR_FILES, &[])
+    verify_pristine(dest)
 }
 
 #[cfg(not(feature = "fetch"))]
@@ -338,7 +292,7 @@ fn download(_url: &str, _checksum: &str, _dest: &Path) -> Result<(), String> {
     ))
 }
 
-/// Resolve one verified pristine source and apply the tracked overlay into the source cache.
+/// Resolve one verified pristine source without modifying rust-src.
 /// Tests of the pinned library use this same entry point as the cutter.
 pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf, String> {
     let nightly = pinned("nightly")?;
@@ -346,22 +300,7 @@ pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf
     let (url, checksum) =
         pin.split_once(' ').ok_or_else(|| String::from("invalid rust-src pin"))?;
     let cache = sources.join(format!("rust-src-{nightly}-{checksum}"));
-    let mut overlay_hash = Sha256::new();
-    overlay_hash.update(PATCHED_FILES.as_bytes());
-    overlay_hash.update(PATCHED_EXEC.as_bytes());
-    let overlay_id = format!("{:x}", overlay_hash.finalize());
-    let patched = sources.join(format!("patched-{nightly}-{checksum}-{overlay_id}"));
     fs::create_dir_all(sources).map_err(|err| error(sources, err))?;
-    if patched.is_dir() {
-        if cache.is_dir() {
-            verify_pristine(&cache)?;
-            verify_inventory(&cache.join("vendor"), VENDOR_FILES, &[])?;
-        }
-        verify_inventory(&patched, PATCHED_FILES, &[])?;
-        verify_modes(&patched, PATCHED_EXEC)?;
-        verify_checkout(tree, &patched)?;
-        return Ok(patched);
-    }
     let base = if cache.is_dir() {
         verify_pristine(&cache)?;
         cache.clone()
@@ -386,7 +325,6 @@ pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf
             Err(_) if cache.is_dir() => {
                 fs::remove_dir_all(&staging).map_err(|err| error(&staging, err))?;
                 verify_pristine(&cache)?;
-                verify_inventory(&cache.join("vendor"), VENDOR_FILES, &[])?;
             }
             Err(err) => {
                 let failure = error(&cache, &err);
@@ -397,56 +335,8 @@ pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf
         }
         cache.clone()
     };
-    let overlay = tree.join(OVERLAY);
-    let staged = sources.join(format!(".patched-{nightly}-{}", std::process::id()));
-    if staged.exists() {
-        fs::remove_dir_all(&staged).map_err(|err| error(&staged, err))?;
-    }
-    fs::create_dir_all(&staged).map_err(|err| error(&staged, err))?;
-    let result = copy_tree(&base, &staged).and_then(|()| {
-        verify_inventory(&staged.join("vendor"), VENDOR_FILES, &[])?;
-        let config = staged.join(".cargo/config.toml");
-        if !config.exists() {
-            let parent = config.parent().ok_or_else(|| error(&config, "missing parent"))?;
-            fs::create_dir_all(parent).map_err(|err| error(parent, err))?;
-            fs::write(&config, VENDOR_CONFIG).map_err(|err| error(&config, err))?;
-        }
-        for line in REMOVED.lines() {
-            let rel = Path::new(line);
-            checked_relative(rel)?;
-            let file = staged.join(rel);
-            fs::remove_file(&file).map_err(|err| error(&file, err))?;
-        }
-        copy_tree(&overlay, &staged)
-    });
-    if let Err(err) = result {
-        fs::remove_dir_all(&staged)
-            .map_err(|cleanup| format!("{err}; {}", error(&staged, cleanup)))?;
-        return Err(err);
-    }
-    if let Err(err) = verify_inventory(&staged, PATCHED_FILES, &[])
-        .and_then(|()| verify_modes(&staged, PATCHED_EXEC))
-        .and_then(|()| verify_checkout(tree, &staged))
-    {
-        fs::remove_dir_all(&staged)
-            .map_err(|cleanup| format!("{err}; {}", error(&staged, cleanup)))?;
-        return Err(err);
-    }
-    match fs::rename(&staged, &patched) {
-        Ok(()) => {}
-        Err(_) if patched.is_dir() => {
-            fs::remove_dir_all(&staged).map_err(|err| error(&staged, err))?;
-            verify_inventory(&patched, PATCHED_FILES, &[])?;
-            verify_modes(&patched, PATCHED_EXEC)?;
-        }
-        Err(err) => {
-            let failure = error(&patched, &err);
-            fs::remove_dir_all(&staged)
-                .map_err(|cleanup| format!("{failure}; {}", error(&staged, cleanup)))?;
-            return Err(failure);
-        }
-    }
-    Ok(patched)
+    verify_checkout(tree, &base)?;
+    Ok(base)
 }
 
 #[cfg(test)]

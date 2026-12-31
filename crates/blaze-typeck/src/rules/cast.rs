@@ -123,6 +123,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     fn cast_metadata(&mut self, inner: Ty) -> Result<Metadata, Stop> {
+        if self.ty.prop_state(inner, blaze_ty::Prop::IS_SIZED) == blaze_ty::PropState::True
+            || proves_sized(self.ty, inner, &mut self.reads)?
+        {
+            return Ok(Metadata::Thin);
+        }
         let tail = self.struct_tail(inner)?;
         if matches!(
             self.view(tail),
@@ -512,6 +517,42 @@ mod tests {
                 (x, sized, true),
                 (sized, x, false),
             ],
+        );
+    }
+
+    #[test]
+    fn sized_outer_bound_makes_pointer_cast_thin() {
+        let mut fx = Fx::new();
+        let sized = fx.tr("Sized", 1, [].into(), &[]);
+        fx.lang(LangItem::Sized, sized);
+        let t = fx.param(0);
+        let wrapper = fx.strukt("Wrapper", 1, &[("tail", t)]);
+        let wrapped = fx.adt(wrapper, &[t]);
+        let unit = fx.unit();
+        let source = fx.ty(PNode::Ptr(Mutbl::Not, unit));
+        let target = fx.ty(PNode::Ptr(Mutbl::Not, wrapped));
+        let unknown = fx.ty(PNode::Ptr(Mutbl::Not, t));
+        let bound = fx.bound(sized, &[wrapped]);
+        let owner = fx.func("cast", 1, &[source], unit, std::vec![bound]);
+        fx.unsized_fn_param(owner, 0);
+        fx.finish();
+
+        let mut b = Bb::new();
+        let ptr = b.param("ptr");
+        let local = b.local(ptr);
+        let target_ty = crate::tests::success(b.t.copy_from(fx.t.view(), target, None));
+        let valid = b.e(Expr::Cast { operand: local, ty: target_ty });
+        let local = b.local(ptr);
+        let unknown_ty = crate::tests::success(b.t.copy_from(fx.t.view(), unknown, None));
+        let invalid = b.e(Expr::Cast { operand: local, ty: unknown_ty });
+        let valid_stmt = b.semi(valid);
+        let invalid_stmt = b.semi(invalid);
+        let root = b.block(&[valid_stmt, invalid_stmt], None);
+        let (checked, _) =
+            check_body_by(&fx, &b, owner, root, Plant::None, InferPlant::None, false);
+        assert_eq!(
+            checked.diags.iter().map(|d| (d.code, d.at.start)).collect::<std::vec::Vec<_>>(),
+            [(DiagCode::InvalidCast, invalid.0)],
         );
     }
 
