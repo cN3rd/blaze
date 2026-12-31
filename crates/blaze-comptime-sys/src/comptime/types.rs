@@ -1149,12 +1149,6 @@ impl ComptimeTypeArena {
         self.cache_misses
     }
 
-    /// Total number of unique synthesized structs registered in this arena.
-    #[inline]
-    pub fn synthesized_count(&self) -> usize {
-        self.synthesized.len()
-    }
-
     /// Borrows the UTF-8 string stored at `span`.
     #[inline]
     pub fn str_at(&self, span: TextSpan) -> &str {
@@ -1202,12 +1196,6 @@ impl ComptimeTypeArena {
         self.get_synthesized(key)
     }
 
-    /// Returns all synthesized struct entries in registration order.
-    #[inline]
-    pub fn synthesized_structs(&self) -> &[SynthesizedStructEntry] {
-        self.synthesized.as_slice()
-    }
-
     /// Total number of unique synthesized enums registered in this arena.
     #[inline]
     pub fn synthesized_enum_count(&self) -> usize {
@@ -1225,12 +1213,6 @@ impl ComptimeTypeArena {
     #[inline]
     pub fn get_synthesized_enum_by_ty(&self, ty: ComptimeType) -> Option<&SynthesizedEnumEntry> {
         self.get_synthesized_enum(SynthesizedEnumKey(self.key_of(ty)?.0))
-    }
-
-    /// Returns all synthesized enum entries in registration order.
-    #[inline]
-    pub fn synthesized_enums(&self) -> &[SynthesizedEnumEntry] {
-        self.synthesized_enums.as_slice()
     }
 
     /// Returns the unit variants of a synthesized enum entry.
@@ -1340,11 +1322,6 @@ impl ComptimeTypeArena {
                 && l.vis == r.vis
                 && l.ty_key == r.ty_key
         })
-    }
-
-    /// Looks up a registered reflected source struct by name.
-    pub fn source_struct_by_name(&self, name: &str) -> Option<&SourceStructEntry> {
-        self.source_structs.as_slice().iter().find(|s| self.str_at(s.name) == name)
     }
 
     /// Interns a UTF-8 string into the flat text pool.
@@ -2071,25 +2048,6 @@ impl ComptimeTypeArena {
         lifetime: &str,
     ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_borrowed(self, target, lifetime)
-    }
-
-    /// Evaluates `BorrowedExcept<'a, T, owned_keys>` (`Type::borrowed_except`): keeps `owned_keys`
-    /// owned while borrowing all remaining fields zero-copy as `&'a`, refusing unknown keys with
-    /// a typo suggestion.
-    pub fn borrowed_except(
-        &mut self,
-        target: ComptimeType,
-        lifetime: &str,
-        owned_keys: &[&str],
-    ) -> Result<ComptimeType, TypeSynthesisError> {
-        synthesize_borrowed_except(self, target, lifetime, owned_keys)
-    }
-
-    /// Evaluates `Archived<T>` (`Type::archived`): rewrites `String -> RelStr`,
-    /// `Vec<U> -> RelSlice<Archived<U>>`, `Box<U> -> RelPtr<Archived<U>>`, and multi-byte numeric
-    /// primitives to `Le*`, pinning `#[repr(wire)]` layout.
-    pub fn archived(&mut self, target: ComptimeType) -> Result<ComptimeType, TypeSynthesisError> {
-        synthesize_archived(self, target)
     }
 
     /// Unwraps one layer of `Option<V>` back to `V`, leaving non-optional types unchanged.
@@ -3019,27 +2977,6 @@ impl Type {
         arena.ref_of(mutable, ty)
     }
 
-    /// Constructs `[elem; len]`.
-    #[inline]
-    pub fn array_of(
-        arena: &mut ComptimeTypeArena,
-        elem: ComptimeType,
-        len: u64,
-    ) -> Result<ComptimeType, TypeSynthesisError> {
-        arena.array_of(elem, len)
-    }
-
-    /// Constructs `ctor_name<args..>`.
-    #[inline]
-    pub fn generic_app(
-        arena: &mut ComptimeTypeArena,
-        ctor_key: TypeKey,
-        ctor_name: &str,
-        args: &[ComptimeType],
-    ) -> Result<ComptimeType, TypeSynthesisError> {
-        arena.generic_app(ctor_key, ctor_name, args)
-    }
-
     /// Synthesizes a validated, content-addressed struct (`Type::struct_from`).
     #[inline]
     pub fn struct_from(
@@ -3129,15 +3066,6 @@ impl Type {
         target: ComptimeType,
     ) -> Result<ComptimeType, TypeSynthesisError> {
         synthesize_diff(arena, target)
-    }
-
-    /// Evaluates `SoaColumns<T>`: wraps every field of `T` in `Vec<V>`.
-    #[inline]
-    pub fn soa_columns(
-        arena: &mut ComptimeTypeArena,
-        target: ComptimeType,
-    ) -> Result<ComptimeType, TypeSynthesisError> {
-        synthesize_soa_columns(arena, target)
     }
 
     /// Evaluates `Borrowed<'a, T>`: rewrites `String -> &'a str`, `Vec<U> -> &'a [U]`,

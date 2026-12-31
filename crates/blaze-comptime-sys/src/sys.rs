@@ -2330,16 +2330,6 @@ impl Sys {
         self.ask(call, Pending::Done { ret: 0 })
     }
 
-    /// The bridge's reply to the last [`Sys::call`], read from the guest's frame.
-    pub fn bridge_reply(&self) -> Result<&[u8], Fault> {
-        let Answer::Bridge { reply } = self.guest.answer()? else {
-            return Err(Fault::Guest(GuestError::Mismatch {
-                on: crate::comptime::CallKind::Bridge,
-            }));
-        };
-        Ok(reply)
-    }
-
     // ---- pipes and spawned commands ------------------------------------------------------
 
     /// `pipe`: `(read, write)`.

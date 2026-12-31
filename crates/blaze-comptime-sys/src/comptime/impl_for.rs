@@ -87,16 +87,6 @@ impl AssocItemKind {
             Self::Type => 2,
         }
     }
-
-    /// Returns `true` when both kinds share the same Rust item namespace (value namespace:
-    /// `Fn` and `Const`; type namespace: `Type`).
-    #[inline]
-    pub const fn shares_namespace(self, other: Self) -> bool {
-        matches!(
-            (self, other),
-            (Self::Fn | Self::Const, Self::Fn | Self::Const) | (Self::Type, Self::Type)
-        )
-    }
 }
 
 /// One pre-existing explicit associated item in the enclosing `impl` block, checked for
