@@ -5403,14 +5403,12 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
 mod tests {
 
     use super::{
-        FieldLayouts, ItemKey, PNode, PTy, PortableTys, ReflectionFacts, String, Vec,
+        FieldLayouts, ItemKey, PNode, PortableTys, ReflectionFacts, String, Vec,
         parse_tag_attr_str, retain_outermost_sites, synth_spec_key, tc, write_ascii_lower,
         write_kebab_case, write_screaming_case, write_snake_case,
     };
     use crate::refusal::SourceFile;
     use crate::run::{NewFront, RunError, run};
-    use blaze_typeck::zir::{Refused, Types, no_const_arg};
-    use blaze_zir::body::{Cfg, CfgAnswer, ConstIdx, ExprId, TypeId, ZirBodyView};
 
     pub(super) enum Work {
         Head,
@@ -5434,40 +5432,6 @@ mod tests {
         };
         work[index] += 1;
         WORK.set(work);
-    }
-
-    struct NoCfg;
-
-    impl Cfg for NoCfg {
-        fn atom(&mut self, _: &str, _: Option<&str>) -> CfgAnswer {
-            CfgAnswer::No
-        }
-    }
-
-    struct DummyTypes;
-
-    impl Types for DummyTypes {
-        fn ty(
-            &mut self,
-            _view: &ZirBodyView<'_>,
-            _t: TypeId,
-            tys: &mut PortableTys<'_>,
-        ) -> Result<PTy, Refused> {
-            tys.intern(PNode::Infer).map_err(Refused::Check)
-        }
-
-        fn repeat_len(&mut self, _view: &ZirBodyView<'_>, _len: ExprId) -> Result<u64, Refused> {
-            Ok(0)
-        }
-
-        fn const_arg(
-            &mut self,
-            view: &ZirBodyView<'_>,
-            c: ConstIdx,
-            _tys: &mut PortableTys<'_>,
-        ) -> Result<PTy, Refused> {
-            Err(no_const_arg(view, c))
-        }
     }
 
     const NEW_FRONT: NewFront<'static> = NewFront {

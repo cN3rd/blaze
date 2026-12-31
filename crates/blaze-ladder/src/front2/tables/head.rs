@@ -62,7 +62,9 @@
 use blaze_drive::cells::Cell;
 #[cfg(test)]
 use blaze_drive::key::{self, Tool};
-use blaze_drive::key::{ABSENT, Key, Kind, Name};
+#[cfg(test)]
+use blaze_drive::key::{ABSENT, Key};
+use blaze_drive::key::{Kind, Name};
 use blaze_engine::CellId;
 use blaze_ids::ContentId;
 use blaze_ids::id::ItemKey as LibKey;
@@ -525,11 +527,13 @@ impl<'n, S: NamesSource<'n>> ConstValues<'n> for StoreConsts<'_, 'n, S> {
 /// of `c`'s own `Signature` other than the whole head (part 0, [`cell_id`]), so an edit that
 /// moves the value moves the read and one that keeps it (a comment) does not. Its digest is
 /// [`const_value_digest`] of the bits.
+#[cfg(test)]
 pub(crate) fn const_value_cell(c: LibKey) -> CellId {
     CellId { of: signature_name(checker_of(c).0.to_be_bytes()), cell: Cell(CONST_VALUE_PART) }
 }
 
 /// The part of a constant's `Signature` its value is ([`const_value_cell`]).
+#[cfg(test)]
 const CONST_VALUE_PART: [u8; 16] = *b"constant value\0\0";
 
 /// The digest a reader of [`const_value_cell`] records: of the value's bits alone.
@@ -2540,8 +2544,16 @@ pub struct FrozenHead<'b> {
 pub struct FrozenEntry<'b> {
     pub at: HeadAt,
     /// Its reader digest (head_record.rs `reader_digest`).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "frozen-head digest regression tests compare this wire value")
+    )]
     pub(crate) meaning: ContentId,
     /// Its regions digest (head_record.rs `regions_digest`): moved by a lifetime-only edit too.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "lifetime-only edit tests compare this regions digest")
+    )]
     pub(crate) regions: ContentId,
     /// Its head record (`BZHD`), read by head_record.rs `decode`.
     pub record: &'b [u8],
@@ -2731,6 +2743,7 @@ pub(crate) trait ConstSource<'n>: HeadSource {
 
 /// The digest seen for each cell of `reads` ([`Frozen::reads`]), from `source`: a head task's
 /// read list (blaze-engine `Done::reads`, each cell named there as a `CellId`).
+#[cfg(test)]
 pub(crate) fn reads_seen<H: HeadSource>(
     reads: &[Want],
     source: &mut H,
@@ -2753,6 +2766,7 @@ const HEAD_NO_TEXT: &str = "blaze head task source: no text, by cell";
 /// One head task's result, in the shape of blaze-engine `Done` (engine.rs): a failed head is a
 /// result too, carrying its typed reason, its `out` [`ABSENT`] and its `defines` and `reads`
 /// empty (invariant 7: its row is the failure).
+#[cfg(test)]
 #[derive(Debug)]
 pub struct HeadDone {
     /// The cell's [`signature_name`] ([`cell_id`]).
@@ -2792,17 +2806,7 @@ pub(crate) fn head_task<'n, N: NamesSource<'n>, H: HeadCells>(
     head_result(source, want, id, key, text.is_some())
 }
 
-/// A planned CLI task already has the source key from its physical file's outline.
-/// Checking for the row here lets the producer report a missing definition on either path.
-pub fn head_task_with_key<'n, N: NamesSource<'n>, H: HeadCells>(
-    names: N,
-    source: &mut H,
-    want: Want,
-    key: Key,
-) -> HeadDone {
-    head_result(source, want, cell_id(want), key, names.seeded_text_of(want.key()).is_some())
-}
-
+#[cfg(test)]
 fn head_result<H: HeadCells>(
     source: &mut H,
     want: Want,
@@ -2833,10 +2837,12 @@ fn head_result<H: HeadCells>(
     }
 }
 
+#[cfg(test)]
 type HeadTaskMade<'a> =
     (ContentId, RecordBytes, CapVec<(Cell, ContentId)>, CapVec<(CellId, ContentId)>);
 
 /// What [`head_task`] made of `want`: its meaning, bytes, defines and sorted reads.
+#[cfg(test)]
 fn head_task_made<'a, H: HeadCells>(
     source: &mut H,
     want: Want,
@@ -2896,10 +2902,12 @@ impl OwnedHead {
 }
 
 /// The kept frozen heads of one source, by cell, in the order first asked.
+#[cfg(test)]
 struct Kept {
     cells: CapVec<OwnedHead>,
 }
 
+#[cfg(test)]
 impl Kept {
     fn get_or_make(
         &mut self,
@@ -2925,6 +2933,7 @@ impl Kept {
 }
 
 /// Heads from today's per-job [`Store`]: each cell ensured there and exported.
+#[cfg(test)]
 pub(crate) struct StoreHeads<'s, 'n, N> {
     names: N,
     keys: &'s mut Keys,
@@ -2933,12 +2942,14 @@ pub(crate) struct StoreHeads<'s, 'n, N> {
 }
 
 /// What a [`StoreHeads`] is made over.
+#[cfg(test)]
 pub(crate) struct StoreHeadsOpts<'s, 'n, N> {
     pub(crate) names: N,
     pub(crate) keys: &'s mut Keys,
     pub(crate) store: &'s mut Store<'n>,
 }
 
+#[cfg(test)]
 impl<'s, 'n, N: NamesSource<'n>> StoreHeads<'s, 'n, N> {
     #[cfg(test)]
     pub(crate) fn new(o: StoreHeadsOpts<'s, 'n, N>) -> StoreHeads<'s, 'n, N> {
@@ -2951,6 +2962,7 @@ impl<'s, 'n, N: NamesSource<'n>> StoreHeads<'s, 'n, N> {
     }
 }
 
+#[cfg(test)]
 impl<'n, N: NamesSource<'n>> HeadSource for StoreHeads<'_, 'n, N> {
     fn frozen(&mut self, want: Want) -> Result<FrozenHead<'_>, FreezeError> {
         let (names, keys, store, _) =
@@ -2969,6 +2981,7 @@ impl<'n, N: NamesSource<'n>> HeadSource for StoreHeads<'_, 'n, N> {
 }
 
 /// Heads each frozen alone ([`freeze`]), kept by cell.
+#[cfg(test)]
 pub(crate) struct FrozenHeads<'n, N> {
     names: N,
     sized: Option<LibKey>,
@@ -2979,6 +2992,7 @@ pub(crate) struct FrozenHeads<'n, N> {
 }
 
 /// What a [`FrozenHeads`] is made over ([`freeze`]'s inputs).
+#[cfg(test)]
 pub(crate) struct FrozenHeadsOpts<'n, N> {
     pub(crate) names: N,
     pub(crate) sized: Option<LibKey>,
@@ -2987,6 +3001,7 @@ pub(crate) struct FrozenHeadsOpts<'n, N> {
     pub(crate) frame: &'n crate::front2::locals::LocalSources,
 }
 
+#[cfg(test)]
 impl<'n, N: NamesSource<'n>> FrozenHeads<'n, N> {
     #[cfg(test)]
     pub(crate) fn new(o: FrozenHeadsOpts<'n, N>) -> FrozenHeads<'n, N> {
@@ -3000,6 +3015,7 @@ impl<'n, N: NamesSource<'n>> FrozenHeads<'n, N> {
     }
 }
 
+#[cfg(test)]
 impl<'n, N: NamesSource<'n>> HeadSource for FrozenHeads<'n, N> {
     fn frozen(&mut self, want: Want) -> Result<FrozenHead<'_>, FreezeError> {
         let (names, sized, pointers, frame, _, _) = (

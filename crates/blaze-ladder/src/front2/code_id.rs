@@ -29,8 +29,10 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
 use core::fmt;
 
+#[cfg(test)]
 use arrayvec::ArrayString;
 use blaze_consteval::code_id::DeferredReads;
 use blaze_ids::{ContentId, Hasher};
@@ -388,6 +390,7 @@ pub(crate) struct FfiCall<'a> {
 }
 
 /// One canonical outgoing dependency edge from a reached [`CodeNode`].
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum CodeEdge {
     /// Direct call, closure invocation, static initializer, or drop-glue edge.
@@ -396,6 +399,7 @@ pub(crate) enum CodeEdge {
     DynVtable { trait_id: [u8; 32], target: [u8; 32] },
 }
 
+#[cfg(test)]
 impl CodeEdge {
     /// Returns the canonical symbol of the target node referenced by this edge.
     #[inline]
@@ -429,6 +433,7 @@ pub(crate) struct CodeNode<'a> {
 }
 
 /// Typed refusal from computing a function's transitive code identity.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CodeIdError {
     /// The queried item is not a function, closure, or callable item.
@@ -449,6 +454,7 @@ pub(crate) enum CodeIdError {
     Alloc,
 }
 
+#[cfg(test)]
 impl fmt::Display for CodeIdError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -479,6 +485,7 @@ impl fmt::Display for CodeIdError {
     }
 }
 
+#[cfg(test)]
 impl std::error::Error for CodeIdError {}
 
 #[cfg(test)]

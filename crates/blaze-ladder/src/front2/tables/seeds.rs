@@ -133,27 +133,6 @@ impl core::fmt::Display for SeedError {
     }
 }
 
-/// The proof a gate's cells were fetched (rule 74): made only by [`fetch_cells`], taken by the
-/// body's entry, so a body is entered after its fetch, never before.
-#[derive(Debug)]
-pub(crate) struct Fetched<'c> {
-    cells: &'c [Want],
-    filed: u32,
-    left: u32,
-}
-
-impl Fetched<'_> {}
-
-/// The sink a fetch reads names through: it keeps no read, by design ([`fetch_cells`]: a fetch
-/// is not a read; what the check asks is recorded by the check).
-pub(crate) struct FetchReads;
-
-impl super::recorder::ReadSink for FetchReads {
-    fn read(&self, _: super::recorder::TableRead) {}
-
-    fn binding(&self, _: blaze_ids::id::ItemKey, _: blaze_surface::Namespace, _: &str) {}
-}
-
 /// Whether `need` is of an item declared in a body that `store` lowered (module docs, "AN ITEM
 /// DECLARED IN A BODY"): its key says it is inside a body ([`blaze_ids::id::ItemKey::is_inner`]) and
 /// the store's locals hold its head's row (front2 locals.rs `Locals::head_of`, an unsupported

@@ -27,15 +27,14 @@
 //! (a gap, a refusal of the loop) lists the questions its last round asked with NO answer
 //! digest ([`Reach::Asked`]): what to watch to try the body again.
 //!
-//! WHAT IS NOT LISTED, by name ([`NotListed`], rule 3: said, never guessed): what the body's
+//! WHAT IS NOT LISTED (rule 3: said, never guessed): what the body's
 //! LOWERING asks of the names source directly, before the checker runs (the macro a call in
 //! the body names and its definition's text; the body's own item text and its container's
 //! member list). Those answers are held in the world's per-command tables (the head store, the
 //! key map), which an earlier body may have filled, so a recorder under the names source would
 //! list them for the first body that asked and for no later one: a list that depended on the
 //! order bodies were checked in. They need a recorder at the lowering's own seam (front2
-//! body.rs), which is not built. A consumer must take [`BodyReads::not_listed`] as part of the
-//! body's inputs until that list is empty.
+//! body.rs), which is not built; this read list cannot certify the lowering inputs.
 
 use blaze_ids::ContentId;
 use hashbrown::HashSet as Set;
@@ -225,16 +224,6 @@ pub enum Reach {
     NotChecked,
 }
 
-/// A class of ask the list does not hold (module docs, "What is not listed").
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NotListed {
-    /// The macros the body's calls name, and their definitions' texts, asked while lowering.
-    LoweringMacros,
-    /// The body's own item text and its container's member list, asked while lowering.
-    LoweringItemTexts,
-}
-
 /// Why a read list could not be made into facts: each a refusal, never a row guessed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadsError {
@@ -276,19 +265,6 @@ impl BodyReads {
     /// The list of a body whose check did not run.
     pub(crate) fn not_checked() -> BodyReads {
         BodyReads { rows: Vec::new(), reach: Reach::NotChecked }
-    }
-
-    #[cfg(test)]
-    /// What the list does not hold, for every body alike.
-    pub(crate) fn not_listed(&self) -> &'static [NotListed] {
-        &[NotListed::LoweringMacros, NotListed::LoweringItemTexts]
-    }
-
-    #[cfg(test)]
-    /// The row of `fact`, if the body's check asked for it.
-    pub(crate) fn get(&self, fact: Fact) -> Option<Read> {
-        let at = self.rows.binary_search_by(|row| row.fact.cmp(&fact)).ok()?;
-        self.rows.as_slice().get(at).copied()
     }
 
     #[cfg(test)]

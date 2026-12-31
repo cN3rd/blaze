@@ -2362,15 +2362,6 @@ pub struct FnHead<'n> {
     pub(crate) self_assoc: Vec<(Name, PTy)>,
 }
 
-/// The environment in which a free item body is lowered. A local item's body belongs to
-/// its enclosing module, even when a block module supplied its signature's names.
-#[cfg(test)]
-pub(super) struct FreeBodyHead<'s, 'n> {
-    pub(crate) head: &'s FnHead<'n>,
-    pub(crate) module: LibKey,
-    pub(crate) marks: Option<TextMarks<'n>>,
-}
-
 impl<'n> FnHead<'n> {
     /// Both live and decoded heads retain the complete trailing capability column.
     pub(super) fn front_function(&self) -> FrontFunction<'_, UsingParams<'static>> {
@@ -6168,12 +6159,6 @@ impl<'n> Store<'n> {
         Ok(())
     }
 
-    #[cfg(test)]
-    /// Whether ADT `item` carries `#[blaze::hot_state]` (or `#[hot_state]`) on a struct.
-    pub(crate) fn is_hot_state(&self, item: ItemKey) -> bool {
-        self.hot_state.get(&item).copied().unwrap_or(false)
-    }
-
     /// The resolved return type of `key` in `self.tys`: for a function whose signature wrote `_`
     /// (`-> _`, `-> Option<_>`, `-> Result<T, _>`) and whose body has been checked, the concrete
     /// inferred return type; otherwise the head's written `output`.
@@ -6182,25 +6167,6 @@ impl<'n> Store<'n> {
             return Some(out);
         }
         self.fns.get(&key).map(|f| f.output)
-    }
-
-    #[cfg(test)]
-    /// The concrete inferred return type (in `self.tys`) for a function whose return signature
-    /// contained `_`, once its body has been checked (for callers and `blaze inspect` inlay hints).
-    pub(crate) fn inferred_return_type(&self, key: ItemKey) -> Option<PTy> {
-        self.inferred_outputs.get(&key).copied()
-    }
-
-    #[cfg(test)]
-    /// The inferred error type (in `self.tys`) for a `Result<T, _>` function, once its
-    /// body has been checked (for `blaze inspect` inlay hints).
-    pub(crate) fn inferred_error_set(&self, key: ItemKey) -> Option<PTy> {
-        let out = self.inferred_outputs.get(&key).copied()?;
-        let view = self.tys.view();
-        let (PNode::Adt(_, args) | PNode::Union(args)) = view.node(out).ok()? else { return None };
-        let list = view.list(args).ok()?;
-        let &[_, error] = list else { return None };
-        Some(error)
     }
 
     /// Whether `key` has a return-type `_` placeholder whose concrete type has not been inferred yet.
@@ -6372,24 +6338,6 @@ impl<'n> Store<'n> {
             return Ok(local.marks);
         }
         super::item_site::item_marks(names, key, text).map_err(MarksLost::why)
-    }
-
-    #[cfg(test)]
-    pub(super) fn free_body_head<S: NamesSource<'n>>(
-        &mut self,
-        names: S,
-        keys: &mut Keys,
-        item: LibKey,
-    ) -> Result<FreeBodyHead<'_, 'n>, HeadError> {
-        let want = Want::Fn(item);
-        self.ensure(names, keys, want)?;
-        let key = checker_of(item);
-        let head = self.fns.get(&key).ok_or_else(|| {
-            HeadError::filed(want, HeadAt::Fn(key), "the free item's body needs its function head")
-        })?;
-        let module = self.locals.head(key).map_or(head.module, |local| local.module);
-        let marks = self.marks(names, item, head.text).map_err(|why| HeadError::item(item, why))?;
-        Ok(FreeBodyHead { head, module, marks })
     }
 
     fn require_stable_tys(&self, want: Want) -> Result<(), HeadError> {
@@ -8470,58 +8418,6 @@ impl<'n> Store<'n> {
             },
         )?;
         self.maps.const_params.insert(key, cs)?;
-        Ok(())
-    }
-
-    #[cfg(test)]
-    /// Lays and files region clauses for each associated type of a trait restored from a frozen
-    /// head record (which stores `AssocSide::bounds` in `Store::preds` without `FiledRegions` for
-    /// `AssocTyDef::item`). No-op if every associated type of `key` already has regions or a
-    /// recorded refusal. Infrastructure errors leave unfinished types available for retry.
-    /// This interface reports row storage errors directly. For other failed reads, retain
-    /// the diagnostic in `region_gaps` without publishing a refusal in `regions`.
-    pub(crate) fn ensure_assoc_regions<S: NamesSource<'n>>(
-        &mut self,
-        names: S,
-        keys: &mut Keys,
-        key: LibKey,
-    ) -> Result<(), RowsError> {
-        let Err(error) = self.ensure_assoc_regions_checked(names, keys, key) else { return Ok(()) };
-        if let HeadError::Key(clash) = &error {
-            if let super::keys::KeyFailure::Rows(cause) = &clash.cause {
-                return Err(*cause);
-            }
-        }
-        if let HeadError::Item(_, why) = &error {
-            if let Why::Infrastructure(detail) = why.as_ref() {
-                if let Infrastructure::Rows(cause)
-                | Infrastructure::KeyStorage {
-                    clash: KeyClash { cause: super::keys::KeyFailure::Rows(cause), .. },
-                    ..
-                }
-                | Infrastructure::Filing {
-                    cause:
-                        FilingCause::GapStorage { error: cause, .. }
-                        | FilingCause::LifetimeCount { storage: Some(cause), .. },
-                    ..
-                } = detail.as_ref()
-                {
-                    return Err(*cause);
-                }
-            }
-        }
-        if let CacheHit::Loaded(def) = self.trait_defs.probe(checker_of(key)) {
-            let mut pending =
-                def.assoc.iter().map(|a| a.item).filter(|&item| self.assoc_regions_unfiled(item));
-            if let Some(first) = pending.next() {
-                self.region_gaps
-                    .insert(first, RegionGap::Assoc(AssocRegionsFailed::Head(error)))?;
-                for item in pending {
-                    self.region_gaps
-                        .insert(item, RegionGap::Assoc(AssocRegionsFailed::Trait { first }))?;
-                }
-            }
-        }
         Ok(())
     }
 

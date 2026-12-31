@@ -37,14 +37,13 @@ const READS_DOMAIN: &str = "blaze-ladder checked body read list 1";
 /// The checker's filed read rows.
 pub struct Filed {
     pub reads: ReadList,
-    pub(crate) needs: tc::Needs,
     live_bytes: usize,
 }
 
 impl Filed {
     fn new(raw: tc::Filed) -> Self {
         let live_bytes = raw.live_bytes();
-        Self { reads: raw.reads, needs: raw.needs, live_bytes }
+        Self { reads: raw.reads, live_bytes }
     }
 
     pub fn live_bytes(&self) -> usize {
