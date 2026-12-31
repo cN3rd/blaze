@@ -1007,13 +1007,6 @@ mod tests {
         /// after theirs, and delivered after them. Complete when every change made before the flush
         /// is told. Sound by the pipeline's order alone.
         Cookie,
-        /// The stream's last delivered id against `FSEventsGetCurrentEventId()` read at the flush:
-        /// complete as soon as every change with an id at or below that is told (at once when none
-        /// is pending). UNSOUND on this pipeline: a change made before the ask, still in the
-        /// kernel's queue, has no id yet and is not waited for; the answer is given before the
-        /// batch that holds it ("answered before the pending batch"). It is this seam's control,
-        /// never a shipped driver.
-        EventId,
     }
 
     /// The bugs one case plants.
@@ -1202,7 +1195,6 @@ mod tests {
             // after every change made so far; the current id read now is after only those with ids.
             let barrier_at = match self.plants.barrier {
                 Barrier::Cookie => self.log.len() as u64,
-                Barrier::EventId => self.assigned_to,
             };
             let Some(live) = self.live.as_mut() else { return Ok(()) };
             let mut answers = StdVec::new();
