@@ -460,7 +460,7 @@ impl ReadSink for TeeSink<'_, '_> {
 
 /// Wraps `BothOwners` for one `SeededHeads` batch to track whether the currently freezing cell is
 /// a closed-dep cell (enabling cross-unit `closed_const_bits` hits in `OnceConsts` without losing
-/// member `TableRead`s) and to time closed-dep freezing (`dep_freeze_ns`) via the injected clock
+/// member `TableRead`s) and to time closed-dep freezing (`dep_freeze_ns`)
 /// (rule 75, rule 88).
 pub(crate) struct TrackedOwners<'a> {
     inner: BothOwners<'a>,
@@ -481,7 +481,6 @@ impl<'a> TrackedOwners<'a> {
     pub(crate) fn new(
         inner: BothOwners<'a>,
         once: &'a HeadsOnce,
-        clock: &'a std::time::Instant,
         interface_reads: bool,
     ) -> TrackedOwners<'a> {
         TrackedOwners {

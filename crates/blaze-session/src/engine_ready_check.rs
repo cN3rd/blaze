@@ -752,7 +752,6 @@ mod tests {
         assert_eq!(chosen, Ok(Chosen::Wake { files: 0 }));
         let checkout = tempfile::tempdir().expect("checkout");
         let root = checkout.path();
-        let clock = Instant::now();
         let source = ContentId([7; 32]);
         let tools = blaze_engine::Tools([blaze_drive::Tool(source); blaze_drive::key::KINDS]);
         let name = Name::units();

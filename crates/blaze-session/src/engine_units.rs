@@ -687,12 +687,14 @@ fn stood(
 /// names why not (rule 3): nothing is pushed then, and the caller discovers in full.
 #[expect(clippy::too_many_arguments, reason = "the planner's edge: each argument one handle or fact of it")]
 fn read_back<'f>(
+    #[cfg_attr(not(test), allow(unused_variables))]
     root: &Path,
     store: &mut dyn crate::store::Store<'_>,
     standing: Standing,
     lockfile: &crate::fetch::Lockfile<'f>,
     graph: &crate::graph::Graph<'f>,
     records: &mut Vec<Published>,
+    #[cfg_attr(not(test), allow(unused_variables))]
     env: &FetchEnv<'_>,
 ) -> Result<Result<Option<Names<'f>>, UnitsCause>, CliError> {
     let name = Name::unit_graph();

@@ -5967,7 +5967,7 @@ fn heads_of<'e, 'r>(
             let owned = || blaze_ladder::front2::tables::owned_reads::OwnedRecorder::new(blaze_ladder::front2::tables::owned_reads::OwnedRecorderOpts { owning: blaze_ladder::front2::tables::owned_reads::Owning::Each });
             let (freeze_names, eval_names) = (owned(), owned());
             let both = blaze_ladder::front2::tables::owned_reads::BothOwners { names: &freeze_names, evals: &eval_names };
-            let tracked = crate::engine_heads_once::TrackedOwners::new(both, env.once, env.on_board.clock, env.interface_reads);
+            let tracked = crate::engine_heads_once::TrackedOwners::new(both, env.once, env.interface_reads);
             let shared = base.reading_into(&freeze_names);
             // Only the active frame can have made new lookups. Check it
             // before switching scopes, never scan the cache on a head hit.

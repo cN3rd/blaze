@@ -2119,7 +2119,6 @@ mod tests {
         lent.commit().expect("commit pointers");
 
         let phases = Phases::new();
-        let workers = core::num::NonZeroU32::MIN;
         {
             let walk = Walk::new();
             let ids = crate::run_ids::RunIds::empty_for_tests();
