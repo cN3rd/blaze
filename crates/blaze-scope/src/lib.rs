@@ -8,6 +8,7 @@
 //! and [`crate_scope`] handles the records for individual crates.
 
 #![no_std]
+#![deny(unsafe_code)]
 // `#![blaze::sans_io]` in each sans-IO module; inert under rustc.
 #![feature(box_into_inner)]
 #![feature(portable_simd)]
@@ -34,6 +35,7 @@ pub mod nested_input;
 pub mod cell_key;
 mod cells;
 pub mod compact_index;
+#[allow(unsafe_code)]
 pub mod crate_env;
 pub mod crate_scope;
 mod dir_modules;
@@ -65,6 +67,7 @@ pub mod links;
 pub mod names;
 #[cfg(feature = "records")]
 pub mod names_cells;
+#[allow(unsafe_code)]
 pub mod names_record;
 pub mod package_path;
 pub mod prepares;
@@ -72,8 +75,10 @@ pub mod public_api;
 pub use public_api::PublicApiSlice;
 mod read;
 pub mod refused;
+#[allow(unsafe_code)]
 pub mod resolve;
 mod scope;
+#[allow(unsafe_code)]
 pub mod scope_record;
 mod shards;
 pub mod task;
