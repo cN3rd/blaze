@@ -96,7 +96,6 @@ mod tool_attrs {
                         k.name,
                         "expect"
                             | "item_query"
-                            | "max_state_bytes"
                             | "noalloc"
                             | "nonblocking"
                             | "nopanic"

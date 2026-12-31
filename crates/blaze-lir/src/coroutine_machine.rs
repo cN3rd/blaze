@@ -266,7 +266,7 @@ impl MachineShape {
     }
 }
 
-/// Compile-time budget on a lowered machine's suspended state size (`#[blaze::max_state_bytes]`).
+/// Compile-time budget on a lowered machine's suspended state size.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct MachineBudget {
     /// Maximum allowed suspended state size in bytes, or `None` for unbounded.
@@ -293,7 +293,7 @@ pub enum MachinePlant {
     SkipTagStore,
     /// Dispatch resume tag `k` to the next suspend point's resume block.
     WrongResumeTarget,
-    /// Skip the compile-time suspended state-size budget check (`#[blaze::max_state_bytes]`).
+    /// Skip the compile-time suspended state-size budget check.
     SkipStateSizeCheck,
 }
 
@@ -307,7 +307,7 @@ pub enum MachineError {
     LocalSlotAddrAcrossSuspend { slot: SlotId, point: u32, inst: u32 },
     /// A suspend point exists in the body whose resume block is unreachable from entry.
     UnreachableResume { point: u32 },
-    /// Suspended state layout exceeds the machine's compile-time `#[blaze::max_state_bytes]` cap.
+    /// Suspended state layout exceeds the machine's compile-time size cap.
     StateSizeExceeded { actual: u32, max: u32, largest_field_size: u32 },
 }
 

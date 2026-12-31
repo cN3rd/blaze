@@ -5196,7 +5196,7 @@ fn build_lir_phase<'f, P: FrontEnd>(
             } else if Some(function.key) == program.fn_lang(FnLang::DropInPlace) {
                 blaze_build::build_drop_glue(view, done, &signature()?, &mut subst, &adts)
             } else if blaze_build::has_do_exprs(view) {
-                build_do_machine_instance(view, done, &signature()?, function.text, &mut subst, &adts)
+                build_do_machine_instance(view, done, &signature()?, &mut subst, &adts)
             } else {
                 let lowered = build_regular_air(
                     exec, &signature()?, &mut subst, &adts, stream_cold_air.then_some(work.isa),
@@ -5272,43 +5272,6 @@ fn build_regular_air<'a>(
     Ok(built)
 }
 
-/// Parses a decimal `u32` literal (allowing `_` separators) with zero allocation.
-fn parse_u32_lit(s: &str) -> Option<u32> {
-    let mut val: u32 = 0;
-    let mut any = false;
-    for b in s.trim().bytes() {
-        match b {
-            b'0'..=b'9' => {
-                any = true;
-                val = val.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
-            }
-            b'_' => {}
-            _ => return None,
-        }
-    }
-    any.then_some(val)
-}
-
-/// Extracts an optional `#[blaze::max_state_bytes(N)]` ceiling from a function item's leading
-/// outer attributes (before its body `{`). Defaults to [`blaze_lir::coroutine_machine::MachineBudget::UNBOUNDED`].
-fn parse_max_state_bytes_budget(text: &str) -> blaze_lir::coroutine_machine::MachineBudget {
-    let header = text.split('{').next().unwrap_or(text);
-    let needle = "max_state_bytes";
-    let mut rest = header;
-    while let Some((before, after)) = rest.split_once(needle) {
-        if before.trim_end().strip_suffix("::").is_some_and(|prefix| prefix.trim_end().ends_with("blaze")) {
-            let limit = after.trim_start().strip_prefix('(')
-                .and_then(|inside| inside.split_once(')'))
-                .and_then(|(number, _)| parse_u32_lit(number));
-            if let Some(n) = limit {
-                return blaze_lir::coroutine_machine::MachineBudget::max_bytes(n);
-            }
-        }
-        rest = after;
-    }
-    blaze_lir::coroutine_machine::MachineBudget::UNBOUNDED
-}
-
 /// Lowers a `.do` workflow function (`blaze_build::has_do_exprs(view)`) through
 /// [`blaze_build::split_do_machine_body_bounded`] into a verified zero-`Pin` machine `step`
 /// entry (`(state: ptr, answer: ptr, out: ptr) -> (DO_STATUS_ASK | DO_STATUS_DONE, point)`),
@@ -5318,12 +5281,10 @@ fn build_do_machine_instance(
     view: &blaze_typeck::BodyView<'_>,
     checked: &Checked<'_>,
     sig: &blaze_typeck::FnSig<'_>,
-    text: &str,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
 ) -> Result<blaze_build::Built, BuildError> {
 
-    let budget = parse_max_state_bytes_budget(text);
     let split = blaze_build::split_do_machine_body_bounded(
         view,
         checked,
@@ -5331,7 +5292,7 @@ fn build_do_machine_instance(
         subst,
         adts,
         0,
-        budget,
+        blaze_lir::coroutine_machine::MachineBudget::UNBOUNDED,
     )
     .map_err(|err| match err {
         blaze_build::DoMachineError::Build(e) => e,
@@ -5346,7 +5307,7 @@ fn build_do_machine_instance(
         blaze_build::DoMachineError::Machine(
             blaze_lir::coroutine_machine::MachineError::StateSizeExceeded { .. },
         ) => BuildError::Malformed {
-            what: "a `.do` machine's suspended state exceeds its `#[blaze::max_state_bytes]` budget",
+            what: "a `.do` machine's suspended state exceeds its budget",
         },
         blaze_build::DoMachineError::Machine(
             blaze_lir::coroutine_machine::MachineError::UnreachableResume { .. },

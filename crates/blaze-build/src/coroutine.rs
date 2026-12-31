@@ -730,7 +730,7 @@ pub fn split_do_machine_body(
 
 /// Builds a type-checked one-shot lexical `.do` body and feeds it directly into
 /// [`blaze_lir::coroutine_machine::split_machine_bounded`], enforcing `budget` on the lowered
-/// zero-`Pin` machine's suspended state size (`#[blaze::max_state_bytes]`).
+/// zero-`Pin` machine's suspended state size.
 pub fn split_do_machine_body_bounded(
     body: &BodyView<'_>,
     checked: &Checked<'_>,

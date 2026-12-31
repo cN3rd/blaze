@@ -73,7 +73,7 @@ const fn known(name: &'static str, planned: Stage) -> KnownAttr {
 
 /// Every `blaze::` attribute this build knows, sorted by name. When a stage starts
 /// checking an attribute or removes it, update its `state` here.
-pub const KNOWN: [KnownAttr; 73] = {
+pub const KNOWN: [KnownAttr; 72] = {
     use Stage::{Codegen, Comptime, Effects, Ownership, Proofs, Syntax, Traits};
     [
         known("answers_request", Effects),
@@ -156,9 +156,6 @@ pub const KNOWN: [KnownAttr; 73] = {
         // it was tried as and why that failed (blaze-lint `lock-without-reason` reads it).
         known("lock_exception", Effects),
         known("mark", Comptime),
-        // Compile-time suspended state size ceiling (`#[blaze::max_state_bytes(N)]` on `.do`
-        // workflows): enforced by `blaze_lir::coroutine_machine::split_machine_bounded`.
-        KnownAttr { name: "max_state_bytes", state: State::Checked(Effects), planned: Effects },
         known("may", Effects),
         known("may_suspend", Effects),
         known("memo", Comptime),
@@ -295,16 +292,8 @@ mod tests {
     }
 
     #[test]
-    fn max_state_bytes_and_syscalls_are_checked_effects_attrs() {
-        for name in ["max_state_bytes", "syscalls"] {
-            let BlazeAttr::Known(idx) = classify(name) else {
-                panic!("expected `blaze::{name}` to classify as Known");
-            };
-            assert_eq!(
-                KNOWN[usize::from(idx)],
-                KnownAttr { name, state: State::Checked(Stage::Effects), planned: Stage::Effects },
-            );
-        }
+    fn retired_max_state_bytes_is_not_checked() {
+        assert!(!matches!(classify("max_state_bytes"), BlazeAttr::Known(_)));
     }
 
     #[test]
