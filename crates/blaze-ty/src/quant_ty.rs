@@ -44,10 +44,6 @@ impl SubByteInt {
     pub const I2: Self = Self { bits: 2, signed: true };
     pub const I3: Self = Self { bits: 3, signed: true };
     pub const I4: Self = Self { bits: 4, signed: true };
-    pub const I5: Self = Self { bits: 5, signed: true };
-    pub const I6: Self = Self { bits: 6, signed: true };
-    pub const I7: Self = Self { bits: 7, signed: true };
-    pub const I12: Self = Self { bits: 12, signed: true };
     pub const I24: Self = Self { bits: 24, signed: true };
 
     /// Whether `bits` is a valid non-standard arbitrary integer width (`1..=127`, not `8|16|32|64`).

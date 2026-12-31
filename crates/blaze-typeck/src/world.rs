@@ -935,9 +935,6 @@ impl TypeAttrs {
     /// `#[blaze::expect(.., convergent)]` on a function: requires workgroup-uniform control flow
     /// at every call site (`rules/uniformity.rs`). Bit 30.
     pub const CONVERGENT: u64 = 1 << 30;
-    /// Subgroup-uniform convergent requirement (subgroup ops, fragment derivatives, implicit-LOD
-    /// texture sampling: requires at least `SubgroupUniform` control flow). Bit 31.
-    pub const SUBGROUP_CONVERGENT: u64 = 1 << 31;
     /// `#[repr(C)]` on a struct/enum/union: guaranteed C field order and layout (`rules/pod_check.rs`). Bit 32.
     pub const REPR_C: u64 = 1 << 32;
     /// `#[repr(transparent)]` on a struct/enum/union: identical ABI/layout to its single non-ZST field. Bit 33.

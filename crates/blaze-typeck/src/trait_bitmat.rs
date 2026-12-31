@@ -19,13 +19,6 @@ pub enum BitMatVerdict {
     NeedFullSolver,
 }
 
-/// Requested bits outside both sets are proven. Unassigned bits stay residual.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ObligationFilter<M> {
-    pub unsat: M,
-    pub residual: M,
-}
-
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Default)]
 struct Masks {
@@ -35,30 +28,13 @@ struct Masks {
 
 const _: () = assert!(core::mem::size_of::<Masks>() == 32);
 const _: () = assert!(core::mem::align_of::<Masks>() == 16);
-const _: () = assert!(core::mem::size_of::<ObligationFilter<u64>>() == 16);
-const _: () = assert!(core::mem::size_of::<ObligationFilter<[u64; 2]>>() == 32);
 const _: () = assert!(core::mem::size_of::<BitMatVerdict>() == 8);
 
 fn bit(slot: usize) -> (usize, u64) {
     (slot >> 6, 1u64 << (slot & 63))
 }
 
-impl Masks {
-    #[inline]
-    fn filter(&self, word: usize, want: u64, eligible: u64) -> ObligationFilter<u64> {
-        let (Some(&unconditional), Some(&present)) =
-            (self.unconditional_mask.get(word), self.present_mask.get(word))
-        else {
-            return ObligationFilter { unsat: 0, residual: want };
-        };
-        let proven = want & unconditional;
-        if proven == want {
-            return ObligationFilter { unsat: 0, residual: 0 };
-        }
-        let unsat = want & eligible & !present;
-        ObligationFilter { unsat, residual: want & !(proven | unsat) }
-    }
-}
+impl Masks {}
 
 /// Borrow once per Self, then query by dense slot without any search.
 #[derive(Clone, Copy)]
@@ -100,21 +76,6 @@ impl TraitBitRow<'_> {
 
     pub fn impl_key(&self, ordinal: u32) -> Option<ItemKey> {
         self.impls.get(ordinal as usize).copied()
-    }
-
-    #[inline]
-    pub fn filter_obligations_mask(&self, want: u64) -> ObligationFilter<u64> {
-        let [lo, _] = self.eligible;
-        self.masks.filter(0, want, lo)
-    }
-
-    #[inline]
-    pub fn filter_obligations_mask128(&self, want: [u64; 2]) -> ObligationFilter<[u64; 2]> {
-        let [low, high] = want;
-        let [_, eligible] = self.eligible;
-        let lo = self.filter_obligations_mask(low);
-        let hi = self.masks.filter(1, high, eligible);
-        ObligationFilter { unsat: [lo.unsat, hi.unsat], residual: [lo.residual, hi.residual] }
     }
 }
 
@@ -429,8 +390,7 @@ impl TraitBitMatrix {
 mod tests {
     use super::BitMatVerdict::{NeedFullSolver, ProvenUnconditional, ProvenUnsat};
     use super::{
-        ImplPolarity, ItemKey, LangItem, ObligationFilter, PNode, Question, ResolveError, Shape,
-        TraitBitMatrix,
+        ImplPolarity, ItemKey, LangItem, PNode, Question, ResolveError, Shape, TraitBitMatrix,
     };
     use crate::fixture::Fx;
     use crate::{List, Name, PortableTys};
@@ -541,20 +501,12 @@ mod tests {
         assert_eq!(matrix.slot(plain), Some(2));
         for node in unknown {
             assert_eq!(matrix.verdict(plain, &[node]), NeedFullSolver);
-            assert_eq!(
-                matrix.row(node).filter_obligations_mask128([!0, !0]),
-                ObligationFilter { unsat: [0; 2], residual: [!0; 2] }
-            );
         }
         for tr in [auto, sized, generic] {
             assert_eq!(matrix.verdict(tr, &[PNode::Bool]), NeedFullSolver);
         }
         assert_eq!(matrix.verdict(plain, &[]), NeedFullSolver);
         assert_eq!(matrix.verdict(generic, &[PNode::Bool, PNode::Bool]), NeedFullSolver);
-        assert_eq!(
-            matrix.row(PNode::Bool).filter_obligations_mask(!0),
-            ObligationFilter { unsat: 4, residual: !4 }
-        );
         Ok(())
     }
 
@@ -614,10 +566,6 @@ mod tests {
             assert_eq!(matrix.slot(key), Some(slot));
             assert_eq!(matrix.verdict(key, &[PNode::Bool]), NeedFullSolver);
         }
-        assert_eq!(
-            matrix.row(PNode::Bool).filter_obligations_mask(0x7ff),
-            ObligationFilter { unsat: 0x400, residual: 0x3ff }
-        );
         Ok(())
     }
 
@@ -644,11 +592,6 @@ mod tests {
         let matrix =
             TraitBitMatrix::compile(&fx, &traits, &[PNode::Char, PNode::Bool, PNode::Bool])?;
         let all = matrix.row(PNode::Bool);
-        assert_eq!(all.filter_obligations_mask(!0), ObligationFilter { unsat: 0, residual: 0 });
-        assert_eq!(
-            all.filter_obligations_mask128([!0; 2]),
-            ObligationFilter { unsat: [0; 2], residual: [0; 2] }
-        );
         for ordinal in 0u32..128 {
             let i = ordinal as usize;
             assert_eq!(matrix.slot(traits[i]), Some(i));
@@ -661,17 +604,8 @@ mod tests {
             assert_eq!(all.verdict(i), NeedFullSolver);
         }
         let mixed = matrix.row(PNode::Char);
-        let high = 1u64 << 63;
         assert_eq!(mixed.verdict(63), ProvenUnconditional(128));
         assert_eq!(mixed.verdict(64), ProvenUnconditional(129));
-        assert_eq!(
-            mixed.filter_obligations_mask128([!0; 2]),
-            ObligationFilter { unsat: [!(high | 1); 2], residual: [1, high] }
-        );
-        assert_eq!(
-            mixed.filter_obligations_mask(high | 3),
-            ObligationFilter { unsat: 2, residual: 1 }
-        );
         Ok(())
     }
 

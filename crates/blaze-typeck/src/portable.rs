@@ -2405,21 +2405,6 @@ impl<'a> PortableTys<'a> {
         }
     }
 
-    /// [`PortableTys::over`] with the own part in [`Stable`] columns ([`PortableTys::new_stable`]).
-    pub fn over_stable(
-        base: &'a PortableTys<'a>,
-        nodes: Box<dyn Stable<PNode> + 'a>,
-        lists: Box<dyn Stable<PTy> + 'a>,
-        record_schemas: Box<dyn Stable<(RecordSchema, List)> + 'a>,
-        record_names: Box<dyn Stable<Name> + 'a>,
-        record_defaults: Box<dyn Stable<(PTy, u64)> + 'a>,
-    ) -> Result<PortableTys<'a>, CheckError> {
-        let mut t =
-            PortableTys::new_stable(nodes, lists, record_schemas, record_names, record_defaults)?;
-        t.set_base(base)?;
-        Ok(t)
-    }
-
     fn set_base(&mut self, base: &'a PortableTys<'a>) -> Result<(), CheckError> {
         if base.base.is_some() {
             let n = u32::try_from(base.len()).unwrap_or(u32::MAX);
@@ -2601,14 +2586,6 @@ impl<'a> PortableTys<'a> {
     pub fn copy_record_schemas_from(&mut self, src: PTys<'_>) -> Result<(), CheckError> {
         for (schema, names) in src.record_schemas() {
             self.register_record_schema(schema, names)?;
-        }
-        Ok(())
-    }
-
-    /// Copies every registered record schema from `src` through a shared borrow.
-    pub fn copy_record_schemas_from_shared(&self, src: PTys<'_>) -> Result<(), CheckError> {
-        for (schema, names) in src.record_schemas() {
-            self.register_record_schema_shared(schema, names)?;
         }
         Ok(())
     }
@@ -3516,14 +3493,14 @@ mod ptys_view_tests {
         success(base.register_record_schema(RecordSchema(7), &[Name(10)]));
         success(base.register_record_schema(RecordSchema::EMPTY, &[]));
         let kept = {
-            let overlay = success(PortableTys::over_stable(
-                &base,
+            let mut overlay = success(PortableTys::new_stable(
                 column(&[]),
                 column(&[]),
                 column(&[(ADDED, List { start: 1, len: 2 })]),
                 column(NAMES),
                 column(&[]),
             ));
+            overlay.set_base(&base).expect("valid overlay base");
             let before = overlay.view();
             success(overlay.register_record_schema_shared(ADDED, NAMES));
             success(overlay.register_record_schema_shared(ADDED, NAMES));

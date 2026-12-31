@@ -131,7 +131,7 @@ pub use infer::{InferCtx, InferCtxIn, InferScratch, InferSnapshot};
 pub use instance::{ResolveError, Resolved, holds, normalize_projection, resolve_instance};
 pub use obligation_cache::SharedObligationCache;
 pub use replay::{Replay, replay};
-pub use trait_bitmat::{BitMatVerdict, ObligationFilter, TraitBitMatrix, TraitBitRow};
+pub use trait_bitmat::{BitMatVerdict, TraitBitMatrix, TraitBitRow};
 // The hidden TypeCtx::select_writeback_impl hook must have a nameable argument.
 pub use asks::{
     Ask, AskLog, Clock, Order, QUESTION_KINDS, R_THRESHOLD, Restarts, Solve, Tally,
