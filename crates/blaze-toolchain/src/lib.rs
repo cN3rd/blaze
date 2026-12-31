@@ -52,11 +52,6 @@ impl fmt::Display for ToolchainId {
     }
 }
 
-/// Target-level extra cfg atoms for `triple` (empty for targets that need none).
-pub fn target_extra_cfgs(_triple: &str) -> &'static [(&'static str, Option<&'static str>)] {
-    &[]
-}
-
 /// The cfg atoms of `triple` from `view`. Returns `None` when `view` was not cut for `triple`.
 pub fn target_cfg<'b>(
     view: &ToolchainView<'b>,
