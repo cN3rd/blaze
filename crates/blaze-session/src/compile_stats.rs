@@ -599,11 +599,17 @@ mod tests {
         assert_eq!(forward.largest, reverse.largest);
     }
 
+    proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(80))]
     #[test]
-    fn top_slow_parallel_worker_merge_matches_sequential_for_all_schedules() {
-        blaze_sim::check(blaze_sim::Config::cases(80), |tape| {
-            let worker_count = tape.int_in(1..=8usize, "workers");
-            let fn_count = tape.int_in(0..=64usize, "fns");
+    fn top_slow_parallel_worker_merge_matches_sequential_for_all_schedules(
+        worker_count in 1..=8usize,
+        jobs in proptest::collection::vec(
+            (0..8usize, 0..=6u64, 0..=6u64, 0..=6u64, 1..=20u64, 1..=10u64, 1..=10u64),
+            0..=64,
+        ),
+        shuffle in proptest::collection::vec(proptest::num::u64::ANY, 8),
+    ) {
 
             let mut seq = CompileTopStats::new();
             let mut workers: Vec<CompileTopStats> = Vec::with_capacity(worker_count);
@@ -611,15 +617,17 @@ mod tests {
                 workers.push(CompileTopStats::new());
             }
 
-            for i in 0..fn_count {
-                let w = tape.int_in(0..=worker_count - 1, "owner");
+            for (i, (owner, lower, build, emit, instructions, blocks_draw, frame)) in
+                jobs.into_iter().enumerate()
+            {
+                let w = owner % worker_count;
                 // Deliberately small value domains to force frequent ties across workers.
-                let lower_ns = tape.int_in(0..=6u64, "lower") * 1_000_000;
-                let build_ns = tape.int_in(0..=6u64, "build") * 1_000_000;
-                let emit_ns = tape.int_in(0..=6u64, "emit") * 1_000_000;
-                let insts = tape.int_in(1..=20u64, "insts") * 50;
-                let blocks = tape.int_in(1..=10u64, "blocks");
-                let frame_estimate = tape.int_in(1..=10u64, "frame") * 1024;
+                let lower_ns = lower * 1_000_000;
+                let build_ns = build * 1_000_000;
+                let emit_ns = emit * 1_000_000;
+                let insts = instructions * 50;
+                let blocks = blocks_draw;
+                let frame_estimate = frame * 1024;
                 let name = std::format!("mod_{}::fn_{i:02}", i % 5);
                 let key = FnCompileKey {
                     name: name.as_str(),
@@ -642,7 +650,7 @@ mod tests {
                 order.push(w);
             }
             for i in (1..order.len()).rev() {
-                let j = tape.int_in(0..=i, "shuffle");
+                let j = (shuffle[i] % (i as u64 + 1)) as usize;
                 order.swap(i, j);
             }
 
@@ -667,7 +675,7 @@ mod tests {
                 merged.largest, seq.largest,
                 "merged top-10 largest must match sequential oracle"
             );
-        });
+    }
     }
 
     #[test]

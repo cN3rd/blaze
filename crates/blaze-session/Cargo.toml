@@ -181,6 +181,7 @@ sandbox = ["blaze-proc-macro/runtime"]
 publish = [ "blaze-cli-store-ops/publish"]
 
 [dev-dependencies]
+proptest.workspace = true
 rand_xoshiro.workspace = true
 tar.workspace = true
 # pkg_selector.rs tests: git object ids for a minimal `.git`.

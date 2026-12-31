@@ -249,6 +249,7 @@ blaze-roots = { path = "crates/blaze-roots" }
 blaze-run = { path = "crates/blaze-run" }
 blaze-scope = { path = "crates/blaze-scope", features = ["records", "build-script", "parallel"] }
 blaze-sim = { path = "crates/blaze-sim" }
+proptest = "1.12.0"
 blaze-solve = { path = "crates/blaze-solve" }
 blaze-surface = { path = "crates/blaze-surface" }
 blaze-tier = { path = "crates/blaze-tier" }
