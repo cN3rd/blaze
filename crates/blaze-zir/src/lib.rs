@@ -132,14 +132,6 @@ pub const FILE_ITEMS_DOMAIN: &str = "blaze v2 vfs file 1";
 pub struct ZirInst(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ItemIdx(pub u32);
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SlabId(pub u32);
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InstRef {
-    pub slab: SlabId,
-    pub inst: ZirInst,
-}
-
 const fn wire_size(n: usize) -> u64 {
     n as u64
 }

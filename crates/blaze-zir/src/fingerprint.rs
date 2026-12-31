@@ -1183,9 +1183,6 @@ impl SpanMap {
     pub fn item_file_starts(&self) -> &[u32] {
         &self.item_file_starts
     }
-    pub fn item_byte_ranges(&self) -> &[RangeU32] {
-        &self.item_byte_ranges
-    }
     pub fn line_starts(&self) -> &[u32] {
         &self.line_starts
     }

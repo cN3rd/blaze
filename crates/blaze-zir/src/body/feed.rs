@@ -855,16 +855,6 @@ impl<'z> ZirView<'z> {
         self.lower_item(item, Mode::Signature, cfg, None, None, None)
     }
 
-    /// Lower a rendered item's signature with the origin column of this ZIR's source.
-    pub fn lower_item_signature_marked(
-        self,
-        item: usize,
-        origins: OriginsRef<'_>,
-        cfg: &mut dyn Cfg,
-    ) -> Result<ZirBody<'z>, Need> {
-        self.lower_item(item, Mode::Signature, cfg, None, None, Some(origins))
-    }
-
     /// Lower the designated item directly from ZIR. A deferred block is parsed
     /// once from its existing token words. `item` must index this view.
     pub fn lower_item_body(
@@ -886,20 +876,6 @@ impl<'z> ZirView<'z> {
     ) -> Result<ZirBody<'z>, Need> {
         expand.begin_body();
         self.lower_item(item, Mode::Body, cfg, Some(values), Some(expand), None)
-    }
-
-    /// Lower a rendered body with the origin column in this ZIR's byte coordinates.
-    /// This retains the renderer's marks, including marks for rewritten `$crate` tokens.
-    pub fn lower_item_body_expanding_marked(
-        self,
-        item: usize,
-        origins: OriginsRef<'_>,
-        cfg: &mut dyn Cfg,
-        values: &mut dyn ValueNames,
-        expand: &mut dyn Expand,
-    ) -> Result<ZirBody<'z>, Need> {
-        expand.begin_body();
-        self.lower_item(item, Mode::Body, cfg, Some(values), Some(expand), Some(origins))
     }
 
     fn lower_item<'c>(

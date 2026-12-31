@@ -568,14 +568,6 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
         }
     }
 
-    /// The same expander with a body's read list bounded at `cap` reads: a call whose reads
-    /// would pass it is a [`NotExpanded::ReadList`] finding.
-    #[must_use]
-    pub fn with_read_cap(mut self, cap: u32) -> Self {
-        self.read_cap = cap;
-        self
-    }
-
     /// Joins an expansion's reads to the body's list, or names the bound it would pass.
     fn join_reads(&mut self, reads: &Reads) -> Result<(), ReadLimit> {
         if self

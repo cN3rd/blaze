@@ -177,19 +177,6 @@ impl IntTy {
         }
     }
 
-    /// Constructs the canonical signed integer of exact width `bits` (`1..=128`).
-    #[inline]
-    pub const fn of_width(bits: u8) -> Option<Self> {
-        match bits {
-            8 => Some(Self::I8),
-            16 => Some(Self::I16),
-            32 => Some(Self::I32),
-            64 => Some(Self::I64),
-            128 => Some(Self::I128),
-            _ => Self::bits(bits),
-        }
-    }
-
     /// Whether this is a non-standard arbitrary-width signed integer.
     #[inline]
     pub const fn is_arbitrary(self) -> bool {
@@ -318,19 +305,6 @@ impl UintTy {
             }
         } else {
             None
-        }
-    }
-
-    /// Constructs the canonical unsigned integer of exact width `bits` (`1..=128`).
-    #[inline]
-    pub const fn of_width(bits: u8) -> Option<Self> {
-        match bits {
-            8 => Some(Self::U8),
-            16 => Some(Self::U16),
-            32 => Some(Self::U32),
-            64 => Some(Self::U64),
-            128 => Some(Self::U128),
-            _ => Self::bits(bits),
         }
     }
 
@@ -3050,11 +3024,6 @@ impl RefinementPred {
     pub(crate) fn encode(self) -> Node {
         let raw = self.pred.raw();
         Node { a: raw.start, b: raw.end, ..Node::of(ROW_REFINEMENT_PRED) }
-    }
-
-    pub(crate) fn decode(n: Node, lens: Lens) -> Result<RefinementPred, BadRow> {
-        check_tag(n, ROW_REFINEMENT_PRED, "refinement predicates")?;
-        Ok(RefinementPred { pred: BodyRange::new(Range::new(n.a, n.b), lens) })
     }
 }
 

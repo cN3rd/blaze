@@ -6,10 +6,9 @@ pub use blaze_surface::Range;
 use crate::body::form::{
     Attr, AttrMeta, BadRow, CallArgLabel, CallableCapture, CfgRead, ConstIdx, Diag, EffectEntry,
     EffectRowRef, Expr, ExprId, FmtPiece, FnMode, FormatArgs, GenericArg, GenericParam, LangItem,
-    List, LocalItem, MachineItem, MachineState, MachineTransition, MacroCall, NONE, Name, NameIdx,
-    Node, Pat, PatId, PathIdx, PathRef, RefinementPred, RowIdx, Scope, ScopeId, SegKind, Segment,
-    Stmt, StmtId, TypeId, TypeParamVariance, TypeRef, Unhandled, UnionLiteral, UnsafeHazards,
-    Variant, ViewClause, ViewField, Vis, unopt,
+    List, LocalItem, MacroCall, NONE, Name, NameIdx, Node, Pat, PatId, PathIdx, PathRef, RowIdx,
+    Scope, ScopeId, SegKind, Segment, Stmt, StmtId, TypeId, TypeParamVariance, TypeRef, Unhandled,
+    UnionLiteral, UnsafeHazards, Variant, ViewClause, ViewField, Vis, unopt,
 };
 
 /// The number of words in the in-memory item head.
@@ -79,7 +78,7 @@ pub mod head {
     pub const ENSURES_RET: usize = 36;
     /// Optional effect row (`RowIdx` of [`EffectRowRef`]) on a `fn` signature, or `NONE`.
     pub const EFFECT_ROW: usize = 37;
-    /// Optional verified state machine (`RowIdx` of [`MachineItem`]) on a `machine` signature, or `NONE`.
+    /// Optional verified state machine row on a `machine` signature, or `NONE`.
     pub const MACHINE: usize = 38;
     /// Optional trait delegation expression byte range (`start`, `end`) for `impl Trait for T by <expr>`, or `NONE`.
     pub const DELEGATE: usize = 39;
@@ -1044,26 +1043,6 @@ impl<'b> ZirBodyView<'b> {
         Ok(Some(text.strip_prefix("r#").unwrap_or(text)))
     }
 
-    pub fn refinement_pred(&self, r: RowIdx) -> Result<RefinementPred, BadRow> {
-        RefinementPred::decode(self.row(r)?, self.lens)
-    }
-
-    /// ZirBody verified state machine summary for a `machine Name { ... }` item, if present.
-    pub fn machine_item(&self) -> Result<Option<MachineItem>, BadRow> {
-        match self.head_opt(head::MACHINE) {
-            Some(r) => MachineItem::decode(self.row(RowIdx(r))?).map(Some),
-            None => Ok(None),
-        }
-    }
-
-    pub fn machine_state(&self, n: Node) -> Result<MachineState, BadRow> {
-        MachineState::decode(n)
-    }
-
-    pub fn machine_transition(&self, n: Node) -> Result<MachineTransition, BadRow> {
-        MachineTransition::decode(n)
-    }
-
     /// Optional trait delegation expression slice (`by <expr>`) on an `impl` signature.
     pub fn delegate_expr(&self) -> Option<&'b str> {
         let start = self.head_opt(head::DELEGATE)?;
@@ -1237,29 +1216,6 @@ impl<'b> ZirBodyView<'b> {
 
     pub fn call_arg_label(&self, n: Node) -> Result<CallArgLabel, BadRow> {
         CallArgLabel::decode(n)
-    }
-
-    pub fn has_named_args(&self, args: List) -> bool {
-        self.call_arg_labels(args).len != 0
-    }
-
-    /// Find a label by position in `ids(args)`, counting positional arguments too.
-    pub fn call_arg_label_at(
-        &self,
-        args: List,
-        arg_index: u32,
-    ) -> Result<Option<CallArgLabel>, BadRow> {
-        let mut rows = self.rows(self.call_arg_labels(args))?;
-        loop {
-            let (left, rest) = rows.split_at(rows.len() / 2);
-            let Some((&node, right)) = rest.split_first() else { return Ok(None) };
-            let label = self.call_arg_label(node)?;
-            rows = match arg_index.cmp(&label.arg_index) {
-                core::cmp::Ordering::Less => left,
-                core::cmp::Ordering::Equal => return Ok(Some(label)),
-                core::cmp::Ordering::Greater => right,
-            };
-        }
     }
 
     pub fn verification(&self) -> parser::VerificationEnabled {
