@@ -225,12 +225,6 @@ impl Observe {
         self.func(slot).optimized
     }
 
-    /// Whether `slot` is currently retreated to its fast body due to an observed inlined callee.
-    pub fn is_deoptimized(&self, slot: Slot) -> bool {
-        let func = self.func(slot);
-        func.optimized.is_some() && func.deopt_refs > 0
-    }
-
     /// Whether `slot` shows an observe stub, and of which kind.
     pub fn observed(&self, slot: Slot) -> Option<Kind> {
         match self.word(slot) {
@@ -494,7 +488,7 @@ mod invalidate_tests {
         assert_eq!(obs.fast_body(invalid), None);
         assert_eq!(obs.optimized_body(invalid), None);
         assert_eq!(obs.observed(invalid), None);
-        assert!(!obs.is_deoptimized(invalid));
+        assert_eq!(obs.optimized_body(invalid), None);
         obs.publish(Slot(0), 0x1000, &mut writes);
         writes.clear();
         obs.publish(invalid, 0x2000, &mut writes);

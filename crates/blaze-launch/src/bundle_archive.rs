@@ -859,17 +859,6 @@ impl<'a> BundleArchiveView<'a> {
             payload,
         })
     }
-
-    /// Verifies the full 32-byte BLAKE3 digest of every embedded native library in order.
-    pub fn verify_all_natives(&self) -> Result<(), BundleArchiveError> {
-        for index in 0..self.entry_count {
-            let entry = self
-                .native(index)
-                .ok_or(BundleArchiveError::SectionLayout { what: "native entry out of range" })?;
-            entry.verify_digest()?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -877,6 +866,15 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+
+    fn verify_all_natives(view: &BundleArchiveView<'_>) -> Result<(), BundleArchiveError> {
+        for index in 0..view.native_count() {
+            view.native(index)
+                .ok_or(BundleArchiveError::SectionLayout { what: "native entry out of range" })?
+                .verify_digest()?;
+        }
+        Ok(())
+    }
 
     fn buffer() -> Vec<u8> {
         Vec::new()
@@ -895,7 +893,7 @@ mod tests {
         assert_eq!(view.boot_image(), boot);
         assert_eq!(view.native_count(), 0);
         assert!(view.native(0).is_none());
-        assert_eq!(view.verify_all_natives(), Ok(()));
+        assert_eq!(verify_all_natives(&view), Ok(()));
 
         // Appending into an unaligned non-empty buffer pads relative to archive start.
         let mut prefixed = buffer();
@@ -939,7 +937,7 @@ mod tests {
         let view = BundleArchiveView::decode(wire.as_slice()).expect("decode archive");
         assert_eq!(view.boot_image(), boot);
         assert_eq!(view.native_count(), 2);
-        view.verify_all_natives().expect("valid digests pass");
+        verify_all_natives(&view).expect("valid digests pass");
 
         let e0 = view.native(0).expect("entry 0");
         assert_eq!(e0.record_id(), [0xaa; 32]);
@@ -973,7 +971,7 @@ mod tests {
         let bad_view = BundleArchiveView::decode(tampered.as_slice())
             .expect("structural decode still succeeds");
         assert_eq!(
-            bad_view.verify_all_natives(),
+            verify_all_natives(&bad_view),
             Err(BundleArchiveError::NativeDigestMismatch { index: 0 })
         );
     }
