@@ -7,10 +7,10 @@
 //! to a row, so a folder a writer names is one this table says something of.
 //!
 //! What stays a folder (claim B (b) of the 2026-11-21 lane, decided: no row below is folded
-//! into the store): the sources, the toolchain shelf, the native work, `runs` and the test
-//! folders are read by paths handed to other programs (a compiler, a build script, the viewer,
-//! a test), which a store record is not; the expansions, the SDK answers and the roster are each
-//! read by a reader of its own form, and moving one is that reader's change, not clean's.
+//!   into the store): the sources, the toolchain shelf, the native work, `runs` and the test
+//!   folders are read by paths handed to other programs (a compiler, a build script, the viewer,
+//!   a test), which a store record is not; the expansions and SDK answers are each read by a
+//!   reader of their own form, and moving one is that reader's change, not clean's.
 //!
 //! Bounds (rule 18) of the two rows that grow per command: none exists in the writer today,
 //! said here rather than hidden; until one does, `blaze clean --all` removes each whole.
@@ -48,8 +48,6 @@ pub(crate) enum Scope {
 pub(crate) enum Why {
     /// Made by the bootstrap builder: no command makes it again.
     Bootstrap,
-    /// Read by the store's collector to keep what the binaries that ran use.
-    Collector,
     /// Live processes coordinate through it.
     LiveHelper,
     /// Fetched over the network: a clean never makes the next command fetch it again.
@@ -62,9 +60,6 @@ impl fmt::Display for Why {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Why::Bootstrap => "made by the bootstrap builder, no command rebuilds it",
-            Why::Collector => {
-                "the store's collector reads it to keep what the binaries that ran use"
-            }
             Why::LiveHelper => "live processes coordinate through it",
             Why::Fetched => {
                 "fetched over the network; a clean never makes the next command fetch it again"
@@ -137,13 +132,12 @@ const BS_RECORDS_PATH: &blaze_paths::ConstPath =
     &blaze_paths::home::paths::BUILD_SCRIPT.join("records");
 const BS_FILES_PATH: &blaze_paths::ConstPath =
     &blaze_paths::home::paths::BUILD_SCRIPT.join("files");
-const ROSTER_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("roster");
 const SHARED_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("shared");
 const OWN_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("own");
 
 /// THE TABLE. A row's path is its writer's constant where the writer names it whole, else the
 /// writer's parts joined (the test below holds each equal to its writer's).
-pub(crate) const LAYOUT: [Row; 23] = [
+pub(crate) const LAYOUT: [Row; 21] = [
     CHECKOUT,
     STORE,
     home(
@@ -244,18 +238,6 @@ pub(crate) const LAYOUT: [Row; 23] = [
         Scope::All,
     ),
     home(
-        ROSTER_PATH.as_str(),
-        "the binaries that ran in the store's window (roster.rs)",
-        false,
-        Scope::Kept(Why::Collector),
-    ),
-    home(
-        blaze_paths::home::JOURNAL,
-        "the journal helpers' sockets, `<16 hex>.sock`, in a folder made the user's alone (mode 0700; journal_wire/helper.rs `SOCKET_FOLDER`)",
-        true,
-        Scope::Kept(Why::LiveHelper),
-    ),
-    home(
         SHARED_PATH.as_str(),
         "an old home's store (store.rs `OLD_HOME`): reported, never read",
         true,
@@ -348,9 +330,7 @@ pub(crate) fn kept_at_home() -> impl Iterator<Item = (&'static Row, Why)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        LAYOUT, OWN_PATH, Place, ROSTER_PATH, Row, SHARED_PATH, Scope, Why, at_or_beneath, of,
-    };
+    use super::{LAYOUT, OWN_PATH, Place, Row, SHARED_PATH, Scope, at_or_beneath, of};
 
     /// The row `path` (beneath `place`'s root) is, or is beneath.
     fn row_of(place: Place, path: &str) -> Option<&'static Row> {
@@ -389,8 +369,6 @@ mod tests {
             ),
             std::format!("{blaze}/{}", crate::scripts::MODULE_LISTING),
             std::format!("{v2}/{}", blaze_build_script::outputs::FILE_AREA),
-            std::format!("{blaze}/{}", crate::roster::ROSTER),
-            std::format!("{blaze}/{}", blaze_cli_journal::journal_wire::helper::SOCKET_FOLDER),
             std::format!("{blaze}/{}", crate::store::OLD_HOME[0]),
             std::format!("{blaze}/{}", crate::store::OLD_HOME[1]),
         ];
@@ -446,18 +424,6 @@ mod tests {
             of(Scope::Store).map(|row| row.path).collect::<std::vec::Vec<_>>(),
             [crate::clean::HOME_STORE]
         );
-        let journal = row_of(
-            Place::Home,
-            &std::format!(
-                "{blaze}/{}/0123456789abcdef.sock",
-                blaze_cli_journal::journal_wire::helper::SOCKET_FOLDER
-            ),
-        );
-        assert_eq!(
-            journal.map(|row| row.scope),
-            Some(Scope::Kept(Why::LiveHelper)),
-            "a live helper's socket would be removed"
-        );
         for row in LAYOUT.iter() {
             std::println!(
                 "{:?} {} {:?} rebuildable={}: {}",
@@ -474,14 +440,7 @@ mod tests {
     /// An older home keeps its unrelated legacy paths accounted for.
     #[test]
     fn previous_layout_paths_are_handled() {
-        let journal_sock = std::format!("{}/0123456789abcdef.sock", blaze_paths::home::JOURNAL);
-        for prev in [
-            journal_sock.as_str(),
-            SHARED_PATH.as_str(),
-            OWN_PATH.as_str(),
-            ROSTER_PATH.as_str(),
-            blaze_paths::home::BINS,
-        ] {
+        for prev in [SHARED_PATH.as_str(), OWN_PATH.as_str(), blaze_paths::home::BINS] {
             assert!(row_of(Place::Home, prev).is_some(), "layout path {prev} must stay recognized");
         }
     }

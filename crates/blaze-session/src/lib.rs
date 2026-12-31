@@ -149,8 +149,6 @@ mod run_line;
 mod run_names;
 // `blaze run`'s program: `-p`, `--bin` and the workspace's defaults.
 mod run_package;
-#[cfg(test)]
-pub(crate) use blaze_cli_journal::roster;
 mod seal;
 mod seal_impl;
 mod session;

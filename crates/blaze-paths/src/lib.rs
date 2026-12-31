@@ -355,7 +355,6 @@ pub mod home {
         pub const COMPLETIONS: &str = "completions";
         pub const ENV_SECRET: &str = "env-secret";
         pub const AUTH_JSON: &str = "auth.json";
-        pub const JOURNAL: &str = "journal";
         pub const NATIVE_SYSROOT: &str = "native-sysroot-v1";
         pub const NATIVE_WORK: &str = "native-work";
         pub const PROC_MACRO: &str = "proc-macro";
@@ -389,7 +388,6 @@ pub mod home {
         pub const BINS_CURRENT: &ConstPath = &BINS.join(names::BINS_CURRENT);
         pub const BINS_GENERATIONS: &ConstPath = &BINS.join(names::BINS_GENERATIONS);
         pub const BINS_PREVIOUS: &ConstPath = &BINS.join(names::BINS_PREVIOUS);
-        pub const JOURNAL: &ConstPath = &ROOT.join(names::JOURNAL);
         pub const BUILD_SCRIPT: &ConstPath = &ROOT.join(names::BUILD_SCRIPT);
         pub const BUILD_SCRIPT_MODULES: &ConstPath =
             &BUILD_SCRIPT.join(names::BUILD_SCRIPT_MODULES);
@@ -424,7 +422,6 @@ pub mod home {
     pub const BINS_CURRENT: &str = paths::BINS_CURRENT.as_str();
     pub const BINS_GENERATIONS: &str = paths::BINS_GENERATIONS.as_str();
     pub const BINS_PREVIOUS: &str = paths::BINS_PREVIOUS.as_str();
-    pub const JOURNAL: &str = paths::JOURNAL.as_str();
     pub const BUILD_SCRIPT: &str = paths::BUILD_SCRIPT.as_str();
     pub const BUILD_SCRIPT_MODULES: &str = paths::BUILD_SCRIPT_MODULES.as_str();
     pub const PROC_MACRO: &str = paths::PROC_MACRO.as_str();

@@ -312,20 +312,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-cli-journal"
-version = "0.0.0"
-dependencies = [
- "arrayvec",
- "blake3",
- "blaze-paths",
- "blaze-sim",
- "const-hex",
- "minicbor",
- "object",
- "tempfile",
-]
-
-[[package]]
 name = "blaze-cli-records"
 version = "0.0.0"
 dependencies = [
@@ -1091,7 +1077,6 @@ dependencies = [
  "blaze-cas",
  "blaze-cli-fault",
  "blaze-cli-inputs",
- "blaze-cli-journal",
  "blaze-cli-records",
  "blaze-cli-source",
  "blaze-cli-store-ops",

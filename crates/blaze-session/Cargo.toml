@@ -95,7 +95,6 @@ crossterm.workspace = true
 indicatif.workspace = true
 blaze-cli-fault.workspace = true
 blaze-cli-inputs.workspace = true
-blaze-cli-journal.workspace = true
 blaze-cli-records.workspace = true
 blaze-cli-source.workspace = true
 # Declarative CLI schema, argv parser, and help/usage renderer (single source of truth, rule 30).
