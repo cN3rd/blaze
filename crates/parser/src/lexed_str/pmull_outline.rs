@@ -2,10 +2,15 @@
 //! The parser's checked scan also watches recovery points and uses its existing
 //! special-token classifier to validate literals before committing a lazy body.
 
+#[cfg(test)]
 use super::super::{legacy_c_prefix, opaque_literal, script_prefix};
-use super::{Classes, LexedStr, NEWLINE, block_end};
+use super::LexedStr;
+#[cfg(test)]
+use super::{Classes, NEWLINE, block_end};
+#[cfg(test)]
 use crate::Edition;
 use core::ops::Range;
+#[cfg(test)]
 use rustc_lexer::{Cursor, FrontmatterAllowed};
 
 #[derive(Default)]
@@ -85,6 +90,7 @@ pub(super) fn plain_strings(bytes: &[u8], base: usize, quotes: u64) -> u64 {
 /// into its first non-slash, whose parity must differ from the start's.
 /// Only an odd-index start can end an odd run at the even index 64.
 #[inline(always)]
+#[cfg(test)]
 fn escaped_mask(backslashes: u64, carry: &mut bool) -> u64 {
     const EVEN: u64 = 0x5555_5555_5555_5555;
     let incoming = u64::from(*carry);
@@ -157,6 +163,7 @@ impl Masks {
 
 /// Find a possible literal or identifier prefix without crossing a consumed
 /// token or treating the end of a longer identifier as a separate prefix.
+#[cfg(test)]
 fn prefix_start(text: &str, floor: usize, at: usize) -> usize {
     let bytes = text.as_bytes();
     if at == floor {
@@ -215,11 +222,13 @@ impl LexedStr<'_> {
     /// Visit half-open UTF-8 byte ranges of outermost bodies, including both braces,
     /// in source order without allocating. Ignore stray closes and leave incomplete
     /// spans unreported. Sources exceeding the u32 offset domain yield no spans.
+    #[cfg(test)]
     pub fn for_each_top_level_body_span(text: &str, visit: impl FnMut(Range<u32>)) {
         Self::for_each_top_level_body_span_for(Edition::CURRENT, text, visit);
     }
 
     /// Visit outermost bodies using the source edition's literal syntax.
+    #[cfg(test)]
     pub fn for_each_top_level_body_span_for(
         edition: Edition,
         text: &str,

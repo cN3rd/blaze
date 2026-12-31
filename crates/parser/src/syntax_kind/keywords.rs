@@ -445,11 +445,6 @@ static STRICT_ENTRIES: [StrictEntry; STRICT.len() + 1] = {
     entries
 };
 
-/// Every strict, reserved and contextual keyword's text, a text in both lists twice.
-pub(super) fn texts() -> impl Iterator<Item = &'static str> {
-    STRICT_NAMES.into_iter().chain(CONTEXTUAL_NAMES)
-}
-
 /// [`SyntaxKind::from_keyword`].
 #[inline]
 pub(super) fn strict(ident: &str, edition: Edition) -> Option<SyntaxKind> {
@@ -563,7 +558,7 @@ pub(super) fn contextual_in(
 mod tests {
     use super::{
         CONTEXTUAL_LENGTHS, CONTEXTUAL_NAMES, STRICT_LENGTHS, STRICT_NAMES, contextual,
-        contextual_in, strict, strict_in, texts,
+        contextual_in, strict, strict_in,
     };
     use crate::SyntaxKind::{
         ABSTRACT_KW, AS_KW, ASM_KW, ASYNC_KW, ATT_SYNTAX_KW, AUTO_KW, AWAIT_KW, BECOME_KW,
@@ -780,7 +775,7 @@ mod tests {
     #[test]
     fn keyword_kinds_reach_full_and_outline_inputs() {
         for edition in Edition::iter() {
-            for name in texts().chain(["reuse"]) {
+            for name in STRICT_NAMES.into_iter().chain(CONTEXTUAL_NAMES).chain(["reuse"]) {
                 let strict = strict_by_match(name, edition);
                 let contextual = contextual_by_match(name, edition);
                 if let Some(kind) = strict.or(contextual) {

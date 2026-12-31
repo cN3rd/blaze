@@ -101,15 +101,6 @@ impl Mode {
     pub fn in_double_quotes(self) -> bool {
         !matches!(self, Mode::Char | Mode::Byte)
     }
-
-    /// The prefix without `r`: `""`, `"b"` or `"c"`.
-    pub fn prefix_noraw(self) -> &'static str {
-        match self {
-            Mode::Char | Mode::Str | Mode::RawStr => "",
-            Mode::Byte | Mode::ByteStr | Mode::RawByteStr => "b",
-            Mode::CStr | Mode::RawCStr => "c",
-        }
-    }
 }
 
 /// A value of a C string: a character, or a byte of 0x80 and above from `\x`; never zero.

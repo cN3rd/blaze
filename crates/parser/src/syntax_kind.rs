@@ -50,11 +50,6 @@ impl SyntaxKind {
         matches!(self, SyntaxKind::R_CURLY | Self::R_PAREN | Self::R_BRACK)
     }
 
-    #[inline]
-    pub fn is_delimiter(self) -> bool {
-        self.is_l_delimiter() || self.is_r_delimiter()
-    }
-
     /// [`SyntaxKind::from_contextual_keyword`] of the identifier `text[start..start + len]`,
     /// read with one 16-byte load where `text` has 16 bytes at `start`.
     #[inline]
@@ -65,12 +60,5 @@ impl SyntaxKind {
         edition: Edition,
     ) -> Option<SyntaxKind> {
         keywords::contextual_in(text, start, len, edition)
-    }
-
-    /// The text of every identifier [`SyntaxKind::from_keyword`] or
-    /// [`SyntaxKind::from_contextual_keyword`] gives a kind for in some edition: for tables
-    /// that recognize keywords by something other than their text.
-    pub fn keyword_texts() -> impl Iterator<Item = &'static str> {
-        keywords::texts()
     }
 }
