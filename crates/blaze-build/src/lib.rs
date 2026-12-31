@@ -8,8 +8,6 @@
 // Keep exceptions local to the L1 allocator, read-back entry and native test fixtures.
 #![deny(unsafe_code)]
 #![feature(allocator_ext, try_reserve_kind)]
-#![cfg_attr(test, feature(fn_static))]
-
 extern crate alloc;
 
 pub mod abi;
