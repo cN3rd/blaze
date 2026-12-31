@@ -2,7 +2,7 @@
 
 use core::convert::Infallible;
 use core::fmt;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 
 use arrayvec::ArrayString;
 use blaze_report::frame::{Caps, Choice};
@@ -54,33 +54,6 @@ impl<E> From<EnvReadError> for CliError<E> {
     }
 }
 
-const MAX_ARGS: usize = 4096;
-const MAX_ARG_BYTES: usize = 128 * 1024;
-const MAX_ARGV_BYTES: usize = 2 * 1024 * 1024;
-
-pub fn validate_args(args: &[String]) -> Result<(), &'static str> {
-    validate_words(args.iter().map(String::as_str), MAX_ARGV_BYTES)
-}
-
-fn validate_words<'a>(
-    words: impl Iterator<Item = &'a str>,
-    mut remaining: usize,
-) -> Result<(), &'static str> {
-    for (index, word) in words.enumerate() {
-        if index >= MAX_ARGS {
-            return Err("too many command-line arguments");
-        }
-        if word.len() > MAX_ARG_BYTES {
-            return Err("command-line argument exceeds 128 KiB");
-        }
-        remaining = remaining.checked_sub(word.len()).ok_or("command line exceeds byte limit")?;
-        if word.contains('\0') {
-            return Err("command-line argument contains NUL");
-        }
-    }
-    Ok(())
-}
-
 pub fn report_caps<E>(color: Choice) -> Result<Caps, CliError<E>> {
     detect_caps(color, env_var).map_err(CliError::Env)
 }
@@ -114,24 +87,4 @@ pub fn detect_caps<E>(
             .find_map(|(&n, value)| (n == name).then_some(value.as_deref()).flatten())
     };
     Ok(blaze_report::frame::detect(&var, io::stdout().is_terminal(), None, color))
-}
-
-pub fn print_version_if_requested(argv: &[&str], out: &mut impl Write) -> io::Result<bool> {
-    if let ["blaze", _, "--version" | "-V"] = argv {
-        writeln!(out, "blaze {}", crate::BLAZE_VERSION.trim())?;
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::validate_args;
-
-    #[test]
-    fn arguments_reject_nul_and_oversize() {
-        assert!(validate_args(&["hello\0world".into()]).is_err());
-        assert!(validate_args(&["x".repeat(128 * 1024 + 1)]).is_err());
-        assert!(validate_args(&["hello".into()]).is_ok());
-    }
 }
