@@ -1,9 +1,4 @@
-//! Name ordering for determinism (docs/plan.md, "Sorting and ordering").
-//!
-//! Names that are interned symbols carry their order key already (`intern::Symbol::cmp_order`);
-//! this is for byte strings that aren't: linker symbol names, paths, test names.
-//!
-//! Stable comparison sort preserves input order for equal names.
+//! Stable non-cryptographic hash of lexer names.
 
 /// Stable non-cryptographic hash of lexer names, also used to look up compiled-in symbols.
 /// The byte sequence is persisted in token fingerprints; changing it invalidates existing keys.
@@ -43,41 +38,9 @@ pub const fn name_hash(bytes: &[u8]) -> u64 {
     name_hash_finish(h)
 }
 
-/// The order key of a name: its first 8 bytes big-endian, zero-padded. Two keys compare as the
-/// names' first 8 bytes do, so `order_key(a) < order_key(b)` implies `a < b` and only equal
-/// keys need the bytes compared. `intern` re-exports it as `intern::order_key`.
-#[inline]
-pub const fn order_key(bytes: &[u8]) -> u64 {
-    let mut remaining = bytes;
-    let mut key = 0u64;
-    let mut shift = 64;
-    while let [byte, rest @ ..] = remaining {
-        shift -= 8;
-        key |= ((*byte) as u64) << shift;
-        if shift == 0 {
-            break;
-        }
-        remaining = rest;
-    }
-    key
-}
-
-/// Sorts `items` by the bytes of `name`, stably: the order of
-/// `items.sort_by(|a, b| name(a).cmp(name(b)))`. At most 2^32 items.
-pub fn sort_by_name<T>(items: &mut [T], name: impl Fn(&T) -> &[u8]) {
-    items.sort_by(|a, b| name(a).cmp(name(b)));
-}
-
-/// [`sort_by_name`] for names kept outside the items, such as indices into a table of names.
-pub fn sort_by_name_in<'n, T>(items: &mut [T], name: impl Fn(&T) -> &'n [u8]) {
-    items.sort_by(|a, b| name(a).cmp(name(b)));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand_xoshiro::SplitMix64;
-    use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
     #[test]
     fn persisted_symbol_name_hashes() {
@@ -86,71 +49,5 @@ mod tests {
         assert_eq!(name_hash(b"self"), 0x8ee2_77cb_dda4_1080);
         assert_eq!(name_hash(b"abcdefgh"), 0x4ff5_ef7d_6d70_2641);
         assert_eq!(name_hash(b"abcdefghi"), 0x06f2_6ec8_5979_7a42);
-    }
-
-    /// `n` names over few bytes and lengths around 8, so that many share an order key and
-    /// many are equal, each with its place in the input to check stability.
-    fn names(seed: u64, n: usize) -> Vec<(Vec<u8>, usize)> {
-        let mut rng = SplitMix64::seed_from_u64(seed);
-        let alphabet = [0u8, b'a', b'b', 0x7f, 0xff];
-        (0..n)
-            .map(|at| {
-                let len = rng.next_u64() as usize % (13);
-                (
-                    (0..len)
-                        .map(|_| alphabet[rng.next_u64() as usize % (alphabet.len())])
-                        .collect(),
-                    at,
-                )
-            })
-            .collect()
-    }
-
-    #[test]
-    fn order_keys() {
-        assert_eq!(order_key(b""), 0);
-        assert_eq!(order_key(b"a"), 0x61 << 56);
-        assert_eq!(order_key(b"abcdefgh"), u64::from_be_bytes(*b"abcdefgh"));
-        assert_eq!(order_key(b"abcdefghij"), u64::from_be_bytes(*b"abcdefgh"));
-        assert_eq!(order_key(b"a\0"), order_key(b"a"));
-    }
-
-    #[test]
-    fn order_keys_agree_with_bytes() {
-        let names = names(1, if cfg!(miri) { 200 } else { 2_000 });
-        for (a, _) in &names {
-            for (b, _) in names.iter().step_by(7) {
-                let (ka, kb) = (order_key(a), order_key(b));
-                if ka != kb {
-                    assert_eq!(ka.cmp(&kb), a.cmp(b), "{a:?} against {b:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn sorts_as_a_stable_byte_sort() {
-        // Cover short and long inputs, including duplicate names.
-        let most = if cfg!(miri) { 131 } else { 70_000 };
-        let sizes = [0, 1, 2, 40, 64, 65, 3_000.min(most), most];
-        for (seed, n) in (2..).zip(sizes) {
-            let mut ours = names(seed, n);
-            let mut reference = ours.clone();
-            sort_by_name(&mut ours, |it| it.0.as_slice());
-            reference.sort_by(|a, b| a.0.cmp(&b.0));
-            assert_eq!(ours, reference, "{n} names");
-        }
-    }
-
-    #[test]
-    fn sorts_indices_by_the_names_they_point_at() {
-        for n in [10, 500] {
-            let names = names(10, n);
-            let mut ours: Vec<u32> = (0..u32::try_from(names.len()).unwrap()).rev().collect();
-            let mut reference = ours.clone();
-            sort_by_name_in(&mut ours, |&it| names[it as usize].0.as_slice());
-            reference.sort_by(|&a, &b| names[a as usize].0.cmp(&names[b as usize].0));
-            assert_eq!(ours, reference, "{n} names");
-        }
     }
 }
