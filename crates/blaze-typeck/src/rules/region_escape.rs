@@ -71,14 +71,6 @@ pub(crate) struct RegionAllocSite {
 pub(crate) enum RegionBlockOp {
     /// Storing `value_ty` into an existing binding `target` (e.g. `*outer_slot = inner_vec`).
     AssignToBinding { expr: ExprId, target: Name, value_ty: RegionTyId },
-    /// Closure with environment `closure_ty` escaping into `target_region` (`None` = outer scope).
-    CaptureInClosure {
-        expr: ExprId,
-        closure_ty: RegionTyId,
-        target_region: Option<LexicalRegionId>,
-    },
-    /// Sending `value_ty` across a thread boundary.
-    SendAcrossThread { expr: ExprId, value_ty: RegionTyId },
 }
 
 /// Description of one lexical `region 'r { ... }` block validated by [`check_region_block`].
@@ -326,26 +318,6 @@ fn check_active_region_block(
                         region: block.region,
                         reason: EscapeReason::StoredInOuterPlace,
                         target: Some(target),
-                    });
-                }
-            }
-            RegionBlockOp::CaptureInClosure { expr, closure_ty, target_region } => {
-                if env.analysis.escapes_to_target(closure_ty, block.region, target_region)? {
-                    return Err(RegionEscapeError::Escape {
-                        expr,
-                        region: block.region,
-                        reason: EscapeReason::CapturedByEscapingClosure,
-                        target: None,
-                    });
-                }
-            }
-            RegionBlockOp::SendAcrossThread { expr, value_ty } => {
-                if env.analysis.escapes_to_target(value_ty, block.region, None)? {
-                    return Err(RegionEscapeError::Escape {
-                        expr,
-                        region: block.region,
-                        reason: EscapeReason::SentAcrossThread,
-                        target: None,
                     });
                 }
             }

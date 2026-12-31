@@ -116,8 +116,6 @@ pub(crate) fn is_blessed_platform_crate(crate_name: &str, is_trusted_origin: boo
 pub(crate) enum UnsafeDisallowedKind {
     UnsafeBlock,
     UnsafeFn,
-    UnsafeImpl,
-    UnsafeTrait,
     InlineAsm,
 }
 
@@ -128,8 +126,6 @@ impl UnsafeDisallowedKind {
         match self {
             UnsafeDisallowedKind::UnsafeBlock => "`unsafe` block",
             UnsafeDisallowedKind::UnsafeFn => "`unsafe fn`",
-            UnsafeDisallowedKind::UnsafeImpl => "`unsafe impl`",
-            UnsafeDisallowedKind::UnsafeTrait => "`unsafe trait`",
             UnsafeDisallowedKind::InlineAsm => "inline assembly (`asm!`)",
         }
     }
