@@ -39,7 +39,6 @@
 
 use alloc::string::String;
 use core::fmt::Write as _;
-use core::net::{IpAddr, SocketAddr};
 
 use alloc::alloc::Global;
 use alloc::boxed::Box;
@@ -57,7 +56,6 @@ use crate::auth::{
 use crate::index::request;
 use crate::local::{self, AdoptRefused, Miss, Try};
 use crate::pack::{Fixed, Sink};
-use crate::peer::{self, HAVE_MAX_HASHES, HasPacket};
 use crate::plan::Unit;
 use crate::unpack::{self, Made, UnpackError};
 use crate::{Plant, planted};
@@ -68,7 +66,7 @@ pub const CRATES: &str = "https://static.crates.io/crates/";
 /// Every bound of a fetch (rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Limits {
-    /// Combined WAN and LAN HTTP requests in flight. Zero refuses network work after local misses.
+    /// Maximum network requests in flight. Zero refuses network work after local misses.
     pub in_flight_most: u32,
     /// Each request's deadline, from when it is asked.
     pub ask_ns: u64,
@@ -93,10 +91,6 @@ pub struct Limits {
     /// ([`Effect::Reserve`]); below it, in the heap and put. Every git commit is made in
     /// place: its size is known only once its pack is indexed.
     pub reserve_from: u64,
-    /// Whether to emit LAN UDP `PeerProbe`s in parallel with `static.crates.io` at `t = 0`.
-    pub peer_race: bool,
-    /// Per-request deadline for a LAN peer HTTP fetch, in nanoseconds.
-    pub peer_ask_ns: u64,
     pub unpack: unpack::Limits,
 }
 
@@ -117,8 +111,6 @@ impl Limits {
         // reservation costs a `Put` of the same bytes, 0.88 to 1.01 of it, from 16 KiB to 16 MiB
         // (the two syncs dominate both), so from 16 KiB a record is never whole in the heap.
         reserve_from: 16 << 10,
-        peer_race: true,
-        peer_ask_ns: 15_000_000_000,
         unpack: unpack::Limits::REAL,
     };
 }
@@ -194,10 +186,7 @@ pub enum Effect {
     Lookup { unit: u32, key: ContentId },
     /// An HTTP/HTTPS request: answer with [`Machine::answered`]. A body past `most` bytes is not
     /// read ([`NetFailure::TooBig`]); `deadline_ns` is on the clock the machine is given.
-    /// `https_only` is `true` for WAN origins and `false` for plain-HTTP LAN peers; `redirects`
-    /// is `0` for LAN peers so a rogue peer cannot redirect to SSRF targets.
-    /// `authorization` carries a redacted [`AuthToken`] for authenticated WAN registry requests
-    /// and is ALWAYS `None` for LAN peers.
+    /// `authorization` carries a redacted [`AuthToken`] for authenticated registry requests.
     Http {
         ask: Ask,
         method: Method,
@@ -207,13 +196,7 @@ pub enum Effect {
         body: ArrayVec<u8, 256>,
         most: u64,
         deadline_ns: u64,
-        https_only: bool,
-        redirects: u8,
     },
-    /// Broadcast/multicast a `BLZP` `HAVE` datagram asking LAN peers which of `hashes`
-    /// (at most 32 SHA-256 digests) they hold, tagged with `nonce`. Fire-and-forget at `t = 0`:
-    /// never delays `static.crates.io`, and a driver without UDP simply ignores it.
-    PeerProbe { nonce: u64, hashes: ArrayVec<[u8; 32], HAVE_MAX_HASHES> },
     /// Cancel an in-flight HTTP request (`ask`) after a race loss, a ban or a deadline.
     Cancel { ask: Ask },
     /// Keep `record` at `key`, whole or not at all: answer with [`Machine::stored`].
@@ -464,8 +447,6 @@ enum Phase {
         seq: u32,
         deadline: u64,
     },
-    /// WAN request failed (deferred in `wan_deferred`), waiting on a queued or active LAN request.
-    WaitingPeer,
     ReserveQueued,
     /// A reservation asked: the driver keeps the answer's body until [`Machine::reserved`].
     Reserving,
@@ -485,7 +466,6 @@ impl Phase {
             | Self::Local
             | Self::Adopting
             | Self::Ready(_)
-            | Self::WaitingPeer
             | Self::ReserveQueued
             | Self::Reserving
             | Self::PutQueued
@@ -493,21 +473,6 @@ impl Phase {
             | Self::Done => None,
         }
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct PeerFlight {
-    seq: u32,
-    peer: SocketAddr,
-    most: u64,
-    deadline: u64,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct PendingPeer {
-    peer: SocketAddr,
-    most: u64,
-    active_transfers: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -521,12 +486,8 @@ struct State {
     held: u64,
     /// The record was made from an archive found on the machine, not downloaded.
     adopted: bool,
-    /// One candidate per unit. The FIFO holds only its unit index.
-    pending_peer: Option<PendingPeer>,
     /// Whether the active WAN request carried an `Authorization` header.
     token_sent: bool,
-    /// Active LAN peer HTTP request racing WAN for this unit.
-    peer: Option<PeerFlight>,
 }
 
 /// The machine: see the module.
@@ -534,8 +495,6 @@ pub struct Machine<'l> {
     units: Arc<[Unit<'l>]>,
     buffers: Buffers,
     limits: Limits,
-    peer_wins: u64,
-    rejected_peers: u64,
     left: usize,
     settled: u64,
     stale: u64,
@@ -563,23 +522,10 @@ struct Buffers {
     locals: VecDeque<u32>,
     /// A unit's local try, once its local step gave nothing adopted.
     tried: CapVec<Option<LocalTry>>,
-    /// Deferred WAN failure while a LAN peer request is still in flight for the unit.
-    wan_deferred: CapVec<Option<Why>>,
     ready: VecDeque<u32>,
     asked: CapVec<u32>,
-    /// Units with an active LAN peer HTTP request in flight.
-    peer_asked: CapVec<u32>,
-    /// Queued LAN peer HTTP requests waiting for an in-flight slot / budget.
-    peer_ready: VecDeque<u32>,
-    /// Each local miss contributes at most one probe, independent of WAN retries.
-    unprobed: VecDeque<u32>,
     /// In-flight cancellation effects waiting to be emitted.
     cancels: VecDeque<Ask>,
-    /// Sent UDP `HAVE` probe batches, mapping `nonce` -> probed unit indices.
-    probes: CapVec<core::ops::Range<usize>>,
-    probe_units: CapVec<u32>,
-    /// Peer IPs permanently banned for this command (SHA-256 mismatch, redirect, or refusal).
-    banned_peers: CapVec<IpAddr>,
     puts: VecDeque<(u32, Made, Vec<u8>)>,
     reserves: VecDeque<(u32, ContentId, u64)>,
 }
@@ -620,8 +566,6 @@ impl<'l> Machine<'l> {
         let mut machine = Machine {
             units,
             limits,
-            peer_wins: 0,
-            rejected_peers: 0,
             buffers: Buffers {
                 states: CapVec::new(),
                 outcomes: CapVec::new(),
@@ -631,16 +575,9 @@ impl<'l> Machine<'l> {
                 lookups: VecDeque::new(),
                 locals: VecDeque::new(),
                 tried: CapVec::new(),
-                wan_deferred: CapVec::new(),
                 ready: VecDeque::new(),
                 asked: CapVec::new(),
-                peer_asked: CapVec::new(),
-                peer_ready: VecDeque::new(),
-                unprobed: VecDeque::new(),
                 cancels: VecDeque::new(),
-                probe_units: CapVec::new(),
-                probes: CapVec::new(),
-                banned_peers: CapVec::new(),
                 puts: VecDeque::new(),
                 reserves: VecDeque::new(),
             },
@@ -655,7 +592,6 @@ impl<'l> Machine<'l> {
         machine.buffers.crate_origins.reserve(initial);
         machine.buffers.unauthorized.reserve(initial);
         machine.buffers.tried.reserve(initial);
-        machine.buffers.wan_deferred.reserve(initial);
         for _ in 0..machine.units.len() {
             machine.buffers.states.push(State {
                 phase: Phase::Idle,
@@ -664,15 +600,12 @@ impl<'l> Machine<'l> {
                 most: 0,
                 held: 0,
                 adopted: false,
-                pending_peer: None,
                 token_sent: false,
-                peer: None,
             });
             machine.buffers.outcomes.push(Outcome::Pending);
             machine.buffers.crate_origins.push(None);
             machine.buffers.unauthorized.push(None);
             machine.buffers.tried.push(None);
-            machine.buffers.wan_deferred.push(None);
         }
         machine
     }
@@ -703,18 +636,6 @@ impl<'l> Machine<'l> {
             .get(idx)
             .and_then(|o| o.as_deref())
             .or(self.buffers.default_crate_origin.as_deref())
-    }
-
-    fn is_private_or_authenticated(&self, idx: usize) -> bool {
-        let Some(origin) = self.origin_for(idx) else {
-            return false;
-        };
-        origin.auth_required
-            || request::should_authenticate(
-                origin.index_url.as_str(),
-                origin.auth_required,
-                origin.credential.is_some(),
-            )
     }
 
     fn make_unauthorized_info(&self, idx: usize, token_sent: bool) -> UnauthorizedInfo {
@@ -770,26 +691,12 @@ impl<'l> Machine<'l> {
             self.buffers.states.get_mut(unit as usize)?.phase = Phase::Reserving;
             return Some(Effect::Reserve { unit, key, room });
         }
-        // Emit a fire-and-forget LAN UDP `HAVE` probe batch (at most 32 hashes) at `t = 0`
-        // before draining `ready`, so LAN discovery runs strictly in parallel with WAN and
-        // never delays `static.crates.io`.
-        if self.limits.peer_race {
-            if let Some(probe) = self.next_peer_probe() {
-                return Some(probe);
-            }
-        }
-        // Both dispatch paths return on the first launch, so one slot check covers both.
         let cap = usize::try_from(self.limits.in_flight_most).unwrap_or(usize::MAX);
-        if self.buffers.asked.len().saturating_add(self.buffers.peer_asked.len()) >= cap {
+        if self.buffers.asked.len() >= cap {
             return None;
-        }
-        if let Some(effect) = self.next_peer_http(now) {
-            return Some(effect);
         }
         // In order: the first ready unit waits for its bytes to fit, and none passes it.
         while let Some(&unit) = self.buffers.ready.front() {
-            // A peer can finish before this WAN request gets a slot. Discard that
-            // entry once here instead of scanning the entire queue on each win.
             let state = self.buffers.states.get(unit as usize)?;
             let Phase::Ready(step) = state.phase else {
                 self.buffers.ready.pop_front();
@@ -804,7 +711,7 @@ impl<'l> Machine<'l> {
                 match self.ask(unit, step, most, now) {
                     Ok(effect) => return Some(effect),
                     Err(why) => {
-                        self.wan_fail_or_wait(unit, why);
+                        self.fail(unit, why);
                         continue;
                     }
                 }
@@ -812,267 +719,6 @@ impl<'l> Machine<'l> {
             break;
         }
         None
-    }
-
-    /// Batches up to [`HAVE_MAX_HASHES`] unprobed `Unit::Crate` units currently in `ready`
-    /// into one [`Effect::PeerProbe`].
-    fn next_peer_probe(&mut self) -> Option<Effect> {
-        let first = self.buffers.probe_units.len();
-        let mut hashes = ArrayVec::<[u8; 32], HAVE_MAX_HASHES>::new();
-        while !hashes.is_full() {
-            let Some(unit) = self.buffers.unprobed.pop_front() else { break };
-            let idx = unit as usize;
-            // Never broadcast private / authenticated registry crate checksums over LAN UDP.
-            if self.is_private_or_authenticated(idx) {
-                continue;
-            }
-            if let Some(&Unit::Crate { sha256, .. }) = self.units.get(idx) {
-                if hashes.try_push(sha256).is_err() {
-                    break;
-                }
-                {
-                    self.buffers.probe_units.push(unit);
-                }
-            }
-        }
-        if hashes.is_empty() {
-            return None;
-        }
-        // Batches are append-only and each consumes at least one distinct u32 unit.
-        {
-            self.buffers.probes.push(first..self.buffers.probe_units.len());
-        }
-        let nonce = self.buffers.probes.len() as u64;
-        Some(Effect::PeerProbe { nonce, hashes })
-    }
-
-    /// With a shared slot available, launch the next eligible peer request if its bytes fit.
-    fn next_peer_http(&mut self, now: u64) -> Option<Effect> {
-        while let Some(&unit) = self.buffers.peer_ready.front() {
-            let idx = unit as usize;
-            let state = *self.buffers.states.get(idx)?;
-            let Some(pending) = state.pending_peer else {
-                // The WAN request won before this candidate got a slot.
-                self.buffers.peer_ready.pop_front();
-                continue;
-            };
-            let eligible = matches!(
-                state.phase,
-                Phase::Ready(Step::Crate)
-                    | Phase::Asked { step: Step::Crate, .. }
-                    | Phase::WaitingPeer
-            ) && state.peer.is_none()
-                && !self.is_peer_banned(pending.peer.ip());
-            // Repeated peer resizes must leave sequence numbers for all three WAN attempts.
-            if !eligible || state.seq >= u32::MAX - 3 {
-                self.buffers.peer_ready.pop_front();
-                self.buffers.states.get_mut(idx)?.pending_peer = None;
-                self.finish_peer_failure(unit);
-                continue;
-            }
-            let most = if pending.most != 0 { pending.most } else { self.first_most(Step::Crate) };
-            let alone = self.in_flight == 0;
-            if !alone
-                && !self.in_flight.checked_add(most).is_some_and(|n| n <= self.limits.bytes_most)
-            {
-                // Byte budget tight right now; wait without blocking WAN.
-                break;
-            }
-            self.buffers.peer_ready.pop_front();
-            self.buffers.states.get_mut(idx)?.pending_peer = None;
-            let Unit::Crate { sha256, .. } = self.units.get(idx)? else {
-                self.finish_peer_failure(unit);
-                continue;
-            };
-            let mut url = String::new();
-            peer::format_crate_url(pending.peer, sha256, &mut url);
-            let deadline = now.saturating_add(self.limits.peer_ask_ns.min(self.limits.ask_ns));
-            let st = self.buffers.states.get_mut(idx)?;
-            st.seq = st.seq.saturating_add(1);
-            let seq = st.seq;
-            st.peer = Some(PeerFlight { seq, peer: pending.peer, most, deadline });
-            self.hold(most);
-            {
-                self.buffers.peer_asked.push(unit);
-            }
-            return Some(Effect::Http {
-                ask: Ask { unit, seq },
-                method: Method::Get,
-                url,
-                headers: &[],
-                authorization: None,
-                body: ArrayVec::new(),
-                most,
-                deadline_ns: deadline,
-                https_only: false,
-                redirects: 0,
-            });
-        }
-        None
-    }
-
-    /// Processes a unicast `HAS` reply from `peer_addr`: validates LAN-only SSRF filter,
-    /// ban list, and probe `nonce`, then queues plain-HTTP `GET /v1/crate/<sha256>` races
-    /// against `SocketAddr::new(peer_addr.ip(), has.tcp_port)` for matching still-in-flight
-    /// crate units.
-    pub fn peer_replied(&mut self, peer_addr: SocketAddr, has: HasPacket, _now: u64) {
-        if !self.limits.peer_race {
-            return;
-        }
-        let ip = peer_addr.ip();
-        if !peer::is_lan_ip(ip) {
-            self.rejected_peers = self.rejected_peers.saturating_add(1);
-            return;
-        }
-        if has.tcp_port == 0 || has.mask == 0 || self.is_peer_banned(ip) {
-            return;
-        }
-        let probe = match usize::try_from(has.nonce) {
-            Ok(n) if n > 0 => self
-                .buffers
-                .probes
-                .get(n - 1)
-                .and_then(|range| self.buffers.probe_units.get(range.clone())),
-            Ok(_) | Err(_) => None,
-        };
-        let Some(probe) = probe else {
-            self.stale = self.stale.saturating_add(1);
-            return;
-        };
-        let peer_http = SocketAddr::new(ip, has.tcp_port);
-        for (bit, &unit) in probe.iter().enumerate() {
-            let Ok(shift) = u32::try_from(bit) else { break };
-            if shift >= 32 || (has.mask & (1u32 << shift)) == 0 {
-                continue;
-            }
-            let Ok(idx) = usize::try_from(unit) else { continue };
-            let Some(state) = self.buffers.states.get_mut(idx) else { continue };
-            let eligible = matches!(
-                state.phase,
-                Phase::Ready(Step::Crate)
-                    | Phase::Asked { step: Step::Crate, .. }
-                    | Phase::WaitingPeer
-            ) && state.peer.is_none();
-            if !eligible {
-                continue;
-            }
-            if let Some(existing) = state.pending_peer.as_mut() {
-                if has.active_transfers < existing.active_transfers {
-                    existing.peer = peer_http;
-                    existing.active_transfers = has.active_transfers;
-                }
-            } else {
-                state.pending_peer = Some(PendingPeer {
-                    peer: peer_http,
-                    most: 0,
-                    active_transfers: has.active_transfers,
-                });
-                {
-                    self.buffers.peer_ready.push_back(unit);
-                }
-            }
-        }
-    }
-
-    /// Number of units won by a SHA-256-verified LAN peer.
-    pub fn peer_wins(&self) -> u64 {
-        self.peer_wins
-    }
-
-    /// Number of peer replies rejected by the LAN/SSRF IP filter.
-    pub fn rejected_peers(&self) -> u64 {
-        self.rejected_peers
-    }
-
-    /// Whether `ip` has been permanently banned for this command (mismatch, redirect, or refusal).
-    pub fn is_peer_banned(&self, ip: IpAddr) -> bool {
-        self.buffers.banned_peers.iter().any(|&banned| banned == ip)
-    }
-
-    fn ban_peer(&mut self, ip: IpAddr) {
-        if !self.is_peer_banned(ip) {
-            {
-                self.buffers.banned_peers.push(ip);
-            }
-        }
-        // A resized peer request can be the only remaining work for a unit.
-        // Settle its deferred failure even if no further HTTP slot opens.
-        for _ in 0..self.buffers.peer_ready.len() {
-            let Some(unit) = self.buffers.peer_ready.pop_front() else { break };
-            let idx = unit as usize;
-            let Some(state) = self.buffers.states.get_mut(idx) else { return };
-            if let Some(pending) = state.pending_peer {
-                if pending.peer.ip() == ip {
-                    state.pending_peer = None;
-                    self.finish_peer_failure(unit);
-                } else {
-                    {
-                        self.buffers.peer_ready.push_back(unit);
-                    }
-                }
-            }
-        }
-        let mut at = 0;
-        while let Some(&unit) = self.buffers.peer_asked.get(at) {
-            let Ok(idx) = usize::try_from(unit) else {
-                at += 1;
-                continue;
-            };
-            let flight = self
-                .buffers
-                .states
-                .get_mut(idx)
-                .and_then(|st| st.peer.take_if(|pf| pf.peer.ip() == ip));
-            if let Some(pf) = flight {
-                self.buffers.peer_asked.swap_remove(at);
-                self.in_flight -= pf.most;
-                {
-                    self.buffers.cancels.push_back(Ask { unit, seq: pf.seq });
-                }
-                self.finish_peer_failure(unit);
-            } else {
-                at += 1;
-            }
-        }
-    }
-
-    fn cancel_peer_flight(&mut self, unit: u32) {
-        let Ok(idx) = usize::try_from(unit) else { return };
-        let Some(state) = self.buffers.states.get_mut(idx) else { return };
-        state.pending_peer = None;
-        if let Some(pf) = state.peer.take() {
-            self.buffers.peer_asked.retain_mut(|u| *u != unit);
-            self.in_flight -= pf.most;
-            {
-                self.buffers.cancels.push_back(Ask { unit, seq: pf.seq });
-            }
-        }
-    }
-
-    fn finish_peer_failure(&mut self, unit: u32) {
-        let Ok(idx) = usize::try_from(unit) else { return };
-        let Some(&st) = self.buffers.states.get(idx) else { return };
-        if st.phase == Phase::WaitingPeer && st.peer.is_none() && st.pending_peer.is_none() {
-            let why = self
-                .buffers
-                .wan_deferred
-                .get_mut(idx)
-                .and_then(Option::take)
-                .unwrap_or(Why::Net { failure: NetFailure::Refused });
-            self.fail(unit, why);
-        }
-    }
-
-    fn wan_fail_or_wait(&mut self, unit: u32, why: Why) {
-        let Ok(idx) = usize::try_from(unit) else { return };
-        let Some(st) = self.buffers.states.get_mut(idx) else { return };
-        if st.peer.is_some() || st.pending_peer.is_some() {
-            let Some(deferred) = self.buffers.wan_deferred.get_mut(idx) else { return };
-            *deferred = Some(why);
-            st.phase = Phase::WaitingPeer;
-        } else {
-            self.fail(unit, why);
-        }
     }
 
     fn first_most(&self, step: Step) -> u64 {
@@ -1300,11 +946,6 @@ impl<'l> Machine<'l> {
             self.fail(unit, Why::Net { failure: NetFailure::Refused });
             return;
         }
-        if self.limits.peer_race {
-            {
-                self.buffers.unprobed.push_back(unit);
-            }
-        }
         let Some(state) = self.buffers.states.get_mut(unit as usize) else { return };
         state.phase = Phase::Ready(Step::Crate);
         {
@@ -1336,10 +977,6 @@ impl<'l> Machine<'l> {
     pub fn answered(&mut self, ask: Ask, reply: Reply<'_>) {
         let Ok(idx) = usize::try_from(ask.unit) else { return };
         let Some(state) = self.buffers.states.get(idx).copied() else { return };
-        if let Some(pf) = state.peer.filter(|pf| pf.seq == ask.seq) {
-            self.peer_answered(ask.unit, pf, reply);
-            return;
-        }
         let Phase::Asked { step, seq, .. } = state.phase else {
             self.stale = self.stale.saturating_add(1);
             return;
@@ -1361,7 +998,7 @@ impl<'l> Machine<'l> {
                 let first = state.most == self.first_most(step);
                 let most = match said {
                     Some(said) if said > limit => {
-                        self.wan_fail_or_wait(unit, Why::TooBig { most: limit, got: said });
+                        self.fail(unit, Why::TooBig { most: limit, got: said });
                         return;
                     }
                     Some(said) if first && said > state.most => said,
@@ -1369,10 +1006,7 @@ impl<'l> Machine<'l> {
                         limit.min(self.limits.bytes_most)
                     }
                     Some(_) | None => {
-                        self.wan_fail_or_wait(
-                            unit,
-                            Why::Net { failure: NetFailure::TooBig { said } },
-                        );
+                        self.fail(unit, Why::Net { failure: NetFailure::TooBig { said } });
                         return;
                     }
                 };
@@ -1385,122 +1019,25 @@ impl<'l> Machine<'l> {
             }
             // One try (D172): every other failure, the network's or the server's, is the unit's
             // outcome now, never a backoff and a second ask.
-            Reply::Failed(failure) => self.wan_fail_or_wait(unit, Why::Net { failure }),
+            Reply::Failed(failure) => self.fail(unit, Why::Net { failure }),
             Reply::Body { status: 401, .. } => {
                 let info = self.make_unauthorized_info(idx, state.token_sent);
                 if let Some(slot) = self.buffers.unauthorized.get_mut(idx) {
                     *slot = Some(info);
                 }
-                self.wan_fail_or_wait(unit, Why::Status { status: 401 });
+                self.fail(unit, Why::Status { status: 401 });
             }
-            Reply::Body { status, .. } if status != 200 => {
-                self.wan_fail_or_wait(unit, Why::Status { status })
-            }
+            Reply::Body { status, .. } if status != 200 => self.fail(unit, Why::Status { status }),
             Reply::Body { bytes, .. } => {
                 let most = state.most;
                 let got_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
                 if got_len > most {
-                    self.wan_fail_or_wait(unit, Why::TooBig { most, got: got_len });
+                    self.fail(unit, Why::TooBig { most, got: got_len });
                     return;
                 }
                 let Some(state) = self.buffers.states.get_mut(idx) else { return };
                 state.down += got_len;
                 self.take(unit, step, bytes);
-            }
-        }
-    }
-
-    /// Handles a reply to a LAN peer HTTP request. Never fails the unit on peer errors,
-    /// timeouts, redirects, or SHA-256 mismatches; bans malicious/corrupted peers permanently
-    /// for the command and lets `static.crates.io` win.
-    fn peer_answered(&mut self, unit: u32, pf: PeerFlight, reply: Reply<'_>) {
-        let Ok(idx) = usize::try_from(unit) else { return };
-        self.buffers.peer_asked.retain_mut(|u| *u != unit);
-        self.in_flight -= pf.most;
-        if let Some(st) = self.buffers.states.get_mut(idx) {
-            st.peer = None;
-        }
-        match reply {
-            Reply::Body { status: 200, bytes } => {
-                let got_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-                if got_len > pf.most {
-                    self.ban_peer(pf.peer.ip());
-                    self.finish_peer_failure(unit);
-                    return;
-                }
-                let Some(&Unit::Crate { sha256, .. }) = self.units.get(idx) else {
-                    self.finish_peer_failure(unit);
-                    return;
-                };
-                let Ok(verified) = unpack::VerifiedCrate::verify(bytes, sha256) else {
-                    self.ban_peer(pf.peer.ip());
-                    self.finish_peer_failure(unit);
-                    return;
-                };
-                // SHA-256 verified! Cancel the racing WAN request and unpack this `.crate`.
-                let Some(st) = self.buffers.states.get_mut(idx) else { return };
-                match st.phase {
-                    Phase::Asked { seq: wan_seq, .. } => {
-                        let wan_most = st.most;
-                        self.buffers.asked.retain_mut(|u| *u != unit);
-                        self.in_flight -= wan_most;
-                        {
-                            self.buffers.cancels.push_back(Ask { unit, seq: wan_seq });
-                        }
-                    }
-                    Phase::Ready(Step::Crate) | Phase::WaitingPeer => {}
-                    Phase::Idle
-                    | Phase::Wanted
-                    | Phase::Looking
-                    | Phase::LocalQueued
-                    | Phase::Local
-                    | Phase::Adopting
-                    | Phase::Ready(Step::GitFetch)
-                    | Phase::ReserveQueued
-                    | Phase::Reserving
-                    | Phase::PutQueued
-                    | Phase::Storing(_)
-                    | Phase::Done => {
-                        self.stale = self.stale.saturating_add(1);
-                        return;
-                    }
-                }
-                if let Some(slot) = self.buffers.wan_deferred.get_mut(idx) {
-                    *slot = None;
-                }
-                self.peer_wins = self.peer_wins.saturating_add(1);
-                if let Some(st) = self.buffers.states.get_mut(idx) {
-                    st.down += got_len;
-                }
-                self.unpack_verified_crate(unit, verified);
-            }
-            Reply::Body { status, .. } if (300..400).contains(&status) => {
-                // Redirects from a LAN peer are forbidden (SSRF vector) -> permanent ban.
-                self.ban_peer(pf.peer.ip());
-                self.finish_peer_failure(unit);
-            }
-            Reply::Failed(NetFailure::Refused) => {
-                // Redirect refused (`redirects: 0`) or malformed peer HTTP -> permanent ban.
-                self.ban_peer(pf.peer.ip());
-                self.finish_peer_failure(unit);
-            }
-            Reply::Failed(NetFailure::TooBig { said: Some(said) })
-                if pf.most == self.first_most(Step::Crate)
-                    && said > pf.most
-                    && said <= self.limits.crate_most =>
-            {
-                if !self.is_peer_banned(pf.peer.ip()) {
-                    let Some(state) = self.buffers.states.get_mut(idx) else { return };
-                    state.pending_peer =
-                        Some(PendingPeer { peer: pf.peer, most: said, active_transfers: 0 });
-                    {
-                        self.buffers.peer_ready.push_back(unit);
-                    }
-                }
-                self.finish_peer_failure(unit);
-            }
-            Reply::Body { .. } | Reply::Failed(_) => {
-                self.finish_peer_failure(unit);
             }
         }
     }
@@ -1545,16 +1082,11 @@ impl<'l> Machine<'l> {
     /// The earliest time something is due without a completion: a request's deadline (there is
     /// no backoff: one try, D172).
     pub fn next_deadline(&self) -> Option<u64> {
-        let wan = self
-            .buffers
+        self.buffers
             .asked
             .iter()
-            .filter_map(|unit| self.buffers.states.get((*unit) as usize)?.phase.wan_deadline());
-        let peer = self.buffers.peer_asked.iter().filter_map(|unit| {
-            let idx = (*unit) as usize;
-            self.buffers.states.get(idx)?.peer.map(|pf| pf.deadline)
-        });
-        wan.chain(peer).min()
+            .filter_map(|unit| self.buffers.states.get((*unit) as usize)?.phase.wan_deadline())
+            .min()
     }
 
     /// Every unit wanted has its outcome and the driver has received every cancellation.
@@ -1607,31 +1139,9 @@ impl<'l> Machine<'l> {
                 {
                     self.buffers.cancels.push_back(Ask { unit, seq });
                 }
-                self.wan_fail_or_wait(unit, Why::Net { failure: NetFailure::Timeout });
+                self.fail(unit, Why::Net { failure: NetFailure::Timeout });
             } else {
                 at += 1;
-            }
-        }
-        let mut pat = 0;
-        while let Some(&unit) = self.buffers.peer_asked.get(pat) {
-            let Ok(idx) = usize::try_from(unit) else {
-                pat += 1;
-                continue;
-            };
-            let expired = self
-                .buffers
-                .states
-                .get_mut(idx)
-                .and_then(|st| st.peer.take_if(|pf| pf.deadline <= now));
-            if let Some(pf) = expired {
-                self.buffers.peer_asked.swap_remove(pat);
-                self.in_flight -= pf.most;
-                {
-                    self.buffers.cancels.push_back(Ask { unit, seq: pf.seq });
-                }
-                self.finish_peer_failure(unit);
-            } else {
-                pat += 1;
             }
         }
     }
@@ -1719,8 +1229,6 @@ impl<'l> Machine<'l> {
             body,
             most,
             deadline_ns: deadline,
-            https_only: true,
-            redirects: 10,
         })
     }
 
@@ -1732,11 +1240,10 @@ impl<'l> Machine<'l> {
                 let verified = match unpack::VerifiedCrate::verify(bytes, *sha256) {
                     Ok(verified) => verified,
                     Err(got) => {
-                        self.wan_fail_or_wait(unit, Why::Mismatch { want: *sha256, got });
+                        self.fail(unit, Why::Mismatch { want: *sha256, got });
                         return;
                     }
                 };
-                self.cancel_peer_flight(unit);
                 self.unpack_verified_crate(unit, verified);
             }
             (Unit::Git { .. }, Step::Crate | Step::GitFetch) => {
@@ -1877,7 +1384,7 @@ mod test_debug {
         let archive = crate::tests::make_crate("demo", "1.0.0", b"pub fn demo() {}");
         let body = archive.as_slice();
         let units = [sample_unit(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(body)))];
-        let limits = Limits { reserve_from: 0, peer_race: false, ..Limits::REAL };
+        let limits = Limits { reserve_from: 0, ..Limits::REAL };
         let mut m = Machine::new(units.as_slice().into(), limits);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
@@ -1899,66 +1406,6 @@ mod test_debug {
     }
 
     #[test]
-    fn wan_and_peer_share_one_slot_in_either_order() {
-        let units = [sample_unit([1; 32])];
-        let limits = Limits { in_flight_most: 1, ..Limits::REAL };
-        let addr = SocketAddr::from(([192, 168, 1, 5], 5000));
-        for peer_first in [false, true] {
-            let mut m = Machine::new(units.as_slice().into(), limits);
-            assert!(matches!(m.poll(0), Some(Effect::Lookup { unit: 0, .. })));
-            m.looked(0, false);
-            assert!(matches!(m.poll(0), Some(Effect::Local { unit: 0 })));
-            assert_eq!(m.local_found(0, LocalArchive::Absent, &[]), Adopt::Done);
-            let Some(Effect::PeerProbe { nonce, .. }) = m.poll(0) else { panic!("missing probe") };
-            let has = HasPacket { nonce, mask: 1, tcp_port: 5000, active_transfers: 0 };
-            if peer_first {
-                m.peer_replied(addr, has, 0);
-            }
-            let Some(Effect::Http { ask, https_only, .. }) = m.poll(0) else {
-                panic!("missing first request")
-            };
-            assert_eq!(https_only, !peer_first);
-            if !peer_first {
-                m.peer_replied(addr, has, 0);
-            }
-            assert!(m.poll(0).is_none());
-            m.answered(ask, Reply::Failed(NetFailure::Connect));
-            let Some(Effect::Http { https_only, .. }) = m.poll(0) else {
-                panic!("slot was not reused")
-            };
-            assert_eq!(https_only, peer_first);
-        }
-    }
-
-    #[test]
-    fn queued_resize_losing_its_peer_preserves_wan_failure() {
-        let units = [sample_unit([1; 32])];
-        let mut m = Machine::new(units.as_slice().into(), Limits::REAL);
-        assert!(matches!(m.poll(0), Some(Effect::Lookup { unit: 0, .. })));
-        m.looked(0, false);
-        assert!(matches!(m.poll(0), Some(Effect::Local { unit: 0 })));
-        assert!(matches!(m.local_found(0, LocalArchive::Absent, &[]), Adopt::Done));
-        let Some(Effect::PeerProbe { nonce, .. }) = m.poll(0) else { panic!("missing probe") };
-        let Some(Effect::Http { ask: wan, https_only: true, .. }) = m.poll(0) else {
-            panic!("missing WAN")
-        };
-        let addr = SocketAddr::from(([192, 168, 1, 5], 5000));
-        m.peer_replied(addr, HasPacket { nonce, mask: 1, tcp_port: 5000, active_transfers: 0 }, 0);
-        let Some(Effect::Http { ask: lan, https_only: false, most, .. }) = m.poll(0) else {
-            panic!("missing LAN")
-        };
-        m.answered(wan, Reply::Failed(NetFailure::Connect));
-        m.answered(lan, Reply::Failed(NetFailure::TooBig { said: Some(most + 1) }));
-        assert!(!m.is_done());
-        m.ban_peer(addr.ip());
-        assert!(m.is_done());
-        assert_eq!(m.settled(), 1);
-        assert_eq!(m.outcome(0), &Outcome::Failed(Why::Net { failure: NetFailure::Connect }));
-        assert_eq!(m.in_flight, 0);
-        assert!(m.poll(0).is_none());
-    }
-
-    #[test]
     fn no_network_slots_settles_local_miss() {
         let units = [sample_unit([1; 32])];
         let limits = Limits { in_flight_most: 0, ..Limits::REAL };
@@ -1975,7 +1422,7 @@ mod test_debug {
     #[test]
     fn timeout_cancels_wan_once_before_completion() {
         let units = [sample_unit([1; 32])];
-        let limits = Limits { peer_race: false, ..Limits::REAL };
+        let limits = Limits::REAL;
         let mut m = Machine::new(units.as_slice().into(), limits);
         assert!(matches!(m.poll(0), Some(Effect::Lookup { .. })));
         m.looked(0, false);
@@ -1999,7 +1446,6 @@ mod test_debug {
         let asked = Phase::Asked { step: Step::Crate, seq: 1, deadline: 0 };
         assert_eq!(asked.wan_deadline(), Some(0));
         assert_eq!(Phase::Ready(Step::Crate).wan_deadline(), None);
-        assert_eq!(Phase::WaitingPeer.wan_deadline(), None);
         assert_eq!(Phase::Reserving.wan_deadline(), None);
     }
 
@@ -2026,8 +1472,6 @@ mod test_debug {
                     body,
                     most,
                     deadline_ns,
-                    https_only,
-                    redirects,
                 } => f
                     .debug_struct("Http")
                     .field("ask", ask)
@@ -2038,13 +1482,6 @@ mod test_debug {
                     .field("body_len", &body.len())
                     .field("most", most)
                     .field("deadline_ns", deadline_ns)
-                    .field("https_only", https_only)
-                    .field("redirects", redirects)
-                    .finish(),
-                Effect::PeerProbe { nonce, hashes } => f
-                    .debug_struct("PeerProbe")
-                    .field("nonce", nonce)
-                    .field("hashes_len", &hashes.len())
                     .finish(),
                 Effect::Cancel { ask } => f.debug_struct("Cancel").field("ask", ask).finish(),
                 Effect::Put { unit, key, record } => f

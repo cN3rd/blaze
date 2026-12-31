@@ -48,7 +48,6 @@ pub mod local;
 // A pinned native input's archive verified, unpacked and checked against its tree pin.
 pub mod native;
 pub use blaze_pack::pack;
-pub mod peer;
 pub mod pkg_index;
 pub use blaze_pack::plan;
 pub mod submodule;

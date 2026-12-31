@@ -178,7 +178,6 @@ fn opts_parts<'a>(
             linux_sysroot: Ok(None),
             linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
             exe_dir: Err(fetch::ExeDirWhy::NotRead),
-            lan_peer: crate::fetch::LanPeerConfig::DISABLED,
             shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
             target: crate::graph::TargetTriple::host()
                 .unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin),

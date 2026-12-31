@@ -1328,6 +1328,7 @@ dependencies = [
  "elsa",
  "parking_lot 0.13.0",
  "self_cell",
+ "sha2",
 ]
 
 [[package]]

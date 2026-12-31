@@ -335,9 +335,6 @@ pub(crate) struct FetchEnv<'f> {
     /// the fact shim (`blaze-fact-shim`) is looked for beside it (scripts.rs). A native script
     /// is refused naming why when it is not known.
     pub(crate) exe_dir: Result<&'f str, ExeDirWhy>,
-    /// Optional LAN UDP peer-to-peer `.crate` fetch configuration, read at the edge (rule 75:
-    /// `BLAZE_NO_LAN_PEER=1` disables it; disabled in offline unit tests).
-    pub(crate) lan_peer: LanPeerConfig,
     /// Whether dependency and pinned clang shelf fetches may access the network (`--offline` / simulated
     /// worlds set `Offline`, rule 75).
     pub(crate) shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode,
@@ -388,40 +385,6 @@ impl blaze_cli_source::toolchain::ToolchainEnsureEnv for FetchEnv<'_> {
 
     fn cargo_home(&self) -> Option<&str> {
         self.cargo_home
-    }
-}
-
-/// Configuration for optional parallel LAN UDP peer-to-peer `.crate` racing.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct LanPeerConfig {
-    /// Whether LAN UDP peer discovery is enabled.
-    pub(crate) enabled: bool,
-    /// UDP discovery port (default `blaze_fetch::peer::DEFAULT_UDP_PORT` = 41729).
-    pub(crate) udp_port: u16,
-    /// Optional direct unicast probe target (for deterministic loopback integration tests).
-    pub(crate) unicast_target: Option<core::net::SocketAddr>,
-}
-
-impl LanPeerConfig {
-    /// Default enabled configuration on port 41729.
-    pub(crate) const DEFAULT: LanPeerConfig = LanPeerConfig {
-        enabled: true,
-        udp_port: blaze_fetch::peer::DEFAULT_UDP_PORT,
-        unicast_target: None,
-    };
-
-    #[cfg(test)]
-    /// Disabled configuration (no UDP socket opened).
-    pub(crate) const DISABLED: LanPeerConfig = LanPeerConfig {
-        enabled: false,
-        udp_port: blaze_fetch::peer::DEFAULT_UDP_PORT,
-        unicast_target: None,
-    };
-
-    /// Parses `BLAZE_NO_LAN_PEER`: `"1"`, `"true"`, or `"yes"` disables LAN peer probing.
-    pub(crate) fn from_env(no_lan_peer: Option<&str>) -> LanPeerConfig {
-        let disabled = matches!(no_lan_peer, Some("1" | "true" | "TRUE" | "yes" | "YES"));
-        LanPeerConfig { enabled: !disabled, ..LanPeerConfig::DEFAULT }
     }
 }
 
@@ -504,9 +467,6 @@ pub(crate) fn run(
                             format_args!("; before the network: {}", tried),
                         );
                     }
-                    if let Some(off) = net.peer_off() {
-                        _ = core::fmt::Write::write_fmt(message, format_args!("; {off}"));
-                    }
                 }
                 made
             }
@@ -518,9 +478,6 @@ pub(crate) fn run(
                         &mut words,
                         format_args!(" (before the network: {})", tried),
                     );
-                }
-                if let Some(off) = net.peer_off() {
-                    _ = core::fmt::Write::write_fmt(&mut words, format_args!(" ({off})"));
                 }
                 let words = std::fmt::format(core::format_args!("{}: {untrusted}", words.as_str()));
                 return Ok(Did::Hole(
@@ -912,20 +869,6 @@ mod net {
         }
     }
 
-    /// Why the LAN peer race is off for the rest of the command: decided once, at the first
-    /// that happens, and reported (the span's event, and the words of every unit that fails
-    /// after it, [`Net::peer_off`]). The race is an optimisation beside the registry, which
-    /// stays the source of every unit, so going on without it is the design, never a fallback
-    /// to a second way of getting the same unit (blaze-cli take.rs `PeerUse`, the same rule).
-    #[derive(Clone, Debug)]
-    pub(super) enum PeerOff {}
-
-    impl core::fmt::Display for PeerOff {
-        fn fmt(&self, _: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            match *self {}
-        }
-    }
-
     /// The machine and its IO, made at the command's first `Fetch` task.
     pub(super) struct Net<'f> {
         machine: Machine<'f>,
@@ -937,15 +880,7 @@ mod net {
         /// graph reaches it ([`Lockfile::want_ahead`]) or its task asks ([`Net::outcome`]), so
         /// a lock entry nothing reaches is never looked up or fetched.
         pub(super) fn new(units: Arc<[Unit<'f>]>, env: &FetchEnv<'_>) -> Net<'f> {
-            #[cfg_attr(not(test), allow(unused_mut))]
-            let mut lan = env.lan_peer;
-            #[cfg(test)]
-            if !super::NETWORK.get() {
-                lan.enabled = false;
-            }
-            let mut limits = Limits::REAL;
-            limits.peer_race = lan.enabled;
-            let machine = Machine::wanting(units, limits);
+            let machine = Machine::wanting(units, Limits::REAL);
             let (to, answers) = mpsc::channel::<FetchEvent>();
             // The sources store beneath the home (`sources_native`). Empty with no home: then
             // every reservation fails as the store's, though `run` has stopped the command
@@ -971,14 +906,8 @@ mod net {
                     disk: None,
                     sources,
                     tried: HashMap::new(),
-                    peer_off: None,
                 },
             }
-        }
-
-        /// Why the LAN peer race was turned off in this command, once it was ([`PeerOff`]).
-        pub(super) fn peer_off(&self) -> Option<&PeerOff> {
-            self.io.peer_off.as_ref()
         }
 
         /// Wants unit `at` (nothing done when it is wanted already).
@@ -1013,17 +942,8 @@ mod net {
             at: u32,
         ) -> Result<Result<Outcome, Untrusted>, CliError> {
             self.machine.want(at);
-            let mut scope = Scope {
-                io: &mut self.io,
-                root,
-                cargo,
-                env,
-                units,
-                index,
-                failed: None,
-                #[cfg(test)]
-                refused_registry: None,
-            };
+            let mut scope =
+                Scope { io: &mut self.io, root, cargo, env, units, index, failed: None };
             let mut budget = StepBudget::new(&self.machine, STEPS_MOST);
             loop {
                 if !matches!(self.machine.outcome(at), Outcome::Pending) {
@@ -1127,8 +1047,6 @@ mod net {
         /// For each unit whose `lookup` found it on no place of this machine: the places tried
         /// and what each gave, in words, for its finding if the network does not give it either.
         tried: HashMap<u32, String>,
-        /// Why the LAN peer race is off (it has no driver until it is reimplemented).
-        peer_off: Option<PeerOff>,
     }
 
     impl Io {
@@ -1168,10 +1086,6 @@ mod net {
         index: &'s [(ContentId, u32)],
         /// The first error the store gave that is the tool's, not the unit's.
         failed: Option<CliError>,
-        /// The loopback fixture refuses WAN traffic. Deliver the refusal once the real peer
-        /// is in flight so a fast registry failure cannot race ahead of UDP discovery.
-        #[cfg(test)]
-        refused_registry: Option<(Ask, bool)>,
     }
 
     impl Scope<'_, '_> {
@@ -1263,14 +1177,6 @@ mod net {
             most: u64,
             deadline_ns: u64,
         ) {
-            #[cfg(test)]
-            if self.env.lan_peer.unicast_target.is_some_and(|target| target.ip().is_loopback()) {
-                assert!(
-                    self.refused_registry.replace((ask, false)).is_none(),
-                    "single-crate loopback fixture"
-                );
-                return;
-            }
             let within = Duration::from_nanos(deadline_ns.saturating_sub(self.now()));
             let Some(agent) = self.io.agent() else { return };
             let url = url.to_owned();
@@ -1321,10 +1227,6 @@ mod net {
             });
         }
 
-        fn peer_probe(&mut self, _nonce: u64, _hashes: &[[u8; 32]]) {}
-
-        fn send_peer(&mut self, _ask: Ask, _url: &str, _most: u64, _deadline_ns: u64) {}
-
         fn cancel(&mut self, _ask: Ask) {}
 
         fn wait(&mut self, until_ns: Option<u64>) -> Woke<'_> {
@@ -1335,15 +1237,6 @@ mod net {
             let wait = Duration::from_nanos(
                 until_ns.map_or(STEP_MOST_NS, |at| at.saturating_sub(self.now())),
             );
-            #[cfg(test)]
-            let wait = match self.refused_registry {
-                Some((ask, true)) => {
-                    self.refused_registry = None;
-                    return Woke::Answer { ask, reply: Reply::Failed(NetFailure::Refused) };
-                }
-                Some((_, false)) => wait.min(Duration::from_secs(5)),
-                None => wait,
-            };
             match self.io.answers.recv_timeout(wait) {
                 Ok(FetchEvent::Answered { key, status, body }) => {
                     let ask = ask_of(key);
@@ -1354,13 +1247,7 @@ mod net {
                     Woke::Answer { ask: ask_of(key), reply: Reply::Failed(failure) }
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => Woke::Other,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    #[cfg(test)]
-                    if let Some((ask, _)) = self.refused_registry.take() {
-                        return Woke::Answer { ask, reply: Reply::Failed(NetFailure::Refused) };
-                    }
-                    Woke::Due
-                }
+                Err(mpsc::RecvTimeoutError::Timeout) => Woke::Due,
             }
         }
 

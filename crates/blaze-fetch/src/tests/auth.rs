@@ -7,7 +7,7 @@
 //!    `cargo:libsecret`, `cargo:wincred`), non-zero process exit, timeout, and `401 Unauthorized`.
 //! 4. `blaze-sim` end-to-end simulation proving `Authorization` is attached
 //!    on BOTH sparse index fetches (`Index::with_auth`) AND `.crate` tarball downloads (`Machine` +
-//!    `drive::step`), and never broadcast to LAN peers.
+//!    `drive::step`).
 
 use alloc::alloc::Global;
 use alloc::collections::VecDeque;
@@ -254,9 +254,7 @@ fn token_redaction_and_store_key_invariance() {
 
     // Fetch Machine Effect::Http DebugForm never leaks token bytes.
     let units = [unit];
-    let mut limits = Limits::REAL;
-    limits.peer_race = false;
-    let mut machine = Machine::new(units.as_slice().into(), limits);
+    let mut machine = Machine::new(units.as_slice().into(), Limits::REAL);
     let outcome2 = resolve_credential(&input, &env, &mut NoCredentialProcess).expect("resolve");
     machine.set_crate_origin(
         0,
@@ -775,7 +773,6 @@ struct PrivateCrateIo<'d> {
     archive: &'d [u8],
     store: BTreeMap<ContentId, TestVec<u8>>,
     wire: VecDeque<(Ask, Option<OwnString>)>,
-    peer_probes: u32,
     broke: Option<OwnString>,
 }
 
@@ -849,9 +846,6 @@ impl FetchIo for PrivateCrateIo<'_> {
     ) -> Reserved {
         Reserved::Abandoned
     }
-    fn peer_probe(&mut self, _nonce: u64, _hashes: &[[u8; 32]]) {
-        self.peer_probes += 1;
-    }
 }
 
 fn crate_auth_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
@@ -906,7 +900,6 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     }];
     let mut limits = Limits::REAL;
     limits.reserve_from = u64::MAX;
-    limits.peer_race = true; // Verify authenticated crates are NEVER probed over LAN UDP!
     let mut machine = Machine::new(units.as_slice().into(), limits);
     machine
         .set_crate_origin(0, CrateOrigin::from_outcome(PRIVATE_INDEX, dl, auth_required, outcome));
@@ -917,7 +910,6 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
         archive: archive.as_slice(),
         store: BTreeMap::new(),
         wire: VecDeque::new(),
-        peer_probes: 0,
         broke: None,
     };
     for _ in 0..200 {
@@ -928,9 +920,6 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     }
     if let Some(err) = &io.broke {
         return Err(oracle(err.as_str()));
-    }
-    if io.peer_probes != 0 {
-        return Err(oracle("private authenticated crate was broadcast in LAN PeerProbe"));
     }
     if !wrong_token {
         match machine.outcome(0) {
@@ -980,9 +969,8 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
 }
 
 /// The invariant: authenticated `.crate` downloads expand the registry's `dl` template, attach
-/// `Authorization` via `drive::step` -> `FetchIo::send`, never broadcast private hashes to LAN
-/// peers, store identical content-addressed records, and report secret-free `UnauthorizedInfo`
-/// on HTTP 401.
+/// `Authorization` via `drive::step` -> `FetchIo::send`, store identical content-addressed
+/// records, and report secret-free `UnauthorizedInfo` on HTTP 401.
 #[test]
 fn auth_required_crate_fetch_attaches_authorization_and_catches_dropped_auth() {
     blaze_sim::check(Config::cases(200), |tape| crate_auth_case(tape, Plant::None));

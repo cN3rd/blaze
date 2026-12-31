@@ -5,13 +5,11 @@
 //! in.
 
 use arrayvec::ArrayVec;
-use core::net::SocketAddr;
 
 use alloc::vec::Vec;
 use blaze_ids::ContentId;
 
 use crate::fetch::{Adopt, Ask, Effect, LocalArchive, Machine, Method, Reply, StoreFailure};
-use crate::peer::HasPacket;
 use crate::plan::Unit;
 
 /// What became of a reservation ([`FetchIo::reserve`]).
@@ -32,8 +30,6 @@ pub enum Woke<'b> {
     /// An answer to `ask`, its body the IO's until its next wait. No time with it: the machine
     /// tries once (D172), so nothing it does waits on when an answer came.
     Answer { ask: Ask, reply: Reply<'b> },
-    /// A unicast UDP `HAS` reply from a LAN peer (`peer` is the packet source address).
-    PeerReply { peer: SocketAddr, has: HasPacket },
     /// The time given passed with no answer.
     Due,
     /// Something of the caller's (a unit wanted): no answer.
@@ -90,14 +86,7 @@ pub trait FetchIo {
     fn local_archive(&mut self, _name: &str, _version: &str, _out: &mut Vec<u8>) -> LocalArchive {
         LocalArchive::Absent
     }
-    /// Fire-and-forget LAN UDP `HAVE` probe for up to 32 crate SHA-256 digests. Drivers without
-    /// LAN peer discovery do nothing (zero overhead).
-    fn peer_probe(&mut self, _nonce: u64, _hashes: &[[u8; 32]]) {}
-    /// Plain-HTTP `GET` to a LAN peer (`https_only: false`, `redirects: 0`). Drivers without
-    /// LAN peer support do nothing.
-    fn send_peer(&mut self, _ask: Ask, _url: &str, _most: u64, _deadline_ns: u64) {}
-    /// Cancels an in-flight HTTP request (`ask`) once its racing counterpart won or its peer
-    /// was banned/timed out.
+    /// Cancels a timed-out in-flight HTTP request.
     fn cancel(&mut self, _ask: Ask) {}
 }
 
@@ -140,46 +129,29 @@ pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_>, io: &mut I, wait_mos
                 body,
                 most,
                 deadline_ns,
-                https_only,
                 ..
             } => {
-                if https_only {
-                    if let Some(ref token) = authorization {
-                        let mut merged: ArrayVec<(&str, &str), 8> = ArrayVec::new();
-                        for &pair in headers.iter().take(7) {
-                            if merged.try_push(pair).is_err() {
-                                break;
-                            }
+                if let Some(ref token) = authorization {
+                    let mut merged: ArrayVec<(&str, &str), 8> = ArrayVec::new();
+                    for &pair in headers.iter().take(7) {
+                        if merged.try_push(pair).is_err() {
+                            break;
                         }
-                        _ = merged
-                            .try_push((crate::auth::AUTHORIZATION_HEADER, token.as_header_value()));
-                        io.send(
-                            ask,
-                            method,
-                            url.as_str(),
-                            merged.as_slice(),
-                            body.as_slice(),
-                            most,
-                            deadline_ns,
-                        );
-                    } else {
-                        io.send(
-                            ask,
-                            method,
-                            url.as_str(),
-                            headers,
-                            body.as_slice(),
-                            most,
-                            deadline_ns,
-                        );
                     }
+                    _ = merged
+                        .try_push((crate::auth::AUTHORIZATION_HEADER, token.as_header_value()));
+                    io.send(
+                        ask,
+                        method,
+                        url.as_str(),
+                        merged.as_slice(),
+                        body.as_slice(),
+                        most,
+                        deadline_ns,
+                    );
                 } else {
-                    // LAN peers NEVER receive `Authorization` credentials.
-                    io.send_peer(ask, url.as_str(), most, deadline_ns);
+                    io.send(ask, method, url.as_str(), headers, body.as_slice(), most, deadline_ns);
                 }
-            }
-            Effect::PeerProbe { nonce, hashes } => {
-                io.peer_probe(nonce, hashes.as_slice());
             }
             Effect::Cancel { ask } => {
                 io.cancel(ask);
@@ -223,9 +195,6 @@ pub fn step<I: FetchIo + ?Sized>(machine: &mut Machine<'_>, io: &mut I, wait_mos
             if machine.reserving(ask.unit) {
                 io.keep(ask.unit);
             }
-        }
-        Woke::PeerReply { peer, has } => {
-            machine.peer_replied(peer, has, io.now());
         }
         Woke::Due | Woke::Other => {}
     }

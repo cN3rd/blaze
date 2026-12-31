@@ -24,6 +24,7 @@ procs-run = ["procs", "blaze-proc-macro/runtime", "dep:arrayvec"]
 default = ["std"]
 
 [dependencies]
+sha2.workspace = true
 parking_lot.workspace = true
 elsa = "1.11.2"
 self_cell = "1.3.0"

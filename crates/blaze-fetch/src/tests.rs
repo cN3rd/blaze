@@ -8,7 +8,6 @@ mod auth;
 mod git_archive;
 mod index;
 mod local_step;
-mod peer_race;
 mod sim;
 mod submodule;
 

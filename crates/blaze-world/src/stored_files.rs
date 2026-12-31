@@ -55,7 +55,12 @@ impl StoredBytes for StoredFiles {
             match std::fs::read(folder.join(
                 const_hex::encode_to_str(file.sha256, &mut name).expect("exact hex output buffer"),
             )) {
-                Ok(bytes) if blaze_fetch::peer::sha256(&bytes) == *file.sha256 => Ok(bytes),
+                Ok(bytes)
+                    if <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&bytes))
+                        == *file.sha256 =>
+                {
+                    Ok(bytes)
+                }
                 Ok(_) => Err(StoredWhy::Unreadable),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     Err(StoredWhy::NotThere)
@@ -102,7 +107,7 @@ mod tests {
             Ok(len) => len,
             Err(err) => panic!("fixture length: {err:?}"),
         };
-        let digest = blaze_fetch::peer::sha256(bytes);
+        let digest = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes));
         let mut hex = [0u8; 64];
         if let Err(err) = std::fs::write(
             dir.join("files").join(

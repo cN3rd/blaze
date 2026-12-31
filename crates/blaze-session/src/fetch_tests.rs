@@ -57,7 +57,6 @@ fn env<'a>(home: &'a str, cargo_home: &'a str, locks: &'a super::FetchStorage) -
         linux_sysroot: Ok(None),
         linux_sysroot_env: crate::sdk::LinuxSysrootEnv::default(),
         exe_dir: Err(super::ExeDirWhy::NotRead),
-        lan_peer: super::LanPeerConfig::DISABLED,
         shelf_mode: blaze_proc_macro::clang_shelf::ShelfMode::Offline,
         target: crate::graph::TargetTriple::host()
             .unwrap_or(crate::graph::TargetTriple::Aarch64AppleDarwin),
@@ -301,7 +300,6 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
         [Unit::Crate { package: LockId(0), name: "c", version: OwnString::from("1.0.0"), sha256 }];
     let mut limits = Limits::REAL;
     limits.reserve_from = u64::MAX;
-    limits.peer_race = false;
     let mut machine = Machine::wanting(units.as_slice().into(), limits);
     machine.set_crate_origin(0, CrateOrigin::from_outcome(INDEX, DOWNLOAD, true, credential));
     let spy = || Spy {
@@ -414,8 +412,6 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
         }
     }
 
-    let mut limits = Limits::REAL;
-    limits.peer_race = false;
     const MANY: u32 = 650;
     let mut units = Vec::with_capacity(MANY as usize);
     for i in 0..MANY {
@@ -432,7 +428,7 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
         total_waits: 0,
         stuck: false,
     };
-    let mut machine = Machine::wanting(units.as_slice().into(), limits);
+    let mut machine = Machine::wanting(units.as_slice().into(), Limits::REAL);
     let mut sequential = io();
     for at in 0..MANY {
         assert!(!matches!(
@@ -450,7 +446,7 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
     assert!(sequential.total_waits > super::net::STEPS_MOST);
     assert_eq!(machine.settled(), u64::from(MANY));
 
-    let mut machine = Machine::wanting(units.as_slice().into(), limits);
+    let mut machine = Machine::wanting(units.as_slice().into(), Limits::REAL);
     for at in 0..MANY {
         machine.want(at);
     }
@@ -474,7 +470,7 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
         version: OwnString::from("0.4.2"),
         sha256: [7; 32],
     }];
-    let mut machine = Machine::wanting(stuck.as_slice().into(), limits);
+    let mut machine = Machine::wanting(stuck.as_slice().into(), Limits::REAL);
     let mut stalled = ScriptedIo { stuck: true, ..io() };
     match super::net::settle_unit(&mut machine, &mut stalled, 0, 1_000_000, super::net::STEPS_MOST)
     {
