@@ -1051,10 +1051,6 @@ impl<I: BitIndex, S: WordsMut> BitMatrix<I, S> {
     pub fn clear(&mut self) {
         self.data.words_mut().fill(0);
     }
-
-    pub fn words_mut(&mut self) -> &mut [u64] {
-        self.data.words_mut()
-    }
 }
 
 impl<I, S: Clone> Clone for BitMatrix<I, S> {

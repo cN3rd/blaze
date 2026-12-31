@@ -79,15 +79,6 @@ impl ContentId {
         ContentId(b3::derive_key_with(domain.key(), bytes))
     }
 
-    /// Keyed BLAKE3 digest (`KEYED_HASH` mode) of `bytes` under `secret` and length-prefixed
-    /// `domain`, preventing offline rainbow-table recovery of secret inputs from store digests
-    /// (issue #1623).
-    pub fn keyed_of(secret: &[u8; 32], domain: &'static str, bytes: &[u8]) -> ContentId {
-        let mut h = Hasher::new_keyed(secret, domain);
-        h.part(bytes);
-        h.finish()
-    }
-
     /// `inputs.iter().map(|it| ContentId::of(domain, it))`, many inputs a lane each.
     ///
     /// Requires exactly one output slot per input. A mismatch leaves both buffers

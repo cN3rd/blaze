@@ -26,11 +26,6 @@ impl ContentId {
         array_under(&context_key(domain), inputs)
     }
 
-    /// [`ContentId::of_array`] for a [`Domain`].
-    pub fn of_array_domain<const N: usize>(domain: &Domain, inputs: [&[u8]; N]) -> [ContentId; N] {
-        array_under(domain.key(), inputs)
-    }
-
     /// [`ContentId::of`] of each of `inputs` under `domain`, into the same place of `out`, the
     /// inputs side by side. Refuses, writing nothing, when `out` is not one slot an input.
     pub fn of_each(
@@ -214,7 +209,7 @@ mod tests {
     }
 
     /// The first `N` drawn inputs (empty ones past the draw) through [`ContentId::of_array`]
-    /// and [`ContentId::of_array_domain`], each equal to [`ContentId::of`] alone.
+    /// each equal to [`ContentId::of`] alone.
     fn array_is_of<const N: usize>(tape: &Tape) {
         let datas = drawn(tape);
         let inputs: [&[u8]; N] =
@@ -222,11 +217,6 @@ mod tests {
         let domain = DOMAINS[tape.index(DOMAINS.len(), "domain")];
         let alone = inputs.map(|it| ContentId::of(domain, it));
         assert_eq!(ContentId::of_array(domain, inputs), alone, "of_array::<{N}>");
-        assert_eq!(
-            ContentId::of_array_domain(&Domain::new(domain), inputs),
-            alone,
-            "of_array_domain::<{N}>"
-        );
     }
 
     #[test]

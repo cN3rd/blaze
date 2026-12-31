@@ -27,7 +27,6 @@ impl Default for LtHash16 {
 
 impl LtHash16 {
     pub const LANES: usize = LTHASH_LANES;
-    pub const BYTE_LEN: usize = LTHASH_BYTES;
     pub const ZERO: Self = Self([0; LTHASH_LANES]);
 
     pub fn is_zero(&self) -> bool {
@@ -233,16 +232,16 @@ impl LtHashMap {
 #[cfg(test)]
 mod tests {
 
-    use super::{ContentId, LtHash16, LtHashMap, LtHashSet};
+    use super::{ContentId, LTHASH_BYTES, LtHash16, LtHashMap, LtHashSet};
 
     #[test]
     fn lane_encoding_and_wraparound() {
         assert_eq!(core::mem::size_of::<LtHash16>(), 256);
-        let mut bytes = [0; LtHash16::BYTE_LEN];
+        let mut bytes = [0; LTHASH_BYTES];
         bytes[..4].copy_from_slice(&[255, 0, 255, 255]);
         let mut state = LtHash16::from_le_bytes(bytes);
         assert_eq!(state.to_le_bytes(), bytes);
-        let mut ones = [0; LtHash16::BYTE_LEN];
+        let mut ones = [0; LTHASH_BYTES];
         ones[..4].copy_from_slice(&[1, 0, 1, 0]);
         let step = LtHash16::from_le_bytes(ones);
         state.add_item(&step);
