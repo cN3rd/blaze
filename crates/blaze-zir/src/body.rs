@@ -604,27 +604,7 @@ pub fn lower_body_expanding_in_context_with_extensions<'t>(
     lower_body_text(text, None, edition, context, extensions, cfg, values, Some(expand))
 }
 
-/// As [`lower_body_expanding_marked`], with explicit Blaze syntax [`parser::Extensions`] enabled.
-pub fn lower_body_expanding_marked_with_extensions<'t>(
-    marks: mark_site::ItemMarks<'t>,
-    edition: Edition,
-    extensions: parser::Extensions,
-    cfg: &mut dyn Cfg,
-    values: &mut dyn ValueNames,
-    expand: &mut dyn Expand,
-) -> Result<ZirBody<'t>, Need> {
-    lower_body_expanding_marked_in_context_with_extensions(
-        marks,
-        edition,
-        ItemContext::TopLevel,
-        extensions,
-        cfg,
-        values,
-        expand,
-    )
-}
-
-/// [`lower_body_expanding_marked_with_extensions`] in an explicit [`ItemContext`].
+/// Expands a marked body in an explicit [`ItemContext`] with its syntax extensions.
 pub fn lower_body_expanding_marked_in_context_with_extensions<'t>(
     marks: mark_site::ItemMarks<'t>,
     edition: Edition,
@@ -816,49 +796,6 @@ fn lower_signature_from_words<'t>(
     m.finish()
 }
 
-/// [`lower_body_expanding`] of an item written by a macro, read from its words.
-pub fn lower_body_words_expanding<'t>(
-    text: &'t str,
-    words: ItemWords<'_>,
-    edition: Edition,
-    cfg: &mut dyn Cfg,
-    values: &mut dyn ValueNames,
-    expand: &mut dyn Expand,
-) -> Result<ZirBody<'t>, Need> {
-    lower_body_words_expanding_in_context(
-        text,
-        words,
-        edition,
-        ItemContext::TopLevel,
-        cfg,
-        values,
-        expand,
-    )
-}
-
-/// [`lower_body_words_expanding`] in an explicit [`ItemContext`].
-pub fn lower_body_words_expanding_in_context<'t>(
-    text: &'t str,
-    words: ItemWords<'_>,
-    edition: Edition,
-    context: ItemContext,
-    cfg: &mut dyn Cfg,
-    values: &mut dyn ValueNames,
-    expand: &mut dyn Expand,
-) -> Result<ZirBody<'t>, Need> {
-    lower_body_from_words(
-        text,
-        words,
-        None,
-        edition,
-        context,
-        parser::Extensions::NONE,
-        cfg,
-        values,
-        Some(expand),
-    )
-}
-
 fn lower_body_from_words<'t>(
     text: &'t str,
     words: ItemWords<'_>,
@@ -912,64 +849,7 @@ pub fn lower_anon_const_with_extensions<'t>(
     lower_const_text(text, range, None, edition, extensions, cfg, values, None)
 }
 
-/// [`lower_anon_const`] with its macro calls expanded through `expand`, as
-/// [`lower_body_expanding`] expands a body's (`[u8; size_of!(T)]`, a discriminant `concat!`).
-pub fn lower_anon_const_expanding<'t>(
-    text: &'t str,
-    range: Range,
-    edition: Edition,
-    cfg: &mut dyn Cfg,
-    values: &mut dyn ValueNames,
-    expand: &mut dyn Expand,
-) -> Result<ZirBody<'t>, Need> {
-    lower_anon_const_expanding_with_extensions(
-        text,
-        range,
-        edition,
-        parser::Extensions::NONE,
-        cfg,
-        values,
-        expand,
-    )
-}
-
-/// [`lower_anon_const_expanding`] with the enclosing item's syntax extensions.
-pub fn lower_anon_const_expanding_with_extensions<'t>(
-    text: &'t str,
-    range: Range,
-    edition: Edition,
-    extensions: parser::Extensions,
-    cfg: &mut dyn Cfg,
-    values: &mut dyn ValueNames,
-    expand: &mut dyn Expand,
-) -> Result<ZirBody<'t>, Need> {
-    lower_const_text(text, range, None, edition, extensions, cfg, values, Some(expand))
-}
-
-/// As [`lower_anon_const_expanding`], preserving the text's token origins
-/// when the anonymous constant was written by a macro.
-pub fn lower_anon_const_expanding_with_marks<'t>(
-    text: &'t str,
-    range: Range,
-    marks: Option<mark_site::ItemMarks<'t>>,
-    edition: Edition,
-    cfg: &mut dyn Cfg,
-    values: &mut dyn ValueNames,
-    expand: &mut dyn Expand,
-) -> Result<ZirBody<'t>, Need> {
-    lower_anon_const_expanding_with_marks_and_extensions(
-        text,
-        range,
-        marks,
-        edition,
-        parser::Extensions::NONE,
-        cfg,
-        values,
-        expand,
-    )
-}
-
-/// [`lower_anon_const_expanding_with_marks`] with the enclosing item's syntax extensions.
+/// Expands an anonymous constant with its origin marks and syntax extensions.
 pub fn lower_anon_const_expanding_with_marks_and_extensions<'t>(
     text: &'t str,
     range: Range,
