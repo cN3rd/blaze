@@ -266,6 +266,7 @@ pub fn cuts_of_view(view: &FileItemsView<'_>, edition: Edition) -> FileCuts {
 
 pub mod package_selectors {
     //! Package selection for scoped workspace resolution.
+    use alloc::string::{String, ToString};
 
     /// Whether all `-p` selectors are plain package names or simple `*`/`?` globs (no Cargo PkgID
     /// `@`/`/`/`:` specifiers or `[...]` character classes). Complex selectors safely fall back to
@@ -281,30 +282,28 @@ pub mod package_selectors {
         if !spec.bytes().any(|b| matches!(b, b'*' | b'?')) {
             return spec == name;
         }
-        glob_match(spec, name)
+        if spec.contains('?') && !name.is_ascii() {
+            return unicode_glob_match(spec, name);
+        }
+        globset::GlobBuilder::new(spec)
+            .literal_separator(false)
+            .backslash_escape(false)
+            .build()
+            .is_ok_and(|glob| glob.compile_matcher().is_match(name))
     }
 
-    fn glob_match(mut pattern: &str, text: &str) -> bool {
-        let mut text = text.chars();
-        let mut star = None;
-        while let Some(ch) = text.next() {
-            while let Some(rest) = pattern.strip_prefix('*') {
-                star = Some((rest, text.as_str()));
-                pattern = rest;
-            }
-            if let Some(rest) = pattern.strip_prefix('?').or_else(|| pattern.strip_prefix(ch)) {
-                pattern = rest;
-            } else if let Some((rest, retry)) = star {
-                // Let the last star consume one more character and save its next retry.
-                text = retry.chars();
-                let mut next = text.clone();
-                star = next.next().map(|_| (rest, next.as_str()));
-                pattern = rest;
-            } else {
-                return false;
+    /// globset's `?` consumes one UTF-8 byte; selectors count Unicode characters instead.
+    pub fn unicode_glob_match(spec: &str, name: &str) -> bool {
+        let mut pattern = String::from("^");
+        for ch in spec.chars() {
+            match ch {
+                '*' => pattern.push_str(".*"),
+                '?' => pattern.push('.'),
+                ch => pattern.push_str(&regex::escape(&ch.to_string())),
             }
         }
-        pattern.chars().all(|ch| ch == '*')
+        pattern.push('$');
+        regex::Regex::new(&pattern).is_ok_and(|glob| glob.is_match(name))
     }
 
     #[cfg(test)]

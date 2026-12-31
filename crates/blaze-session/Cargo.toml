@@ -17,6 +17,7 @@ doctest = false
 [dependencies]
 tracing.workspace = true
 tracing-subscriber.workspace = true
+globset.workspace = true
 blaze-grant-spec.workspace = true
 blaze-test-args.workspace = true
 arrayvec.workspace = true

@@ -247,31 +247,6 @@ fn is_plain_package_name(spec: &str) -> bool {
         && spec.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
-/// Matches `*` (zero or more characters) and `?` (one character).
-fn glob_match(mut pattern: &str, mut text: &str) -> bool {
-    let mut star = None;
-    while let Some(ch) = text.chars().next() {
-        if let Some(after_star) = pattern.strip_prefix('*') {
-            star = Some((after_star, text));
-            pattern = after_star;
-        } else if pattern.starts_with('?') || pattern.starts_with(ch) {
-            let consumed = if pattern.starts_with('?') { 1 } else { ch.len_utf8() };
-            pattern = &pattern[consumed..];
-            text = &text[ch.len_utf8()..];
-        } else if let Some((after_star, last_text)) = star {
-            let Some(consumed) = last_text.chars().next() else {
-                return false;
-            };
-            text = &last_text[consumed.len_utf8()..];
-            star = Some((after_star, text));
-            pattern = after_star;
-        } else {
-            return false;
-        }
-    }
-    pattern.bytes().all(|b| b == b'*')
-}
-
 type PackageSet = Vec<bool>;
 
 #[derive(Clone, Copy)]
@@ -293,8 +268,18 @@ impl Expr<'_> {
         match self {
             Self::Pattern(pattern) => {
                 let mut selected = graph.empty_set();
+                let matcher = globset::GlobBuilder::new(pattern)
+                    .literal_separator(false)
+                    .backslash_escape(false)
+                    .build()
+                    .ok()
+                    .map(|glob| glob.compile_matcher());
                 for (i, pkg) in graph.packages.iter().enumerate() {
-                    selected[i] = glob_match(pattern, pkg.name.as_str());
+                    selected[i] = if pattern.contains('?') && !pkg.name.is_ascii() {
+                        blaze_driver::package_selectors::unicode_glob_match(pattern, pkg.name.as_str())
+                    } else {
+                        matcher.as_ref().is_some_and(|glob| glob.is_match(pkg.name.as_str()))
+                    };
                 }
                 selected
             }

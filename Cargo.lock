@@ -481,6 +481,8 @@ dependencies = [
  "blaze-world",
  "blaze-zir",
  "edition",
+ "globset",
+ "regex",
  "rustc_lexer",
  "toml_edit",
 ]
@@ -1113,6 +1115,7 @@ dependencies = [
  "flate2",
  "foldhash",
  "glob",
+ "globset",
  "hashbrown",
  "indexmap",
  "indicatif",
