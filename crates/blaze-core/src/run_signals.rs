@@ -163,6 +163,7 @@ impl<'s> Scripted<'s> {
     }
 
     /// When the parent first took a SIGTERM (its loop's clock), if it did.
+    #[cfg(test)]
     pub(crate) fn terminate_taken(&self) -> Option<Duration> {
         self.terminate_taken
     }
@@ -266,7 +267,7 @@ impl By {
 /// The requests a command is asked by its signals while it works: two words a handler stores
 /// (a lock-free atomic store, async-signal-safe) and the command's driver reads at its
 /// scheduling points (rule 14: the driver is handed this value; no core reads a global). Made
-/// by [`Asked`] for the process's own signals, or by a test, which asks it itself.
+/// by [`crate::interrupt::CommandInterrupt`] for the process's own signals, or by a test.
 #[derive(Debug, Default)]
 pub struct Requests {
     stop: AtomicU8,
@@ -311,7 +312,7 @@ impl Requests {
 pub(crate) use self::native::{catch, put_back, release_holder, try_acquire_holder};
 
 #[cfg(unix)]
-pub use self::native::{Asked, Held};
+pub use self::native::Held;
 
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "installing sigaction and encoding a handler address on Unix")]
@@ -320,7 +321,7 @@ mod native {
     use core::sync::atomic::{AtomicBool, Ordering};
     use libc::{self as sig, sighandler_t};
 
-    use super::{By, ParentSignals, Requests, SignalError};
+    use super::{ParentSignals, SignalError};
 
     type Action = sig::sigaction;
 
@@ -332,7 +333,7 @@ mod native {
     /// store, async-signal-safe), read and cleared by [`Held::take_winch`].
     static WINCH: AtomicBool = AtomicBool::new(false);
 
-    /// A [`Held`], [`Asked`], or [`crate::interrupt::CommandInterrupt`] lives.
+    /// A [`Held`] or [`crate::interrupt::CommandInterrupt`] lives.
     static HELD: AtomicBool = AtomicBool::new(false);
 
     /// Acquires the process-wide signal-holder lock; returns `false` if already held.
@@ -516,45 +517,6 @@ mod native {
         }
     }
 
-    /// The requests the process's signals make while an [`Asked`] lives: the one word a
-    /// handler can reach (a handler takes no argument). Read only through [`Asked::requests`],
-    /// which hands it to the command's driver.
-    static ASKED: Requests = Requests::new();
-    static ASKED_ACTIVE: AtomicBool = AtomicBool::new(false);
-
-    /// The stop signals' handler while asked: notes the request, nothing else (signal-safety(7):
-    /// a lock-free atomic compare-exchange is async-signal-safe; the match is pure).
-    extern "C" fn on_stop(signal: c_int) {
-        match signal {
-            sig::SIGINT => ASKED.ask_stop(By::Interrupt),
-            sig::SIGTERM => ASKED.ask_stop(By::Terminate),
-            _ => {}
-        }
-    }
-
-    /// The status signals' handler while asked: as [`on_stop`], a store and nothing else.
-    extern "C" fn on_status(signal: c_int) {
-        match signal {
-            sig::SIGUSR1 => ASKED.ask_status(By::User1),
-            #[cfg(target_os = "macos")]
-            sig::SIGINFO => ASKED.ask_status(By::Info),
-            _ => {}
-        }
-    }
-
-    /// A command's own signals while it works (engine_status.rs in blaze-cli): SIGINT and
-    /// SIGTERM caught as a stop request, SIGUSR1 (and SIGINFO on macOS) as a status request,
-    /// each into [`Asked::requests`]; the drop puts back every disposition it changed, on every
-    /// path. One holder per process with [`Held`] (dispositions are the process's): a second is
-    /// [`SignalError::AlreadyHeld`]. A stop signal this process was started with ignored stays
-    /// ignored (whoever started it asked for that: a `nohup` or a background job's SIGINT).
-    pub struct Asked {
-        interrupt: Option<Action>,
-        terminate: Option<Action>,
-        user1: Option<Action>,
-        info: Option<Action>,
-    }
-
     /// `signal` caught by `handler`, its disposition before returned; `None` (nothing changed)
     /// for a stop signal found ignored.
     pub(crate) fn catch(
@@ -570,73 +532,6 @@ mod native {
         sigaction(signal, Some(&caught)).map(Some)
     }
 
-    impl Asked {
-        /// The stop and status signals caught until the drop. Refused while a [`Held`] or
-        /// another [`Asked`] lives; a `sigaction` that fails puts back what this one changed
-        /// (the drop of the part made).
-        pub(crate) fn hold() -> Result<Asked, SignalError> {
-            if HELD.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
-                return Err(SignalError::AlreadyHeld);
-            }
-            ASKED.clear();
-            let mut asked = Asked { interrupt: None, terminate: None, user1: None, info: None };
-            asked.interrupt = catch(sig::SIGINT, on_stop, true)?;
-            asked.terminate = catch(sig::SIGTERM, on_stop, true)?;
-            asked.user1 = catch(sig::SIGUSR1, on_status, false)?;
-            #[cfg(target_os = "macos")]
-            {
-                asked.info = catch(sig::SIGINFO, on_status, false)?;
-            }
-            ASKED_ACTIVE.store(true, Ordering::Release);
-            Ok(asked)
-        }
-
-        /// The process-wide requests only while an `Asked` owns the signal dispositions.
-        pub fn current_requests() -> Option<&'static Requests> {
-            ASKED_ACTIVE.load(Ordering::Acquire).then_some(&ASKED)
-        }
-
-        /// What the signals asked: handed to the command's driver, which reads it at its
-        /// scheduling points.
-        pub(crate) fn requests(&self) -> &'static Requests {
-            &ASKED
-        }
-    }
-
-    impl Drop for Asked {
-        fn drop(&mut self) {
-            ASKED_ACTIVE.store(false, Ordering::Release);
-            if let Some(old) = &self.info {
-                #[cfg(target_os = "macos")]
-                put_back(sig::SIGINFO, old);
-                #[cfg(not(target_os = "macos"))]
-                let _never_set = old;
-            }
-            if let Some(old) = &self.user1 {
-                put_back(sig::SIGUSR1, old);
-            }
-            if let Some(old) = &self.terminate {
-                put_back(sig::SIGTERM, old);
-            }
-            if let Some(old) = &self.interrupt {
-                put_back(sig::SIGINT, old);
-            }
-            ASKED.clear();
-            HELD.store(false, Ordering::Release);
-        }
-    }
-
-    impl core::fmt::Debug for Asked {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            write!(
-                f,
-                "Asked(interrupt caught: {}, terminate caught: {})",
-                self.interrupt.is_some(),
-                self.terminate.is_some()
-            )
-        }
-    }
-
     #[cfg(test)]
     mod tests {
         //! The rules (D103 and POSIX): an ignored signal is discarded (sigaction(2): "SIG_IGN
@@ -647,7 +542,7 @@ mod native {
 
         use core::time::Duration;
 
-        use super::{Asked, By, Held, ParentSignals, Plant, SignalError, caught_action, sigaction};
+        use super::{Held, ParentSignals, Plant, SignalError, caught_action, sigaction};
         use crate::ok;
         use core::ffi::c_int;
         use libc::{self as sig, sighandler_t};
@@ -711,46 +606,9 @@ mod native {
                 "the planted drop that skips SIGQUIT is seen by the after-check"
             );
             ok(sigaction(sig::SIGQUIT, Some(&first_quit)));
-            // A command's own signals (`Asked`), in this one function for the same reason:
-            // SIGINT and SIGTERM are a stop (the first kept), SIGUSR1 a status taken once.
-            let first_usr1 = ok(sigaction(sig::SIGUSR1, None));
-            assert!(Asked::current_requests().is_none());
-            {
-                let asked = ok(Asked::hold());
-                assert!(Asked::current_requests().is_some());
-                assert_eq!(
-                    Held::hold().map(drop),
-                    Err(SignalError::AlreadyHeld),
-                    "one holder of the dispositions: Held beside Asked"
-                );
-                assert_eq!(Asked::hold().map(drop), Err(SignalError::AlreadyHeld), "one Asked");
-                let requests = asked.requests();
-                assert_eq!(requests.stop(), None);
-                assert_eq!(unsafe { sig::raise(sig::SIGUSR1) }, 0);
-                assert_eq!(requests.take_status(), Some(By::User1), "a status asked by SIGUSR1");
-                assert_eq!(requests.take_status(), None, "taken once");
-                assert_eq!(unsafe { sig::raise(sig::SIGTERM) }, 0);
-                assert_eq!(unsafe { sig::raise(sig::SIGINT) }, 0);
-                assert_eq!(requests.stop(), Some(By::Terminate), "the first stop is kept");
-            }
-            assert!(
-                Asked::current_requests().is_none(),
-                "a past request must not cancel later commands"
-            );
-            assert_eq!(handler(sig::SIGINT), mine, "SIGINT back after an asked hold");
-            assert_eq!(
-                handler(sig::SIGTERM),
-                first_term.sa_sigaction,
-                "SIGTERM back after an asked hold"
-            );
-            assert_eq!(
-                handler(sig::SIGUSR1),
-                first_usr1.sa_sigaction,
-                "SIGUSR1 back after an asked hold"
-            );
             ok(sigaction(sig::SIGINT, Some(&first_int)));
             println!(
-                "run signals: held ignores INT and QUIT, catches TERM, restores on return and unwind; the planted skipped restore is caught; asked takes INT and TERM as a stop, USR1 as a status, and restores"
+                "run signals: held ignores INT and QUIT, catches TERM, restores on return and unwind; the planted skipped restore is caught"
             );
         }
     }

@@ -412,6 +412,7 @@ impl ChildCalls for Kernel {
 }
 
 /// Waits until `fd` is ready for `events` with `ppoll`: its `revents`.
+#[cfg(test)]
 pub(crate) fn poll(
     what: &'static str,
     fd: RawFd,
@@ -469,8 +470,7 @@ mod tests {
     };
     use crate::ok;
     use crate::wait::{
-        Monotonic,
-        parking::{self, ParkPlant},
+        Monotonic, parking,
         reaping::{self, ReapPlant},
     };
 
@@ -503,8 +503,8 @@ mod tests {
         };
         let clock = Monotonic::new();
         let deadline = Some(Deadline::after(clock.now(), LONG));
-        let (what, plant) = ("a test's park", ParkPlant::None);
-        let parked = parking::park(&word, &Direct(&Kernel), what, deadline, &clock, plant);
+        let what = "a test's park";
+        let parked = parking::park(&word, &Direct(&Kernel), what, deadline, &clock);
         assert_eq!(ok(parked), Waited::Ready(()));
         assert!(clock.now() < LONG, "woken by the unpark, not the deadline");
         ok(waker.join());
@@ -516,8 +516,7 @@ mod tests {
         let word = AtomicU32::new(parking::EMPTY);
         parking::unpark(&word, &Direct(&Kernel));
         let clock = Monotonic::new();
-        let parked =
-            parking::park(&word, &Direct(&Kernel), "a test's park", None, &clock, ParkPlant::None);
+        let parked = parking::park(&word, &Direct(&Kernel), "a test's park", None, &clock);
         assert_eq!(ok(parked), Waited::Ready(()));
     }
 
@@ -526,14 +525,8 @@ mod tests {
         let word = AtomicU32::new(parking::EMPTY);
         let clock = Monotonic::new();
         let deadline = Deadline::after(clock.now(), ms(40));
-        let parked = parking::park(
-            &word,
-            &Direct(&Kernel),
-            "a test's park",
-            Some(deadline),
-            &clock,
-            ParkPlant::None,
-        );
+        let parked =
+            parking::park(&word, &Direct(&Kernel), "a test's park", Some(deadline), &clock);
         assert_eq!(ok(parked), Waited::Deadline);
         let end = clock.now();
         assert!(deadline.passed(end), "it said its deadline passed at {end:?}, before it");
@@ -611,7 +604,6 @@ mod tests {
             "a test's park under signals",
             Some(deadline),
             &clock,
-            ParkPlant::None,
         );
         let end = clock.now();
         parked.store(1, Ordering::SeqCst);

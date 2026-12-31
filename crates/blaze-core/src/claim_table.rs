@@ -173,22 +173,6 @@ pub enum Waited {
     Cycle { at: At },
 }
 
-/// A broken bug-seeding plan for the tests' controls: each weakens one guard. Made only by
-/// the test constructor [`ClaimTable::planted_in`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ClaimPlant {
-    None,
-    /// A claim reserves an empty slot by a load and a store, not a compare-exchange.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a test control's plant"))]
-    ReserveByStore,
-    /// A wait walks the owners before it publishes its own edge.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a test control's plant"))]
-    WalkBeforeEdge,
-    /// A publish reads the waiter stack and then stores CLOSED, not one swap.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a test control's plant"))]
-    CloseByLoad,
-}
-
 /// Why the table refused (rule 19: each names the slot or the bound).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClaimError {
@@ -297,30 +281,19 @@ pub struct ClaimTable {
     slots: Vec<Slot>,
     tasks: Vec<TaskRow>,
     mask: u32,
-    plant: ClaimPlant,
 }
 
 impl ClaimTable {
     /// A table of at least `slots` slots (rounded up to a power of two) for task ids below
     /// `tasks`, reserving its room now and never again.
     pub fn new(slots: u32, tasks: u32) -> Result<ClaimTable, ClaimError> {
-        Self::made(slots, tasks, ClaimPlant::None)
+        Self::made(slots, tasks)
     }
 
-    /// [`ClaimTable::new`] with a plant: the tests' controls only.
-    #[cfg(test)]
-    pub(crate) fn planted(
-        slots: u32,
-        tasks: u32,
-        plant: ClaimPlant,
-    ) -> Result<ClaimTable, ClaimError> {
-        Self::made(slots, tasks, plant)
-    }
-
-    fn made(slots: u32, tasks: u32, plant: ClaimPlant) -> Result<ClaimTable, ClaimError> {
+    fn made(slots: u32, tasks: u32) -> Result<ClaimTable, ClaimError> {
         let refused = ClaimError::Memory { slots, tasks };
         let capacity = slots.max(1).checked_next_power_of_two().ok_or(refused)?;
-        let mut table = Self { slots: Vec::new(), tasks: Vec::new(), mask: capacity - 1, plant };
+        let mut table = Self { slots: Vec::new(), tasks: Vec::new(), mask: capacity - 1 };
         {
             table
                 .slots
@@ -388,18 +361,10 @@ impl ClaimTable {
                 let word = slot.state.load(SeqCst);
                 match tag_of(word) {
                     EMPTY => {
-                        let reserved = match self.plant {
-                            ClaimPlant::ReserveByStore => {
-                                slot.state.store(state(RESERVING, me.0), SeqCst);
-                                true
-                            }
-                            ClaimPlant::None
-                            | ClaimPlant::WalkBeforeEdge
-                            | ClaimPlant::CloseByLoad => slot
-                                .state
-                                .compare_exchange(word, state(RESERVING, me.0), SeqCst, SeqCst)
-                                .is_ok(),
-                        };
+                        let reserved = slot
+                            .state
+                            .compare_exchange(word, state(RESERVING, me.0), SeqCst, SeqCst)
+                            .is_ok();
                         if !reserved {
                             // Another task reserved it first: look at it again.
                             continue;
@@ -473,17 +438,8 @@ impl ClaimTable {
                 .map(|_| ())
                 .map_err(|_| ClaimError::Contended { at })
         };
-        let cycle = match self.plant {
-            ClaimPlant::WalkBeforeEdge => {
-                let cycle = self.closes(at, me);
-                reserve()?;
-                cycle
-            }
-            ClaimPlant::None | ClaimPlant::ReserveByStore | ClaimPlant::CloseByLoad => {
-                reserve()?;
-                self.closes(at, me)
-            }
-        };
+        reserve()?;
+        let cycle = self.closes(at, me);
         if cycle {
             row.waiting_on.store(0, SeqCst);
             return Ok(Waited::Cycle { at });
@@ -510,22 +466,14 @@ impl ClaimTable {
     /// Stores the slot's end (`done`), then closes its waiter stack: the head that was on it.
     fn close(&self, slot: &Slot, done: u64) -> u64 {
         slot.state.store(done, SeqCst);
-        match self.plant {
-            ClaimPlant::CloseByLoad => {
-                let head = slot.waiters.load(SeqCst);
-                slot.waiters.store(CLOSED, SeqCst);
-                head
-            }
-            ClaimPlant::None | ClaimPlant::ReserveByStore | ClaimPlant::WalkBeforeEdge => {
-                slot.waiters.swap(CLOSED, SeqCst)
-            }
-        }
+        slot.waiters.swap(CLOSED, SeqCst)
     }
 
     /// The waiters an unwind left on any slot (an abandoned claim's, or the rest of a dropped
     /// [`Woken`]), each taken once: the driver that caught a panic calls it and re-enters each
     /// (their re-claim finds [`Claimed::Abandoned`] or the published value). One pass over the
     /// slots.
+    #[cfg(test)]
     pub(crate) fn orphans(&self) -> Woken<'_> {
         Woken { rest: Rest { table: self, slot: None, next: NO_WAITER, scan: Some(0) } }
     }
@@ -635,12 +583,12 @@ mod tests {
     //! Run: `blaze test -p blaze-core claim_table` (or cargo's). Every test prints nothing on a
     //! pass; `cargo test` reports each test's result.
 
-    use super::{At, ClaimPlant, ClaimTable, Claimed, Key, TaskId, Waited, Woken};
+    use super::{At, ClaimTable, Claimed, Key, TaskId, Waited, Woken};
     const K: Key = Key([5, 6, 7, 8]);
     const L: Key = Key([5, 9, 9, 9]);
 
-    fn table(plant: ClaimPlant) -> ClaimTable {
-        crate::ok(ClaimTable::planted(8, 4, plant))
+    fn table() -> ClaimTable {
+        crate::ok(ClaimTable::new(8, 4))
     }
 
     fn woken(w: Woken<'_>) -> std::vec::Vec<TaskId> {
@@ -676,7 +624,7 @@ mod tests {
     /// back, and a third asker finds it done; a colliding key takes the next slot.
     #[test]
     fn one_thread_claim_wait_publish() {
-        let t = table(ClaimPlant::None);
+        let t = table();
         let Ok(Claimed::Mine(claim)) = t.claim(K, TaskId(0)) else {
             panic!("the first claim owns the key")
         };
@@ -697,7 +645,7 @@ mod tests {
     /// the published claim is not abandoned and leaves no orphans.
     #[test]
     fn an_unwound_claim_wakes_its_waiters_with_an_error() {
-        let t = table(ClaimPlant::None);
+        let t = table();
         let unwound = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
             let Ok(Claimed::Mine(_claim)) = t.claim(K, TaskId(0)) else { panic!("set-up claim") };
             let Ok(Seen::Running { at, .. }) = t.claim(K, TaskId(1)).map(seen_of) else {
@@ -724,7 +672,7 @@ mod tests {
     #[test]
     fn concurrent_claims_have_one_owner() {
         for _ in 0..100 {
-            let t = table(ClaimPlant::None);
+            let t = table();
             let gate = std::sync::Barrier::new(3);
             std::thread::scope(|scope| {
                 let a = scope.spawn(|| {
@@ -747,7 +695,7 @@ mod tests {
     /// A cycle is named: from the slot a waits on, the chain meets b's owner, then a's.
     #[test]
     fn a_cycle_is_named_by_its_chain() {
-        let t = table(ClaimPlant::None);
+        let t = table();
         let Ok(Claimed::Mine(a)) = t.claim(K, TaskId(0)) else { panic!("claim a") };
         let Ok(Claimed::Mine(b)) = t.claim(L, TaskId(1)) else { panic!("claim b") };
         let (at_a, at_b) = (a.at(), b.at());

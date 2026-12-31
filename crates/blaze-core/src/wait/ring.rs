@@ -30,7 +30,9 @@
 
 #[path = "uring_abi.rs"]
 mod uring_abi;
-use core::ffi::{c_int, c_short};
+use core::ffi::c_int;
+#[cfg(test)]
+use core::ffi::c_short;
 use libc::{pid_t, siginfo_t};
 use rustix::io::Errno;
 use std::{
@@ -57,6 +59,7 @@ use super::{
     until,
 };
 
+#[cfg(test)]
 const OP_POLL_ADD: u8 = 6;
 const OP_TIMEOUT: u8 = 11;
 const OP_ASYNC_CANCEL: u8 = 14;
@@ -644,6 +647,7 @@ impl WaitRing {
         }
     }
 
+    #[cfg(test)]
     fn poll(
         &mut self,
         what: &'static str,
@@ -839,6 +843,7 @@ impl Children for Kids {
 }
 
 /// Waits until `fd` is ready for `events` through this thread's ring: its `revents`.
+#[cfg(test)]
 pub(crate) fn poll(
     what: &'static str,
     fd: RawFd,

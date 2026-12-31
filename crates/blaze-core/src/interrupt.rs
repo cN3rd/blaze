@@ -1,11 +1,8 @@
 //! ONE unified, DRY, async-signal-safe command interrupt & cancellation home for every `blaze`
 //! command (Rules 14, 15, 18, 30, 87).
 //!
-//! Replaces conflicting ad-hoc per-command `SIGINT`/`SIGTERM` setups (`Asked` vs `Held`):
+//! Replaces conflicting ad-hoc per-command `SIGINT`/`SIGTERM` setups:
 //!
-//! - **Sans-IO core ([`InterruptCore`])**: deterministic state transitions for 1st `SIGINT`,
-//!   2nd `SIGINT`, `SIGTERM`, `SIGQUIT`, `SIGUSR1`/`SIGINFO`, and [`SignalMode::Command`] vs
-//!   [`SignalMode::ForegroundChild`], unit-tested without OS signals (Rule 14).
 //! - **[`CommandInterrupt`]**: installed ONCE at command entry in `blaze-cli`'s `main.rs`,
 //!   holding the process-wide signal-holder lock shared with [`crate::run_signals`], a
 //!   non-blocking close-on-exec self-pipe (`wake_fd`), and a bounded lock-free child PGID
@@ -76,100 +73,6 @@ impl SignalMode {
             FOREGROUND_MODE => SignalMode::ForegroundChild,
             _ => SignalMode::Command,
         }
-    }
-}
-
-/// Sans-IO signal input for [`InterruptCore::on_signal`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum SignalEvent {
-    Interrupt,
-    Terminate,
-    Quit,
-    User1,
-    Info,
-}
-
-/// Sans-IO decision returned by [`InterruptCore::on_signal`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum SignalDecision {
-    /// Nothing to do in the parent (e.g. `SIGINT`/`SIGQUIT` while foreground child owns terminal).
-    Ignore,
-    /// Record a non-fatal status request (`SIGUSR1` / `SIGINFO`).
-    Status(By),
-    /// Set foreground-child `SIGTERM` relay flag and ring `wake_fd`.
-    ForegroundTerminate,
-    /// 1st stop signal in command mode: cancel command, ring `wake_fd`, send `SIGTERM` to tracked
-    /// child PGIDs.
-    CancelGraceful { by: By },
-    /// 2nd (or subsequent) `SIGINT` in command mode: async-signal-safe terminal restore, `SIGKILL`
-    /// tracked child PGIDs, restore `SIG_DFL`, unblock and re-raise `SIGINT`.
-    ForceAbort,
-}
-
-/// Pure sans-IO state machine governing [`CommandInterrupt`] signal decisions (Rule 14).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct InterruptCore {
-    mode: SignalMode,
-    sigint_count: u32,
-    stop: Option<By>,
-}
-
-impl InterruptCore {
-    pub(crate) const fn new() -> InterruptCore {
-        InterruptCore { mode: SignalMode::Command, sigint_count: 0, stop: None }
-    }
-
-    pub(crate) const fn mode(&self) -> SignalMode {
-        self.mode
-    }
-
-    pub(crate) const fn stop(&self) -> Option<By> {
-        self.stop
-    }
-
-    pub(crate) const fn sigint_count(&self) -> u32 {
-        self.sigint_count
-    }
-
-    pub(crate) fn set_mode(&mut self, mode: SignalMode) {
-        self.mode = mode;
-    }
-
-    pub(crate) fn on_signal(&mut self, event: SignalEvent) -> SignalDecision {
-        match event {
-            SignalEvent::User1 => SignalDecision::Status(By::User1),
-            SignalEvent::Info => SignalDecision::Status(By::Info),
-            SignalEvent::Quit => SignalDecision::Ignore,
-            SignalEvent::Terminate => match self.mode {
-                SignalMode::ForegroundChild => SignalDecision::ForegroundTerminate,
-                SignalMode::Command => {
-                    if self.stop.is_none() {
-                        self.stop = Some(By::Terminate);
-                    }
-                    SignalDecision::CancelGraceful { by: By::Terminate }
-                }
-            },
-            SignalEvent::Interrupt => match self.mode {
-                SignalMode::ForegroundChild => SignalDecision::Ignore,
-                SignalMode::Command => {
-                    self.sigint_count = self.sigint_count.saturating_add(1);
-                    if self.sigint_count == 1 {
-                        if self.stop.is_none() {
-                            self.stop = Some(By::Interrupt);
-                        }
-                        SignalDecision::CancelGraceful { by: By::Interrupt }
-                    } else {
-                        SignalDecision::ForceAbort
-                    }
-                }
-            },
-        }
-    }
-}
-
-impl Default for InterruptCore {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -384,6 +287,7 @@ pub(crate) struct ChildPgidGuard {
 
 impl ChildPgidGuard {
     /// Inert guard holding no table slot.
+    #[cfg(test)]
     pub(crate) const NONE: ChildPgidGuard = ChildPgidGuard { slot: None, target: 0 };
 
     /// Explicitly removes the entry before reaping (idempotent).
@@ -543,6 +447,7 @@ impl CancelToken {
     /// Drains any pending bytes from the self-pipe after observing wakeup.
     #[cfg(unix)]
     #[inline]
+    #[cfg(test)]
     pub(crate) fn drain_wake(self) {
         if let Some(_pin) = self.pin_wake_fd() {
             INTERRUPT.drain_wake();
@@ -564,6 +469,7 @@ impl CancelToken {
 
     /// Registers a child process group (`pgid > 1`, signalled as `-pgid`) so 1st `SIGINT`/`SIGTERM`
     /// sends `SIGTERM` and 2nd `SIGINT` sends `SIGKILL` to the entire group.
+    #[cfg(test)]
     pub(crate) fn register_child_pgid(self, pgid: i32) -> ChildPgidGuard {
         #[cfg(unix)]
         let _pin = INTERRUPT.wake_readers.enter();
@@ -574,6 +480,7 @@ impl CancelToken {
     }
 
     /// Registers a single child PID (`pid > 0`) for signal propagation and 2nd-`SIGINT` cleanup.
+    #[cfg(test)]
     pub(crate) fn register_child_pid(self, pid: i32) -> ChildPgidGuard {
         #[cfg(unix)]
         let _pin = INTERRUPT.wake_readers.enter();
@@ -611,7 +518,9 @@ mod native {
     use core::ffi::c_int;
     use core::sync::atomic::Ordering;
     use core::time::Duration;
-    use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd, RawFd};
+    #[cfg(test)]
+    use std::os::fd::BorrowedFd;
+    use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd, RawFd};
 
     use libc as sig;
 
@@ -619,9 +528,9 @@ mod native {
         COMMAND_MODE, CancelToken, CommandInterruptOpts, EMERGENCY_TTY_RESTORE, FOREGROUND_MODE,
         INTERRUPT, SignalMode,
     };
-    use crate::run_signals::{
-        self, By, Held, ParentSignals, Requests, SignalError, catch, put_back,
-    };
+    #[cfg(test)]
+    use crate::run_signals::Requests;
+    use crate::run_signals::{self, By, Held, ParentSignals, SignalError, catch, put_back};
 
     type Action = sig::sigaction;
 
@@ -862,17 +771,20 @@ mod native {
 
         /// Returns the unified [`Requests`] board read by `engine_status::Board`.
         #[inline]
+        #[cfg(test)]
         pub(crate) fn requests(&self) -> &'static Requests {
             &INTERRUPT.requests
         }
 
         /// Returns the read end of the self-pipe woken on `SIGINT`/`SIGTERM`.
         #[inline]
+        #[cfg(test)]
         pub(crate) fn wake_fd(&self) -> RawFd {
             self.wake_read.as_ref().map_or(-1, |fd| fd.as_raw_fd())
         }
 
         /// Borrow the read end directly for the lifetime of this command.
+        #[cfg(test)]
         pub(crate) fn wake_borrowed_fd(&self) -> Option<BorrowedFd<'_>> {
             self.wake_read.as_ref().map(|fd| fd.as_fd())
         }
@@ -1106,18 +1018,9 @@ mod fallback {
 #[cfg(not(unix))]
 pub use self::fallback::{CommandInterrupt, ForegroundGuard};
 
-mod fault;
-pub use self::fault::{
-    DecodedTrap, FaultContext, FaultLine, FaultReport, MAX_FAULT_FRAMES, TRAP_ABORT,
-    TRAP_ASYNC_RESUMED, TRAP_BAD_ROW, TRAP_DIV_OVERFLOW, TRAP_DIV_ZERO, TRAP_KEY_CREATE_FAILED,
-    TRAP_NO_MEMORY, TRAP_NO_STATE, TRAP_OUT_OF_FUEL, TRAP_SET_FAILED, TRAP_UNREACHABLE, TrapCode,
-    X86Trap, decode_aarch64_brk, decode_x86_trap, format_fault_line, trap_reason_name,
-    walk_fault_frames,
-};
-
 #[cfg(test)]
 mod tests {
-    use super::{By, InterruptCore, InterruptGlobal, SignalDecision, SignalEvent, SignalMode};
+    use super::{By, InterruptGlobal};
     #[cfg(unix)]
     use super::{COMMAND_MODE, FOREGROUND_MODE, Readers};
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1139,13 +1042,6 @@ mod tests {
     use std::os::fd::AsFd;
     #[cfg(unix)]
     use std::os::fd::AsRawFd;
-
-    #[test]
-    fn fuel_trap_is_exported() {
-        use crate::interrupt::{TRAP_OUT_OF_FUEL, TrapCode};
-
-        assert_eq!(TrapCode::decode(TRAP_OUT_OF_FUEL), TrapCode::OutOfFuel);
-    }
 
     #[cfg(unix)]
     #[test]
@@ -1280,51 +1176,6 @@ mod tests {
         assert_eq!(readers.0.load(Ordering::SeqCst), 1);
         drop(outer);
         assert_eq!(readers.0.load(Ordering::SeqCst), 0);
-    }
-
-    #[test]
-    fn sans_io_core_handles_first_second_sigint_sigterm_and_foreground_mode() {
-        let mut core = InterruptCore::new();
-        assert_eq!(core.mode(), SignalMode::Command);
-        assert_eq!(core.stop(), None);
-
-        // Status signals never cancel.
-        assert_eq!(core.on_signal(SignalEvent::User1), SignalDecision::Status(By::User1));
-        assert_eq!(core.on_signal(SignalEvent::Info), SignalDecision::Status(By::Info));
-        assert_eq!(core.stop(), None);
-
-        // Foreground child mode ignores SIGINT/SIGQUIT and relays SIGTERM.
-        core.set_mode(SignalMode::ForegroundChild);
-        assert_eq!(core.on_signal(SignalEvent::Interrupt), SignalDecision::Ignore);
-        assert_eq!(core.on_signal(SignalEvent::Quit), SignalDecision::Ignore);
-        assert_eq!(core.sigint_count(), 0, "foreground SIGINT must not bump command abort count");
-        assert_eq!(core.on_signal(SignalEvent::Terminate), SignalDecision::ForegroundTerminate);
-        assert_eq!(core.stop(), None);
-
-        // Back to Command mode: 1st SIGINT cancels gracefully, 2nd SIGINT force-aborts.
-        core.set_mode(SignalMode::Command);
-        assert_eq!(
-            core.on_signal(SignalEvent::Interrupt),
-            SignalDecision::CancelGraceful { by: By::Interrupt }
-        );
-        assert_eq!(core.stop(), Some(By::Interrupt));
-        assert_eq!(core.sigint_count(), 1);
-        assert_eq!(core.on_signal(SignalEvent::Interrupt), SignalDecision::ForceAbort);
-        assert_eq!(core.sigint_count(), 2);
-
-        // First stop wins if SIGTERM arrived first, then SIGINT still force-aborts on 2nd SIGINT.
-        let mut term_first = InterruptCore::new();
-        assert_eq!(
-            term_first.on_signal(SignalEvent::Terminate),
-            SignalDecision::CancelGraceful { by: By::Terminate }
-        );
-        assert_eq!(term_first.stop(), Some(By::Terminate));
-        assert_eq!(
-            term_first.on_signal(SignalEvent::Interrupt),
-            SignalDecision::CancelGraceful { by: By::Interrupt }
-        );
-        assert_eq!(term_first.stop(), Some(By::Terminate), "first stop reason is preserved");
-        assert_eq!(term_first.on_signal(SignalEvent::Interrupt), SignalDecision::ForceAbort);
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]

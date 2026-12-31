@@ -59,10 +59,9 @@ mod signal {
     }
 }
 
-use crate::{
-    Command,
-    wait::{Clock, Deadline, Monotonic},
-};
+#[cfg(test)]
+use crate::Command;
+use crate::wait::{Clock, Deadline, Monotonic};
 
 /// The most descriptors a linked child is given beyond its standard three: a socket and a few
 /// more; past it the start is refused by name ([`LinkOp::TooManyDescriptors`]), so the copies
@@ -72,6 +71,7 @@ pub(crate) const MOST_INHERITED: usize = 8;
 /// How a linked child is started: each `(descriptor, target)` of `inherit` is the child's
 /// descriptor `target` (3 and up, each once), a copy of the parent's; with `own_group` it leads
 /// a process group of its own, which [`LinkedChild::kill_group`] ends.
+#[cfg(test)]
 pub(crate) struct Link<'a> {
     pub(crate) inherit: &'a [(BorrowedFd<'a>, u32)],
     pub(crate) own_group: bool,
@@ -86,19 +86,13 @@ pub struct Started {
     pub stderr: Option<OwnedFd>,
 }
 
-/// A child [`start_linked`] started: both its output and its error are pipes.
-pub(crate) struct Piped {
-    pub(crate) child: LinkedChild,
-    pub(crate) stdout: OwnedFd,
-    pub(crate) stderr: OwnedFd,
-}
-
 /// Which bug a test plants in [`LinkedChild::kill_group`]: [`LinkPlant::None`] but in the
 /// test's control.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum LinkPlant {
     None,
     /// The signal goes to the leader's pid, not its group: what the leader started lives on.
+    #[cfg(test)]
     KillLeaderOnly,
 }
 
@@ -131,7 +125,8 @@ pub struct LinkedChild {
 /// in [`Piped`]). [`run::start_run`] with [`run::Streams::PIPED`]: its refusals are that
 /// function's.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn start_linked(command: &Command, link: &Link<'_>) -> Result<Piped, LinkError> {
+#[cfg(test)]
+pub(crate) fn start_linked(command: &Command, link: &Link<'_>) -> Result<LinkedChild, LinkError> {
     let run = run::RunLink {
         inherit: link.inherit,
         own_group: link.own_group,
@@ -141,25 +136,15 @@ pub(crate) fn start_linked(command: &Command, link: &Link<'_>) -> Result<Piped, 
     };
     let Started { child, stdout, stderr } = run::start_run(command, &run)?;
     match (stdout, stderr) {
-        (Some(stdout), Some(stderr)) => Ok(Piped { child, stdout, stderr }),
+        (Some(_stdout), Some(_stderr)) => Ok(child),
         // `child` drops here: killed and reaped.
         (None, _) | (Some(_), None) => Err(child.error(LinkOp::NoPipe, 0)),
     }
 }
 
-/// Linked spawning is unavailable on this system.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(crate) fn start_linked(command: &Command, _link: &Link<'_>) -> Result<Piped, LinkError> {
-    Err(LinkError {
-        // clone: an error path, the program's path.
-        program: command.program.clone(),
-        op: LinkOp::Spawn,
-        os: Errno::NOSYS.raw_os_error(),
-    })
-}
-
 impl LinkedChild {
     /// Its process id; also its group's id where it leads one.
+    #[cfg(test)]
     pub(crate) fn pid(&self) -> u32 {
         u32::from_ne_bytes(self.pid.to_ne_bytes())
     }
@@ -220,6 +205,7 @@ impl LinkedChild {
         }
         let target = match plant {
             LinkPlant::None => -self.pid,
+            #[cfg(test)]
             LinkPlant::KillLeaderOnly => self.pid,
         };
         // The group's id is the leader's pid, which is unreaped (so no one else's) while this

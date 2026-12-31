@@ -28,6 +28,7 @@ use std::{
 #[cfg(target_os = "linux")]
 use std::os::fd::FromRawFd as _;
 
+#[cfg(target_os = "macos")]
 use crate::busy::while_busy;
 
 // A linked child's spawn: its streams as chosen, its argv[0], its kill at the parent's death.
@@ -79,6 +80,7 @@ struct Plan {
 
 impl Plan {
     /// [`Plan::named`] with `argv[0]` the program as named.
+    #[cfg(test)]
     fn new(program: &Program<'_>) -> io::Result<Plan> {
         Plan::named(program, None)
     }

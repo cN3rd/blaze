@@ -10,6 +10,7 @@
 use core::{fmt, time::Duration};
 
 use super::CallError;
+#[cfg(test)]
 use super::blocking::{Answer, Blocking, Ended};
 
 /// Monotonic time on some origin: a driver's `now()`, a [`super::Monotonic`], or a test's
@@ -117,6 +118,7 @@ impl WaitError {
     }
 
     /// What the wait was for.
+    #[cfg(test)]
     pub(crate) fn what(&self) -> &'static str {
         self.what
     }
@@ -273,6 +275,7 @@ pub(crate) fn drive<T, K: Kernel<T>>(
 
 /// Whether `left`, the time a wait's next call is given, is what is left of `deadline` at
 /// `now`: no limit for no deadline, and never a time left at an earlier reading.
+#[cfg(test)]
 fn left_at(left: Option<Duration>, deadline: Option<Deadline>, now: Duration) -> bool {
     match (left, deadline) {
         (None, None) => true,
@@ -286,6 +289,7 @@ fn left_at(left: Option<Duration>, deadline: Option<Deadline>, now: Duration) ->
 /// when the deadline has passed at `now`; where it goes on, the next call is given what is
 /// left at `now` ([`left_at`]) and fewer than [`FUEL`] calls stand counted; and it fails only
 /// when the clock has not moved for the [`FUEL`]th call in a row.
+#[cfg(test)]
 fn steps(
     mut retry: Retry,
     deadline: Option<Deadline>,
@@ -306,6 +310,7 @@ fn steps(
 
 /// Whether [`FUEL`] calls in a row that return not ready at `now` end the wait `retry`: one
 /// of them says the deadline passed or fails, and they do not all say "again".
+#[cfg(test)]
 fn ends(mut retry: Retry, now: Duration) -> bool {
     let mut calls = 0;
     while calls < FUEL {
@@ -327,7 +332,7 @@ fn ends(mut retry: Retry, now: Duration) -> bool {
 /// ([`steps`]). Proved of one step for every state, where the simulation test in
 /// `wait/tests.rs` follows drawn runs of the loop. Its control is
 /// `the_oracle_catches_a_retry_given_its_first_timeout_again`.
-#[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
+#[cfg(test)]
 pub(crate) fn a_retry_waits_what_is_left(
     deadline: Option<Deadline>,
     at: Duration,
@@ -347,7 +352,7 @@ pub(crate) fn a_retry_waits_what_is_left(
 /// a wait, [`FUEL`] calls in a row that return not ready with the clock at or before the
 /// wait's last reading do not all say "again": the deadline passes or the wait fails, naming
 /// the clock ([`ends`]). Its control is `the_oracle_catches_a_wait_that_never_gives_up`.
-#[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
+#[cfg(test)]
 pub(crate) fn a_stopped_clock_ends_the_wait(
     deadline: Option<Deadline>,
     at: Duration,
@@ -366,6 +371,7 @@ pub(crate) fn a_stopped_clock_ends_the_wait(
 /// in order, one to a call. A call past the last answer, or an answer the world does not
 /// allow there, sets `stopped` and ends the wait with a ready call: a run that stopped is not
 /// one of the world's, and the theorem says nothing of it.
+#[cfg(test)]
 struct Answers {
     world: Blocking,
     answers: Vec<Answer>,
@@ -373,6 +379,7 @@ struct Answers {
     stopped: bool,
 }
 
+#[cfg(test)]
 impl Kernel<()> for Answers {
     fn once(&mut self, left: Option<Duration>) -> Result<Once<()>, CallError> {
         let Some(&answer) = self.answers.get(self.next) else {
@@ -405,6 +412,7 @@ impl Kernel<()> for Answers {
 /// fail; it ends at most `late` past its deadline; it says the deadline passed only once it
 /// has, and never where the event came `late` or more before it; and with no deadline it ends
 /// only ready.
+#[cfg(test)]
 fn waits(
     retry: Retry,
     start: Duration,
@@ -461,7 +469,7 @@ fn waits(
 /// `late` or more before it, and with no deadline ends only [`Waited::Ready`] ([`waits`]).
 /// Proved of every run, where the simulation test this replaced followed drawn ones. Its
 /// control is `the_oracle_catches_a_wait_given_its_first_timeout_again`.
-#[cfg_attr(not(test), expect(dead_code, reason = "a theorem function: `blaze prove` reads it"))]
+#[cfg(test)]
 pub(crate) fn a_wait_ends_by_its_deadline(
     start: Duration,
     wait: Option<Duration>,

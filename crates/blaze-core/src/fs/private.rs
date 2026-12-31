@@ -1,5 +1,4 @@
-//! [`crate::Effect::Private`]: a directory made the user's alone, and checked to be with
-//! everything under it.
+//! Check a directory's owner and permissions without modifying it.
 //!
 //! On Unix that is each file's owner and mode. The directory is made 0o700 and kept so, so what
 //! blaze writes in it is reached by no one else whatever the umask gave each file; a file under
@@ -10,7 +9,7 @@
 
 use std::{io, path::Path};
 
-use crate::{Access, FileName};
+use crate::Access;
 
 /// Checks that a single directory `dir` (without walking its children or mutating its mode)
 /// belongs to the current user, is not writable by group or others, and on macOS has no extended
@@ -34,68 +33,16 @@ pub fn check_home_dir_private(home: &str, folder: &str) -> Option<(std::string::
     }
 }
 
-pub(crate) fn private(dir: &Path, name: &FileName) -> io::Result<Option<(FileName, Access)>> {
-    os::make(dir)?;
-    let (access, gate) = os::top(dir)?;
-    if access != Access::Alone {
-        return Ok(Some((name.clone(), access)));
-    }
-    os::close(dir)?;
-    fn walk(
-        path: &Path,
-        name: &FileName,
-        gate: &os::Gate,
-    ) -> io::Result<Option<(FileName, Access)>> {
-        let mut entries = std::fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            let child = entry
-                .file_name()
-                .to_str()
-                .and_then(|child| FileName::new(&format!("{name}/{child}")))
-                .ok_or_else(|| io::Error::other("a name that is not a file name"))?;
-            let path = entry.path();
-            match os::under(&path, gate) {
-                Ok(Access::Alone) => {}
-                Ok(access) => return Ok(Some((child, access))),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            }
-            if entry.file_type()?.is_dir() {
-                if let Some(found) = walk(&path, &child, gate)? {
-                    return Ok(Some(found));
-                }
-            }
-        }
-        Ok(None)
-    }
-    walk(dir, name, &gate)
-}
-
 #[cfg(unix)]
 #[cfg_attr(
     target_os = "macos",
     expect(unsafe_code, reason = "macOS ACL queries use the native C ABI")
 )]
 mod os {
-    use std::{
-        io,
-        os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _},
-        path::Path,
-    };
+    use std::{io, os::unix::fs::MetadataExt as _, path::Path};
 
     use crate::Access;
     use libc::uid_t;
-
-    /// What the bits of a file under the directory must not have, and whose it must be.
-    pub(super) struct Gate {
-        user: uid_t,
-        refused: u32,
-    }
-
-    pub(super) fn make(dir: &Path) -> io::Result<()> {
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
-    }
 
     /// Checks `dir` alone (owner, group/other write bits, and on macOS extended ACL) without
     /// mutating permissions or recursing into children.
@@ -107,39 +54,6 @@ mod os {
             return Ok(access);
         }
         check_acl(dir)
-    }
-
-    /// The directory's access, and what of a file's bits under it lets someone else write it:
-    /// others' always, the group's while the directory lets its group through. Also takes the
-    /// group's and others' bits off the directory in one `metadata` call when already needed.
-    pub(super) fn top(dir: &Path) -> io::Result<(Access, Gate)> {
-        let meta = std::fs::metadata(dir)?;
-        let user = crate::raw::euid();
-        let mode = meta.mode();
-        let refused = if mode & 0o010 != 0 { 0o022 } else { 0o002 };
-        let mut access = of(&meta, user, 0o022);
-        if access == Access::Alone {
-            access = check_acl(dir)?;
-        }
-        if access == Access::Alone && mode & 0o077 != 0 {
-            let mut permissions = meta.permissions();
-            permissions.set_mode(mode & !0o077);
-            std::fs::set_permissions(dir, permissions)?;
-        }
-        Ok((access, Gate { user, refused }))
-    }
-
-    /// Already closed in [`top`] when `Access::Alone`.
-    pub(super) fn close(_dir: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    pub(super) fn under(path: &Path, gate: &Gate) -> io::Result<Access> {
-        let access = of(&std::fs::metadata(path)?, gate.user, gate.refused);
-        if access != Access::Alone {
-            return Ok(access);
-        }
-        check_acl(path)
     }
 
     /// On macOS, refuses any path carrying an extended ACL (`ACL_TYPE_EXTENDED`, issue #1617)
@@ -272,27 +186,9 @@ mod os {
         }
     }
 
-    pub(super) fn make(dir: &Path) -> io::Result<()> {
-        std::fs::create_dir_all(dir)
-    }
-
     pub(super) fn check_single(dir: &Path) -> io::Result<Access> {
         let gate = Gate(user()?);
         of(dir, &gate)
-    }
-
-    pub(super) fn top(dir: &Path) -> io::Result<(Access, Gate)> {
-        let gate = Gate(user()?);
-        Ok((of(dir, &gate)?, gate))
-    }
-
-    /// Nothing: a directory's list is what it inherited, and one that lets others in is refused.
-    pub(super) fn close(_: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    pub(super) fn under(path: &Path, gate: &Gate) -> io::Result<Access> {
-        of(path, gate)
     }
 
     fn user() -> io::Result<Vec<u64>> {

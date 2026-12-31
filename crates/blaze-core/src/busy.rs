@@ -35,6 +35,7 @@ pub(crate) const fn next(tried: u32, waited: u64) -> Option<u64> {
 /// nanoseconds: nothing once they have come to [`MOST_NS`]; else a wait that is positive, at
 /// most [`CAP_NS`], at most what is left of [`MOST_NS`], and at least [`FIRST_NS`] unless it
 /// is the last one, cut to end on the bound exactly.
+#[cfg(test)]
 pub(crate) const fn bounded(waited: u64, wait: Option<u64>) -> bool {
     match wait {
         None => waited >= MOST_NS,
@@ -63,6 +64,7 @@ pub(crate) fn next_is_bounded(tried: u32, waited: u64) -> bool {
 /// The reference model: the schedule as the loop its words describe, the first wait doubled
 /// once for each wait made, kept to the cap each time, and cut to what is left of the bound.
 /// [`next`] is this with the doubling done by one shift.
+#[cfg(test)]
 pub(crate) const fn doubling(tried: u32, waited: u64) -> Option<u64> {
     if waited >= MOST_NS {
         return None;
@@ -78,6 +80,7 @@ pub(crate) const fn doubling(tried: u32, waited: u64) -> Option<u64> {
 }
 
 /// Whether two schedules give the same wait.
+#[cfg(test)]
 pub(crate) const fn same(wait: Option<u64>, reference: Option<u64>) -> bool {
     match wait {
         None => match reference {

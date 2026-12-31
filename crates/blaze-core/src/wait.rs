@@ -27,7 +27,7 @@
 //! `os_sync_wake_by_address_any`; docs/macos.md).
 //!
 //! A wait on a word other processes map too ([`wait_shared`], [`wake_shared`]: the shared
-//! ledger's file, [`crate::shared`]) is the same futex or address wait without its private
+//! mapping) is the same futex or address wait without its private
 //! flag, so the kernel keys it by the mapping rather than the address.
 //!
 //! A process inside blaze's sandbox, whose seccomp filter refuses io_uring, makes the same
@@ -38,9 +38,11 @@
 
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
 mod blocking;
 mod children;
 mod choice;
+#[cfg(test)]
 fn ticks(duration: Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
@@ -260,7 +262,7 @@ pub(crate) fn unlisted<T>(
 }
 
 /// Sleeps while the low 32 bits of `word` hold `expected`, until a [`wake_shared`] of it from
-/// any process that maps the same memory (a file mapped shared, [`crate::shared`]) or
+/// any process that maps the same memory (a shared file mapping) or
 /// `deadline` on `clock`. `Ready` when woken or when the word no longer held `expected`
 /// (the caller looks at it again either way), `Deadline` once it passed. The kernel compares
 /// the word in the same step as it blocks, so a wake between the caller's look and its wait is
@@ -341,6 +343,7 @@ impl Parker {
     }
 
     /// Parks for at most `within`.
+    #[cfg(test)]
     pub(crate) fn park_for(
         &self,
         what: &'static str,
@@ -358,13 +361,12 @@ impl Parker {
         deadline: Option<Deadline>,
         clock: &impl Clock,
     ) -> Result<Waited<()>, WaitError> {
-        let plant = parking::ParkPlant::None;
         #[cfg(target_os = "linux")]
         if choice::chosen() == Waits::Direct {
             let kernel = direct::Direct(&direct::Kernel);
-            return parking::park(&self.word, &kernel, what, deadline, clock, plant);
+            return parking::park(&self.word, &kernel, what, deadline, clock);
         }
-        parking::park(&self.word, &self.kernel(), what, deadline, clock, plant)
+        parking::park(&self.word, &self.kernel(), what, deadline, clock)
     }
 
     /// Wakes its thread, or makes its next park return at once.
@@ -416,6 +418,7 @@ impl std::task::Wake for Parker {
 
 /// How [`block_on`] ended without the future's output.
 #[derive(Debug)]
+#[cfg(test)]
 pub(crate) enum Unfinished {
     /// `within` passed first: the future is dropped, which cancels what it asked.
     TimedOut { what: &'static str, within: Duration },
@@ -423,6 +426,7 @@ pub(crate) enum Unfinished {
     Wait(WaitError),
 }
 
+#[cfg(test)]
 impl core::fmt::Display for Unfinished {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
@@ -434,6 +438,7 @@ impl core::fmt::Display for Unfinished {
     }
 }
 
+#[cfg(test)]
 impl core::error::Error for Unfinished {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
@@ -448,6 +453,7 @@ impl core::error::Error for Unfinished {
 /// on a [`Monotonic`] clock begun at the call. `None` is for a future whose every wait is
 /// bounded by deadlines of its own (an HTTP request's, which its client ends by its timeout),
 /// and says so in `what`. The tree's one "poll a future on this thread": no runtime under it.
+#[cfg(test)]
 pub(crate) fn block_on<F: core::future::Future>(
     what: &'static str,
     within: Option<Duration>,

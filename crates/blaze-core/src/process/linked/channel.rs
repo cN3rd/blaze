@@ -379,6 +379,7 @@ impl Channel {
     }
 
     /// The parent's end, for a wait on several descriptors at once.
+    #[cfg(test)]
     pub(crate) fn as_fd(&self) -> BorrowedFd<'_> {
         self.end.fd.as_fd()
     }
@@ -610,6 +611,7 @@ impl Channel {
     }
 
     /// All of `bytes`, which are whole messages, written by `deadline` on `clock`.
+    #[cfg(test)]
     pub(crate) fn send(
         &mut self,
         bytes: &[u8],

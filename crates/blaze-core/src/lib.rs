@@ -7,10 +7,10 @@ pub mod busy;
 
 // The records in flight: a per-key claim, its waiters, the cycle walk (parallel.md, end state).
 pub mod claim_table;
+#[cfg(any(windows, test))]
 pub mod create_process;
 pub mod decimal;
 pub mod fs;
-pub mod home;
 mod linked_types;
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "fcntl updates descriptor close-on-exec flags")]
@@ -68,14 +68,8 @@ pub mod os;
 mod raw;
 pub mod run_signals;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[expect(
-    unsafe_code,
-    reason = "a file mapped shared as atomic words; its waits are blaze_core::wait::wait_shared's"
-)]
-pub mod shared;
 pub mod signal;
 pub mod temp;
-pub mod trust;
 pub mod utf8;
 pub mod wait;
 use core::fmt;
@@ -102,96 +96,33 @@ impl FileName {
 
     /// Whether [`FileName::new`] takes `name`, without making one.
     pub(crate) fn is_valid(name: &str) -> bool {
-        Self::validate(name).is_ok()
+        Self::validate(name)
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    /// The most bytes a joined name holds: Linux's `PATH_MAX`. A name relative to a driver's
-    /// root past it can't be opened on any system blaze runs on, so [`FileName::join`] refuses
-    /// it by name rather than leaving the open to fail.
-    pub(crate) const JOINED_MOST: usize = 4096;
-
-    /// `rest` beneath `self`: `self/rest`. Both are names already (relative, no `.` or `..`),
-    /// so only a result past [`FileName::JOINED_MOST`] is refused.
-    pub(crate) fn join(&self, rest: &FileName) -> Result<FileName, JoinError> {
-        self.join_text(rest.as_str())
-    }
-
-    /// `rest`, text a caller was given (bstd's `Path::join`, a `beneath()` of fs), beneath
-    /// `self`. Refused by name: an absolute `rest`, a `..` in it (it would climb out of
-    /// `self`), an empty part or `.`, a NUL, Windows path syntax on Windows, and a result
-    /// past [`FileName::JOINED_MOST`].
-    pub(crate) fn join_text(&self, rest: &str) -> Result<FileName, JoinError> {
-        Self::validate(rest)?;
-        let len = self.0.len() + 1 + rest.len();
-        if len > FileName::JOINED_MOST {
-            return Err(JoinError::TooLong { len, most: FileName::JOINED_MOST });
-        }
-        // alloc: once per name made, as `FileName::new`.
-        let joined = format!("{}/{rest}", self.0);
-        Ok(FileName(joined.into()))
-    }
-
-    fn validate(rest: &str) -> Result<(), JoinError> {
+    fn validate(rest: &str) -> bool {
         if rest.starts_with('/') {
-            return Err(JoinError::Absolute);
+            return false;
         }
         if rest.contains('\0') {
-            return Err(JoinError::Nul);
+            return false;
         }
         #[cfg(windows)]
         if rest.contains(['\\', ':']) {
-            return Err(JoinError::WindowsSyntax);
+            return false;
         }
         for part in rest.split('/') {
             match part {
-                ".." => return Err(JoinError::Parent),
-                "" | "." => return Err(JoinError::EmptyPart),
+                ".." | "" | "." => return false,
                 _ => {}
             }
         }
-        Ok(())
+        true
     }
 }
-
-/// Why [`FileName::join`] or [`FileName::join_text`] made no name.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum JoinError {
-    /// The rest starts with `/`: a name is relative to the driver's root.
-    Absolute,
-    /// A part of the rest is `..`, which would leave the name it is joined to.
-    Parent,
-    /// A part of the rest is empty (`a//b`, a trailing `/`) or `.`.
-    EmptyPart,
-    /// The rest holds a NUL, which no system call takes in a name.
-    Nul,
-    /// A backslash or colon can change how Windows interprets the path.
-    #[cfg(windows)]
-    WindowsSyntax,
-    /// The joined name is `len` bytes, past `most` ([`FileName::JOINED_MOST`]).
-    TooLong { len: usize, most: usize },
-}
-
-impl fmt::Display for JoinError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            JoinError::Absolute => f.write_str("FileName::join: the rest is absolute (starts with `/`); a name is relative to the driver's root"),
-            JoinError::Parent => f.write_str("FileName::join: a part of the rest is `..`, which would climb out of the name it is joined to"),
-            JoinError::EmptyPart => f.write_str("FileName::join: a part of the rest is empty or `.`"),
-            JoinError::Nul => f.write_str("FileName::join: the rest holds a NUL"),
-            #[cfg(windows)]
-            JoinError::WindowsSyntax => f.write_str("FileName::join: a Windows name contains a backslash or colon"),
-            JoinError::TooLong { len, most } => {
-                write!(f, "FileName::join: the joined name is {len} bytes, past the {most} a name may hold")
-            }
-        }
-    }
-}
-
-impl core::error::Error for JoinError {}
 
 impl fmt::Display for FileName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -236,19 +167,6 @@ impl fmt::Display for DirName {
             DirName::Root => f.write_str("."),
             DirName::Named(dir) => f.write_str(dir.as_str()),
         }
-    }
-}
-
-/// A [`FileName`] written as a path under a root ([`FileName::under`]).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Under<'a> {
-    name: &'a FileName,
-    root: &'a std::path::Path,
-}
-
-impl fmt::Display for Under<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.root.join(self.name.as_str()).display())
     }
 }
 
@@ -380,12 +298,14 @@ impl Mapping {
     }
 
     /// Whether `other` is a clone of this mapping, not just the same bytes.
+    #[cfg(test)]
     pub(crate) fn same(&self, other: &Mapping) -> bool {
         std::sync::Arc::ptr_eq(&self.0, &other.0)
     }
 
     /// Advise the kernel about how this mapping will be accessed (`madvise` on Unix).
     /// On in-memory / simulated mappings, returns `Ok(())`.
+    #[cfg(test)]
     pub(crate) fn advise(&self, advice: MapAdvice) -> std::io::Result<()> {
         match &*self.0 {
             Held::File(mapped) => mapped.advise(advice),
@@ -394,38 +314,25 @@ impl Mapping {
     }
 }
 
-/// A file mapped read-write by [`Effect::MapWrite`]: its bytes, written in place, the file's
-/// once the mapping is dropped. Not `Clone`: one writer. Dropping it unmaps (a driver) or hands
-/// the bytes back (the simulation, which folds them into the file as unsynced writes at its
-/// next effect, so a crash before a sync tears them as any other write).
-pub struct MappingWrite(Writable);
-
-enum Writable {
-    File(fs::MappedWrite),
-    Owned(Box<dyn MappingBytes>),
-}
+/// A writable buffer handed back to the simulation, which folds changes into its file on the
+/// next effect; not `Clone`, because there is one writer.
+pub struct MappingWrite(Box<dyn MappingBytes>);
 
 pub trait MappingBytes: AsRef<[u8]> + AsMut<[u8]> + Send + Sync {}
 impl<T: AsRef<[u8]> + AsMut<[u8]> + Send + Sync> MappingBytes for T {}
 
 impl MappingWrite {
     pub fn owned(bytes: impl MappingBytes + 'static) -> Self {
-        Self(Writable::Owned(Box::new(bytes)))
+        Self(Box::new(bytes))
     }
 
     /// The file's bytes, exactly the length asked.
     pub fn bytes_mut(&mut self) -> &mut [u8] {
-        match &mut self.0 {
-            Writable::File(mapped) => mapped.bytes_mut(),
-            Writable::Owned(bytes) => bytes.as_mut().as_mut(),
-        }
+        self.0.as_mut().as_mut()
     }
 
     pub(crate) fn len(&self) -> usize {
-        match &self.0 {
-            Writable::File(mapped) => mapped.len(),
-            Writable::Owned(bytes) => bytes.as_ref().as_ref().len(),
-        }
+        self.0.as_ref().as_ref().len()
     }
 }
 
@@ -449,11 +356,7 @@ impl Eq for MappingWrite {}
 #[cfg(test)]
 impl Clone for MappingWrite {
     fn clone(&self) -> MappingWrite {
-        let bytes = match &self.0 {
-            Writable::File(mapped) => mapped.bytes().to_vec(),
-            Writable::Owned(bytes) => bytes.as_ref().as_ref().to_vec(),
-        };
-        MappingWrite::owned(bytes)
+        MappingWrite::owned(self.0.as_ref().as_ref().to_vec())
     }
 }
 

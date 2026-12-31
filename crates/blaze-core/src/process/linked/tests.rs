@@ -114,8 +114,7 @@ fn group_gone(pgid: pid_t, within: Duration) -> bool {
 fn started_and_echoed() -> (LinkedChild, OwnedFd) {
     let (ours, theirs) = socket_pair();
     let inherit = [(theirs.as_fd(), 3u32)];
-    let child =
-        crate::ok(start_linked(&command(), &Link { inherit: &inherit, own_group: true })).child;
+    let child = crate::ok(start_linked(&command(), &Link { inherit: &inherit, own_group: true }));
     drop(theirs);
     write_all(&ours, b"ping\n");
     assert_eq!(read_line(&ours), b"ping\n", "the child's echo on descriptor 3");

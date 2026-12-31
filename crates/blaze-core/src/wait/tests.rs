@@ -23,7 +23,7 @@
 //! it says `Ready` exactly for a token (`parking::a_park_is_ready_exactly_for_a_token`). The
 //! test ran each unpark whole between two of the park's atomics; the theorems are of every
 //! interleaving. Their controls, the planted lost wakeup among them
-//! ([`ParkPlant::CheckThenStore`]), are beside them in `parking.rs`. What stays here is the
+//! are beside them in `parking.rs`. What stays here is the
 //! direct driver's park against a simulated futex (below, on Linux): a drawn unpark runs
 //! between any two of the park's atomics or while it waits, with interruptions, spurious
 //! returns and latency, and the oracle is that no unpark is lost and every park ends by its
@@ -65,7 +65,7 @@ use std::{
 #[cfg(target_os = "linux")]
 use super::direct::{ChildCalls, Direct, FutexCalls};
 #[cfg(target_os = "linux")]
-use super::parking::{self, ParkPlant};
+use super::parking;
 #[cfg(target_os = "linux")]
 use super::reaping::{self, ReapPlant};
 use super::{Clock, Deadline, Once, WaitError, Waited, retry::FUEL, until};
@@ -410,19 +410,19 @@ impl FutexCalls for FutexSim<'_> {
     }
 }
 
-/// A drawn [`ParkPlan`] run with `plant`, the park reaching the simulated futex through the
+/// A drawn [`ParkPlan`] run, the park reaching the simulated futex through the
 /// direct driver: the first broken rule, the oracle's.
 #[cfg(target_os = "linux")]
-fn drawn_parks(tape: &Tape, plant: ParkPlant) -> Result<(), Broke> {
+fn drawn_parks(tape: &Tape) -> Result<(), Broke> {
     let plan = park_plan(tape);
     tape.note(format_args!("plan {plan:?}"));
-    run_parks(tape, &plan, plant).map_err(Broke::Oracle)
+    run_parks(tape, &plan).map_err(Broke::Oracle)
 }
 
-/// `plan`'s parks one after another on one word and clock, with `plant`, the futex drawing
+/// `plan`'s parks one after another on one word and clock, with the futex drawing
 /// from `tape`, the park reaching it through the direct driver: the first broken rule.
 #[cfg(target_os = "linux")]
-fn run_parks(tape: &Tape, plan: &ParkPlan, plant: ParkPlant) -> Result<(), String> {
+fn run_parks(tape: &Tape, plan: &ParkPlan) -> Result<(), String> {
     let now = Cell::new(Duration::ZERO);
     let clock = Virtual(&now);
     let word = AtomicU32::new(parking::EMPTY);
@@ -446,7 +446,7 @@ fn run_parks(tape: &Tape, plan: &ParkPlan, plant: ParkPlant) -> Result<(), Strin
         sim.fired.borrow_mut().clear();
         let deadline = round.deadline.map(|it| Deadline::after(start, it));
         let what = "a simulated park";
-        let parked = parking::park(&word, &Direct(&sim), what, deadline, &clock, plant);
+        let parked = parking::park(&word, &Direct(&sim), what, deadline, &clock);
         let end = now.get();
         let fired = sim.fired.borrow().first().copied();
         // The token as the park began: `token` itself is set again below, for the next park,
@@ -511,8 +511,6 @@ fn run_parks(tape: &Tape, plan: &ParkPlan, plant: ParkPlant) -> Result<(), Strin
 
 /// What the park's oracle says of an unpark or a token lost, whichever way the loss shows: a
 /// park that ends at its deadline after one, a token gone, or a futex wait nothing will wake.
-#[cfg(target_os = "linux")]
-const LOST: &str = "lost";
 
 // --- The reap: a child's exit waited for, then reaped ------------------------------------
 
@@ -814,7 +812,7 @@ fn run_reaps(tape: &Tape, plan: &ReapPlan, plant: ReapPlant) -> Result<(), Strin
 #[cfg(target_os = "linux")]
 #[test]
 fn no_unpark_is_lost_through_the_direct_driver() {
-    blaze_sim::check(Config::cases(300), |tape| drawn_parks(tape, ParkPlant::None));
+    blaze_sim::check(Config::cases(300), drawn_parks);
 }
 
 /// The invariant: on the direct driver (a look with `waitid`, a poll of the child's pidfd, the

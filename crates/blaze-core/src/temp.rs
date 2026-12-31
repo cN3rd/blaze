@@ -5,10 +5,9 @@
 //! `std::env::temp_dir`: a home left there leaked, and a reboot wiped a round's notes kept
 //! there.
 
-use std::{
-    env, io,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::{env, io};
 
 /// [`base_in`] and [`platform`]: the temporary directory from values its caller read.
 mod given;
@@ -24,6 +23,7 @@ pub use given::platform;
 /// Ambient (rule 75): reads this process's environment from nowhere. The capability form is
 /// [`base_in`] of the `TMPDIR` its caller read from its `Env`. Deleted by batch P5-temp once
 /// its callers have moved.
+#[cfg(test)]
 pub(crate) fn base() -> PathBuf {
     #[cfg(unix)]
     {
@@ -37,10 +37,12 @@ pub(crate) fn base() -> PathBuf {
 
 /// A new directory under [`base`], removed with all it holds when this drops.
 #[derive(Debug)]
+#[cfg(test)]
 pub(crate) struct TempDir {
     path: PathBuf,
 }
 
+#[cfg(test)]
 impl TempDir {
     /// Exclusively create an empty directory with a process id, counter and random suffix.
     /// A collision leaves the existing entry untouched. The prefix must be a filename
@@ -49,18 +51,12 @@ impl TempDir {
         TempDir::new_in(&base(), prefix, false)
     }
 
-    /// A new directory as [`TempDir::new`] makes it, for one that will hold a Unix socket:
-    /// under `/tmp` where that is a directory, else under [`base`]. A socket's whole path must
-    /// fit in its address (104 bytes on macOS, 108 on Linux), which a long `TMPDIR` (macOS's
-    /// `/var/folders/...`, a Nix shell's) leaves no room for. Reserve at least nine bytes
-    /// on Unix for the separator, socket filename and terminating NUL.
+    /// A new directory under [`base`] for a Unix socket. Its whole path must fit in
+    /// the socket address (104 bytes on macOS, 108 on Linux), leaving room for the
+    /// separator, socket filename and terminating NUL.
     #[cfg(test)]
     pub(crate) fn for_socket(prefix: &str) -> io::Result<TempDir> {
-        let short = Path::new("/tmp");
-        match short.is_dir() {
-            true => TempDir::new_in(short, prefix, true),
-            false => TempDir::new_in(&base(), prefix, true),
-        }
+        TempDir::new_in(&base(), prefix, true)
     }
 
     fn new_in(base: &Path, prefix: &str, compact: bool) -> io::Result<TempDir> {
@@ -153,12 +149,14 @@ impl TempDir {
     }
 }
 
+#[cfg(test)]
 impl AsRef<Path> for TempDir {
     fn as_ref(&self) -> &Path {
         &self.path
     }
 }
 
+#[cfg(test)]
 impl AsRef<std::ffi::OsStr> for TempDir {
     fn as_ref(&self) -> &std::ffi::OsStr {
         self.path.as_os_str()
@@ -167,6 +165,7 @@ impl AsRef<std::ffi::OsStr> for TempDir {
 
 /// The guard reads as the directory's path (`&*dir`, `dir.display()`), so it is passed where a
 /// `&Path` is wanted and lives to the end of what made it.
+#[cfg(test)]
 impl core::ops::Deref for TempDir {
     type Target = Path;
 
@@ -175,6 +174,7 @@ impl core::ops::Deref for TempDir {
     }
 }
 
+#[cfg(test)]
 impl Drop for TempDir {
     fn drop(&mut self) {
         use std::io::Write;
@@ -194,6 +194,7 @@ impl Drop for TempDir {
     }
 }
 
+#[cfg(test)]
 fn named(path: &Path, what: &str, e: io::Error) -> io::Error {
     io::Error::new(e.kind(), format!("{} {what}: {e}", path.display()))
 }

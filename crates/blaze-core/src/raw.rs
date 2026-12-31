@@ -110,11 +110,16 @@ pub(crate) mod unix {
     use super::PollFd;
     use core::ffi::c_int;
     use libc::{pid_t, uid_t};
-    use rustix::{fs, io as sys_io};
+    use rustix::fs;
+    #[cfg(test)]
+    use rustix::io as sys_io;
+    #[cfg(any(test, target_os = "macos"))]
+    use std::ffi::CStr;
+    #[cfg(target_os = "macos")]
+    use std::os::fd::AsRawFd as _;
     use std::{
-        ffi::CStr,
         io,
-        os::fd::{AsRawFd as _, BorrowedFd, OwnedFd},
+        os::fd::{BorrowedFd, OwnedFd},
     };
 
     /// Preserve the filesystem driver's bound on consecutive interruptions.
@@ -248,6 +253,7 @@ pub(crate) mod unix {
     /// through `crate::wait::readable` on a deadline made here, so an interrupted wait goes on
     /// for what is left of `ms`, never anew; a caller that waits again in a loop holds its own
     /// `Deadline` and calls `wait::readable` itself.
+    #[cfg(test)]
     pub(crate) fn poll(fds: &mut [PollFd], ms: c_int) -> io::Result<usize> {
         use crate::wait::{self, Clock as _, Deadline, Monotonic, Waited};
         if ms == 0 {
@@ -265,6 +271,7 @@ pub(crate) mod unix {
     }
 
     /// Which of `fds` are ready now: one `poll` with a timeout of 0, which never blocks.
+    #[cfg(test)]
     fn ready_now(fds: &mut [PollFd]) -> io::Result<usize> {
         libc::nfds_t::try_from(fds.len())
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
@@ -293,44 +300,13 @@ pub(crate) mod unix {
     }
 
     /// One `read` of `fd` into `into`: how many bytes, 0 at its end.
+    #[cfg(test)]
     pub(crate) fn read(fd: BorrowedFd<'_>, into: &mut [u8]) -> io::Result<usize> {
         retry_intr(|| sys_io::read(fd, &mut *into)).map_err(io::Error::from)
     }
 
-    /// One `preadv` of `fd` at `at` into `into`, in order: how many bytes, fewer at the file's
-    /// end. A run of adjacent ranges of one file is one call.
-    pub(crate) fn preadv(
-        fd: BorrowedFd<'_>,
-        into: &mut [io::IoSliceMut<'_>],
-        at: u64,
-    ) -> io::Result<usize> {
-        core::ffi::c_int::try_from(into.len()).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "a preadv of more buffers than an int counts",
-            )
-        })?;
-        libc::off_t::try_from(at).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidInput, "a preadv at an offset past off_t")
-        })?;
-        retry_intr(|| sys_io::preadv(fd, &mut *into, at)).map_err(io::Error::from)
-    }
-
-    /// The process's soft limit of open descriptors (`RLIMIT_NOFILE`), `u64::MAX` where it
-    /// has none.
-    pub(crate) fn nofile() -> io::Result<u64> {
-        // SAFETY: getrlimit writes to a live rlimit and retains no pointer.
-        let mut limit: libc::rlimit = unsafe { core::mem::zeroed() };
-        if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(match limit.rlim_cur == libc::RLIM_INFINITY {
-            true => u64::MAX,
-            false => limit.rlim_cur,
-        })
-    }
-
     /// One `write` of `bytes` to `fd`: how many it took.
+    #[cfg(test)]
     pub(crate) fn write(fd: BorrowedFd<'_>, bytes: &[u8]) -> io::Result<usize> {
         // Stop pipes and eventfds can have a single writer and no later wake.
         // Retry until a byte was accepted or the error is definitive.
@@ -343,25 +319,8 @@ pub(crate) mod unix {
         }
     }
 
-    /// The `timespec` of `seconds` and `nanos` (below 10^9).
-    pub(crate) fn timespec(seconds: libc::time_t, nanos: u32) -> rustix::time::Timespec {
-        // Keep out-of-range values invalid and away from UTIME_NOW and UTIME_OMIT.
-        rustix::time::Timespec { tv_sec: seconds, tv_nsec: i64::from(nanos.min(1_000_000_000)) }
-    }
-
-    /// The access and modification times of `path` (relative to the working directory, a link
-    /// followed) set to `times`, in that order: one `utimensat`.
-    pub(crate) fn utimens(path: &CStr, times: &[rustix::time::Timespec; 2]) -> io::Result<()> {
-        fs::utimensat(
-            fs::CWD,
-            path,
-            &fs::Timestamps { last_access: times[0], last_modification: times[1] },
-            fs::AtFlags::empty(),
-        )
-        .map_err(io::Error::from)
-    }
-
     /// The directory at `path` opened read-only, close-on-exec, as a descriptor of its own.
+    #[cfg(test)]
     pub(crate) fn open_dir(path: &CStr) -> io::Result<OwnedFd> {
         let flags = fs::OFlags::RDONLY | fs::OFlags::DIRECTORY | fs::OFlags::CLOEXEC;
         retry_intr(|| fs::open(path, flags, fs::Mode::empty()))
@@ -370,33 +329,10 @@ pub(crate) mod unix {
     }
 
     /// The `stat` of `name` relative to the directory `dir`, not followed through a symlink.
+    #[cfg(test)]
     #[inline]
     pub(crate) fn stat_at(dir: BorrowedFd<'_>, name: &CStr) -> io::Result<fs::Stat> {
         retry_intr(|| fs::statat(dir, name, fs::AtFlags::SYMLINK_NOFOLLOW)).map_err(io::Error::from)
-    }
-
-    /// `target`, a new empty file, made to share `source`'s blocks: `FICLONE`.
-    #[cfg(target_os = "linux")]
-    pub(crate) fn ficlone(target: BorrowedFd<'_>, source: BorrowedFd<'_>) -> io::Result<()> {
-        // SAFETY: FICLONE reads only the source descriptor number and duplicates its blocks.
-        let status =
-            unsafe { libc::ioctl(target.as_raw_fd(), libc::FICLONE as _, source.as_raw_fd()) };
-        if status == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
-    }
-
-    /// The `statfs` of the file system that holds `path`.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn statfs(path: &CStr) -> io::Result<libc::statfs> {
-        // SAFETY: the path is NUL-terminated and the call writes only into this live record.
-        let mut stat = unsafe { core::mem::zeroed() };
-        checked_statfs(path, &mut stat)?;
-        Ok(stat)
-    }
-
-    fn checked_statfs(path: &CStr, stat: &mut libc::statfs) -> io::Result<()> {
-        // SAFETY: the C path and output struct remain live during the call.
-        let result = unsafe { libc::statfs(path.as_ptr(), stat) };
-        if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
     /// `to` made a clone of the open file `from` (`fclonefileat`, no flags).
@@ -481,64 +417,6 @@ pub(crate) mod unix {
     pub(crate) fn no_cache(fd: BorrowedFd<'_>) -> io::Result<()> {
         // SAFETY: F_NOCACHE reads the integer argument only.
         checked(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_NOCACHE, 1) }).map(drop)
-    }
-
-    /// `f` run with the calling thread's disk IO at idle priority, which is put back after: a
-    /// read of [`crate::Priority::Idle`]. Linux: `ioprio_set` of the thread to
-    /// `IOPRIO_CLASS_IDLE` (`who` 0 is the calling thread).
-    #[cfg(target_os = "linux")]
-    pub(crate) fn idle_io<R>(f: impl FnOnce() -> io::Result<R>) -> io::Result<R> {
-        // SAFETY: the ioprio syscalls operate on the calling thread (`who == 0`).
-        let was = unsafe { libc::syscall(libc::SYS_ioprio_get, 1, 0) };
-        if was == -1 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: IOPRIO_CLASS_IDLE is class 3, shifted by 13 in the kernel ABI.
-        if unsafe { libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13) } == -1 {
-            return Err(io::Error::last_os_error());
-        }
-        let result = f();
-        // Back to what it was; as before, a refusal of the restore is not looked at.
-        // SAFETY: restore the exact integer priority read above for this thread.
-        _ = unsafe { libc::syscall(libc::SYS_ioprio_set, 1, 0, was) };
-        result
-    }
-
-    /// `f` run with the calling thread's disk IO throttled, its policy put back after: a read of
-    /// [`crate::Priority::Idle`]. macOS: `setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_THREAD,
-    /// IOPOL_THROTTLE)` (`<sys/resource.h>`, public), what the store's prefetch threads read with.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn idle_io<R>(f: impl FnOnce() -> io::Result<R>) -> io::Result<R> {
-        unsafe extern "C" {
-            fn getiopolicy_np(policy_type: c_int, scope: c_int) -> c_int;
-            fn setiopolicy_np(policy_type: c_int, scope: c_int, policy: c_int) -> c_int;
-        }
-        const IOPOL_TYPE_DISK: c_int = 0;
-        const IOPOL_SCOPE_THREAD: c_int = 1;
-        const IOPOL_THROTTLE: c_int = 3;
-        // SAFETY: setiopolicy_np/getiopolicy_np read integer policy parameters only.
-        let was = unsafe { getiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_THREAD) };
-        if was == -1 {
-            return Err(io::Error::last_os_error());
-        }
-        if unsafe { setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_THREAD, IOPOL_THROTTLE) } == -1 {
-            return Err(io::Error::last_os_error());
-        }
-        let result = f();
-        // SAFETY: restore this thread's original disk policy.
-        let _ = unsafe { setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_THREAD, was) };
-        result
-    }
-
-    /// A new eventfd, count 0, close-on-exec and nonblocking.
-    #[cfg(target_os = "linux")]
-    pub(crate) fn eventfd() -> io::Result<OwnedFd> {
-        rustix::event::eventfd(
-            0,
-            rustix::event::EventfdFlags::CLOEXEC | rustix::event::EventfdFlags::NONBLOCK,
-        )
-        .map(Into::into)
-        .map_err(io::Error::from)
     }
 
     /// A pipe, its read end first, both ends close-on-exec: on Linux at once (`pipe2`), on the

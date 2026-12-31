@@ -15,7 +15,7 @@
 //! makes is checked against it, and nothing here reads past it whatever the file does later. A
 //! file appended to after it is mapped changes nothing seen: the bytes past `len` are not in the
 //! slice. A range starts at its offset rounded down to the page (64 KiB on Windows); the bytes
-//! before it ([`Mapped::slack`]) are mapped but never in the slice.
+//! before it (offset slack) are mapped but never in the slice.
 //!
 //! Another process may still write or cut the file (the store's packs and the image are
 //! blaze's own files, but nothing in the kernel stops another writer). Writing one in place
@@ -34,7 +34,7 @@
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use rustix::mm as sys_io;
-use std::{fmt, fs::File, io, ops::Deref, path::Path, ptr::NonNull, slice};
+use std::{fmt, fs::File, io, ops::Deref, path::Path, ptr::NonNull};
 
 /// The file mapped read-only and shared, whole, as one [`Mapped`] that the last
 /// [`crate::Mapping`] of it unmaps.
@@ -112,6 +112,7 @@ impl MapOptions {
     /// Every page faulted in before the map returns (`MAP_POPULATE` on Linux; elsewhere the
     /// whole is read ahead, without waiting): for a file read whole at once, which then takes
     /// no page fault per page.
+    #[cfg(test)]
     pub(crate) const fn populate(self, populate: bool) -> MapOptions {
         MapOptions { populate, ..self }
     }
@@ -119,6 +120,7 @@ impl MapOptions {
     /// Page-cache huge pages (`MADV_HUGEPAGE`) for a file of 2 MiB or more, on Linux where the
     /// file system makes them: the TLB then covers a pack in hundreds of entries rather than
     /// hundreds of thousands. Nothing elsewhere. On by default.
+    #[cfg(test)]
     pub(crate) const fn huge_pages(self, huge: bool) -> MapOptions {
         #[cfg(target_os = "linux")]
         {
@@ -133,6 +135,7 @@ impl MapOptions {
 
     /// How the mapping will be read (`madvise` on Linux and macOS; on Windows only
     /// [`Advice::WillNeed`] does something, a `PrefetchVirtualMemory`).
+    #[cfg(test)]
     pub(crate) const fn advise(self, advice: Advice) -> MapOptions {
         MapOptions { advice, ..self }
     }
@@ -142,6 +145,7 @@ impl MapOptions {
     /// # Safety
     ///
     /// As [`Mapped::map`].
+    #[cfg(test)]
     pub(crate) unsafe fn open(self, path: &Path) -> io::Result<Mapped> {
         let file = File::open(path)?;
         // SAFETY: the caller's contract, which `map` states.
@@ -261,6 +265,7 @@ impl Mapped {
     /// # Safety
     ///
     /// As [`Mapped::map`].
+    #[cfg(test)]
     pub(crate) unsafe fn open(path: &Path) -> io::Result<Mapped> {
         // SAFETY: the caller's contract.
         unsafe { MapOptions::new().open(path) }
@@ -272,6 +277,7 @@ impl Mapped {
     ///
     /// While the [`Mapped`] lives, nothing writes the bytes below the length the file had when
     /// mapped or truncates it; it may be appended to ([`MapOptions::map`]).
+    #[cfg(test)]
     pub(crate) unsafe fn map(file: &File) -> io::Result<Mapped> {
         // SAFETY: the caller's contract.
         unsafe { MapOptions::new().map(file) }
@@ -287,12 +293,14 @@ impl Mapped {
 
     /// The bytes mapped before the first one shown: how far the range's offset was past the
     /// granularity it was mapped from. 0 for a whole file.
+    #[cfg(test)]
     pub(crate) fn slack(&self) -> usize {
         self.slack
     }
 
     /// Advise the kernel about how this mapping will be accessed (`madvise` on Unix;
     /// `PrefetchVirtualMemory` for [`Advice::WillNeed`] on Windows). No-op on empty mappings.
+    #[cfg(test)]
     pub(crate) fn advise(&self, advice: Advice) -> io::Result<()> {
         if self.len == 0 {
             return Ok(());
@@ -330,53 +338,6 @@ impl Drop for Mapped {
             // SAFETY: the mapping `sys::map` made, of `slack + len` bytes at `base`, unmapped
             // once; the bytes lent by `bytes` borrow `self`, so none outlives it.
             unsafe { sys::unmap(self.base, self.slack + self.len) };
-        }
-    }
-}
-
-/// A file mapped read-write and shared, for [`crate::Effect::MapWrite`]: `len` bytes that are
-/// the file's, written in place, unmapped when dropped. Durable only after a sync of the file
-/// asked once it is dropped (the effect's contract).
-pub struct MappedWrite {
-    base: NonNull<u8>,
-    len: usize,
-}
-
-// SAFETY: the mapping is this value's alone (not `Clone`, the file written by nothing else
-// while it lives, by the effect's contract), so moving it to another thread moves its only
-// writer; the bytes are plain memory.
-unsafe impl Send for MappedWrite {}
-
-impl MappedWrite {
-    pub(crate) fn len(&self) -> usize {
-        self.len
-    }
-
-    pub(crate) fn bytes(&self) -> &[u8] {
-        if self.len == 0 {
-            return &[];
-        }
-        // SAFETY: `base` maps `len` readable bytes while `self` lives.
-        unsafe { slice::from_raw_parts(self.base.as_ptr(), self.len) }
-    }
-
-    pub(crate) fn bytes_mut(&mut self) -> &mut [u8] {
-        if self.len == 0 {
-            return &mut [];
-        }
-        // SAFETY: `base` maps `len` writable bytes while `self` lives, and `&mut self` is the
-        // one borrow of them.
-        unsafe { slice::from_raw_parts_mut(self.base.as_ptr(), self.len) }
-    }
-}
-
-impl Drop for MappedWrite {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        if self.len != 0 {
-            // SAFETY: mapped by `map_write` with this length, unmapped once; the bytes lent by
-            // `bytes_mut` borrow `self`, so none outlives it.
-            unsafe { sys::unmap(self.base, self.len) };
         }
     }
 }
@@ -444,6 +405,7 @@ mod sys {
     /// # Safety
     ///
     /// `at..at + len` is a live read-only shared file mapping.
+    #[cfg(test)]
     pub(super) unsafe fn advise_live(
         at: NonNull<u8>,
         len: usize,

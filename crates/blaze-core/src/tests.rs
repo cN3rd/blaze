@@ -1,31 +1,16 @@
 use crate::{FileName, ok, some};
 
-fn name(it: &str) -> FileName {
-    some(FileName::new(it))
-}
-
 #[test]
-fn file_names_and_joins_validate_the_same_components() {
-    let base = name("base");
-    for (text, why) in [
-        ("file\0suffix", crate::JoinError::Nul),
-        ("/file", crate::JoinError::Absolute),
-        ("dir/../file", crate::JoinError::Parent),
-        ("dir//file", crate::JoinError::EmptyPart),
-        ("dir/./file", crate::JoinError::EmptyPart),
-    ] {
+fn file_names_reject_invalid_components() {
+    for text in ["file\0suffix", "/file", "dir/../file", "dir//file", "dir/./file"] {
         assert!(FileName::new(text).is_none());
-        assert_eq!(base.join_text(text), Err(why));
     }
-    assert_eq!(base.join(&name("dir/file")), Ok(name("base/dir/file")));
+    assert_eq!(some(FileName::new("base/dir/file")).as_str(), "base/dir/file");
     for text in [r"..\file", r"\file", "C:/file", "C:file", "dir/file:stream"] {
         #[cfg(windows)]
-        {
-            assert!(FileName::new(text).is_none());
-            assert_eq!(base.join_text(text), Err(crate::JoinError::WindowsSyntax));
-        }
+        assert!(FileName::new(text).is_none());
         #[cfg(not(windows))]
-        assert_eq!(base.join_text(text), Ok(name(&format!("base/{text}"))));
+        assert_eq!(some(FileName::new(text)).as_str(), text);
     }
 }
 

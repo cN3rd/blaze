@@ -10,7 +10,7 @@
 //! on that world's futex. The DST in `wait/tests.rs` runs these functions against a simulated
 //! futex whose unparks come whole between two of the park's atomics ([`Futex::switch`]), with
 //! a clock that moves and latencies (that a park ends by its deadline, and promptly), and
-//! through the direct driver; both plant a lost wakeup ([`ParkPlant::CheckThenStore`]).
+//! through the direct driver.
 //!
 //! The word is a token, as std's park is: [`unpark`] leaves [`NOTIFIED`], which the next
 //! [`park`] takes and returns at once; a park waits while the word is [`PARKED`]. Only one
@@ -61,17 +61,6 @@ pub(crate) trait Futex {
     fn switch(&self) {}
 }
 
-/// A safeguard of the park the DST removes, to see that it catches the removal.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum ParkPlant {
-    None,
-    /// The park looks for a token, then stores [`PARKED`] over whatever came since, in place
-    /// of one compare-and-swap: an unpark between the look and the store leaves its token
-    /// overwritten and wakes no one, the classic lost wakeup.
-    #[cfg(test)]
-    CheckThenStore,
-}
-
 /// Parks on `word` until an unpark's token (`Ready`) or `deadline` on `clock` (`Deadline`;
 /// forever for `None`). A token left before the park is taken at once.
 pub(crate) fn park<K: Futex, C: Clock>(
@@ -80,7 +69,6 @@ pub(crate) fn park<K: Futex, C: Clock>(
     what: &'static str,
     deadline: Option<Deadline>,
     clock: &C,
-    plant: ParkPlant,
 ) -> Result<Waited<()>, WaitError> {
     kernel.switch();
     if word.compare_exchange(NOTIFIED, EMPTY, Ordering::Acquire, Ordering::Relaxed).is_ok() {
@@ -88,22 +76,13 @@ pub(crate) fn park<K: Futex, C: Clock>(
     }
     kernel.prepare(word);
     kernel.switch();
-    if plant == ParkPlant::None {
-        // The only other state is a token that came since the look above: taken.
-        if word.compare_exchange(EMPTY, PARKED, Ordering::AcqRel, Ordering::Acquire).is_err() {
-            kernel.switch();
-            // Another unpark may have published a second token since the failed
-            // compare. Acquire the release whose token we actually consume.
-            _ = word.swap(EMPTY, Ordering::Acquire);
-            return Ok(Waited::Ready(()));
-        }
-    } else {
-        if word.load(Ordering::Acquire) == NOTIFIED {
-            _ = word.swap(EMPTY, Ordering::Acquire);
-            return Ok(Waited::Ready(()));
-        }
+    // The only other state is a token that came since the look above: taken.
+    if word.compare_exchange(EMPTY, PARKED, Ordering::AcqRel, Ordering::Acquire).is_err() {
         kernel.switch();
-        word.store(PARKED, Ordering::Release);
+        // Another unpark may have published a second token since the failed
+        // compare. Acquire the release whose token we actually consume.
+        _ = word.swap(EMPTY, Ordering::Acquire);
+        return Ok(Waited::Ready(()));
     }
     // A clock or kernel implementation can unwind after registration. Remove
     // our PARKED marker in that case, preserving a concurrent unpark's token.
