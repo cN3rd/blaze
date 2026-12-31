@@ -471,7 +471,6 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst() {
         }
         {
             let id = next_new_id;
-            next_new_id += 1;
             let bytes = big_entry(id);
             codes.put(CodeClass::Program, content_key(id), &bytes).map_err(|e| std::format!("put tail {id}: {e}"))?;
             codes.point(CodeClass::Program, ptr_key(id), content_key(id)).map_err(|e| std::format!("point tail {id}: {e}"))?;
