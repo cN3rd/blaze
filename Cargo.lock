@@ -527,6 +527,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blaze-engine-times"
+version = "0.0.0"
+dependencies = [
+ "blaze-cli-store-ops",
+ "blaze-drive",
+ "blaze-engine",
+]
+
+[[package]]
 name = "blaze-expand"
 version = "0.0.0"
 dependencies = [
@@ -1068,6 +1077,7 @@ dependencies = [
  "blaze-driver",
  "blaze-emit",
  "blaze-engine",
+ "blaze-engine-times",
  "blaze-expand",
  "blaze-export",
  "blaze-fetch",

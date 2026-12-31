@@ -1,0 +1,17 @@
+[package]
+name = "blaze-engine-times"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+blaze-cli-store-ops.workspace = true
+blaze-drive.workspace = true
+blaze-engine.workspace = true
+
+[lints]
+workspace = true

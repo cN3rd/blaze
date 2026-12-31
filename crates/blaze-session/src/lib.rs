@@ -52,7 +52,7 @@ mod proc_env_pkg_meta_tests;
 mod proc_env_unknown_tests;
 pub(crate) use blaze_cli_store_ops::{store_consts, util};
 pub(crate) use blaze_compile_stats as compile_stats;
-pub(crate) mod engine_times;
+pub(crate) use blaze_engine_times as engine_times;
 pub(crate) mod failure;
 mod fast_run_core;
 pub(crate) mod jit_progress;

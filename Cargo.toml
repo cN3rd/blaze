@@ -218,6 +218,7 @@ const-hex = { version = "1.20.0", default-features = false, features = ["alloc",
 blaze-ids = { path = "crates/blaze-ids", features = ["serde", "roots"] }
 indicatif = { version = "0.18", default-features = false }
 blaze-compile-stats = { path = "crates/blaze-compile-stats" }
+blaze-engine-times = { path = "crates/blaze-engine-times" }
 blaze-grant-spec = { path = "crates/blaze-grant-spec" }
 blaze-test-args = { path = "crates/blaze-test-args" }
 blaze-keyed = { path = "crates/blaze-keyed" }
