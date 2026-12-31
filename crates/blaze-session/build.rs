@@ -28,12 +28,8 @@ fn emit() -> Result<(), StageGraphError> {
     let mut out = io::stdout().lock();
     out.write_all(b"cargo:rustc-env=BLAZE_STAGE_SCHEMA=1\n")?;
     for (spec, digest) in outputs.digests {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut hex = [0u8; 64];
-        for (digits, byte) in hex.chunks_exact_mut(2).zip(digest) {
-            digits[0] = HEX[usize::from(byte >> 4)];
-            digits[1] = HEX[usize::from(byte & 0x0f)];
-        }
+        const_hex::encode_to_slice(digest, &mut hex).expect("32 bytes take 64 hex digits");
         out.write_all(b"cargo:rustc-env=")?;
         out.write_all(spec.env_var.as_bytes())?;
         out.write_all(b"=")?;

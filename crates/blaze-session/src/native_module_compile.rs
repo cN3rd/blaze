@@ -1659,16 +1659,7 @@ pub(crate) struct Hex64([u8; 64]);
 impl Hex64 {
     pub(crate) fn from_bytes(bytes: [u8; 32]) -> Self {
         let mut out = [0u8; 64];
-        for (i, byte) in bytes.iter().enumerate() {
-            let hi = byte >> 4;
-            let lo = byte & 15;
-            if let Some(slot) = out.get_mut(2 * i) {
-                *slot = if hi < 10 { b'0' + hi } else { b'a' + (hi - 10) };
-            }
-            if let Some(slot) = out.get_mut(2 * i + 1) {
-                *slot = if lo < 10 { b'0' + lo } else { b'a' + (lo - 10) };
-            }
-        }
+        const_hex::encode_to_slice(bytes, &mut out).expect("32 bytes take 64 hex digits");
         Self(out)
     }
 
@@ -1688,21 +1679,7 @@ impl Hex64 {
     /// Decodes this 64-hex digest back into its 32-byte [`ContentId`] representation (zero hash
     /// domains, zero allocations, injective for all valid lowercase hex digests).
     pub(crate) fn to_content_id(self) -> ContentId {
-        const fn nibble(b: u8) -> u8 {
-            match b {
-                b'0'..=b'9' => b - b'0',
-                b'a'..=b'f' => b - b'a' + 10,
-                b'A'..=b'F' => b - b'A' + 10,
-                _ => 0,
-            }
-        }
-        let mut out = [0u8; 32];
-        for (dst, pair) in out.iter_mut().zip(self.0.chunks_exact(2)) {
-            if let [hi, lo] = *pair {
-                *dst = (nibble(hi) << 4) | nibble(lo);
-            }
-        }
-        ContentId(out)
+        ContentId(const_hex::decode_to_array::<_, 32>(self.0).expect("validated hex digest"))
     }
 }
 

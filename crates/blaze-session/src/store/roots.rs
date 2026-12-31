@@ -219,17 +219,7 @@ impl fmt::Display for RootError {
                 f.write_str("` of ")?;
                 f.write_str(class)?;
                 f.write_str(" names missing record ")?;
-                const HEX: [u8; 16] = *b"0123456789abcdef";
-                let mut hex = [0u8; 16];
-                for (pair, &b) in hex.chunks_exact_mut(2).zip(key.0.0.iter()) {
-                    if let [hi, lo] = pair {
-                        *hi = HEX.get(usize::from(b >> 4)).copied().unwrap_or(b'?');
-                        *lo = HEX.get(usize::from(b & 0x0f)).copied().unwrap_or(b'?');
-                    }
-                }
-                if let Ok(s) = core::str::from_utf8(&hex) {
-                    f.write_str(s)?;
-                }
+                write!(f, "{}", const_hex::display(&key.0.0))?;
                 f.write_str(" (absent from the store)")
             }
             RootError::NotIndexed { class, root, key, tag } => {

@@ -230,12 +230,9 @@ impl core::str::FromStr for Digest {
 /// `N / 2` bytes (a digest's length), so it always fits.
 pub(crate) fn hex_inline<const N: usize>(bytes: &[u8]) -> ArrayString<N> {
     let mut out = ArrayString::new();
-    for &byte in bytes {
-        out.try_push_str(
-            const_hex::encode_to_str([byte], &mut [0; 2]).expect("one byte takes two hex digits"),
-        )
+    let mut digits = [0; N];
+    out.try_push_str(const_hex::encode_to_str(bytes, &mut digits).expect("digest hex fits"))
         .expect("digest hex fits");
-    }
     out
 }
 

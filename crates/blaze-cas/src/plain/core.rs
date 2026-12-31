@@ -20411,15 +20411,7 @@ fn lost_orphan() -> String {
 
 /// Formats `id` as 16 lowercase hex ASCII bytes into `dst` with zero allocations.
 fn write_hex_u64(id: u64, dst: &mut [u8; 16]) {
-    const fn hex(n: u8) -> u8 {
-        if n < 10 { b'0' + n } else { b'a' + (n - 10) }
-    }
-    for (chunk, byte) in dst.chunks_exact_mut(2).zip(id.to_be_bytes()) {
-        if let [hi, lo] = chunk {
-            *hi = hex(byte >> 4);
-            *lo = hex(byte & 0x0f);
-        }
-    }
+    const_hex::encode_to_slice(id.to_be_bytes(), dst).expect("eight bytes take 16 hex digits");
 }
 
 /// Whether `cur_roots` contains any root live at `flip_now_ns` that was NOT already live with the

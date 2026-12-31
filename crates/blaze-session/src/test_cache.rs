@@ -1256,19 +1256,13 @@ impl CheckoutHash {
 /// Formats the logical per-checkout head name `test.head.<checkout_hash>.<suite_id>`.
 #[cfg_attr(not(test), allow(dead_code, reason = "diagnostic and cache-naming helper"))]
 pub(crate) fn suite_head_name(checkout: CheckoutHash, suite: ContentId) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
     {
         let mut out = String::with_capacity(10 + 64 + 1 + 64);
         out.push_str("test.head.");
-        for byte in checkout.0.0 {
-            out.push(char::from(HEX[usize::from(byte >> 4)]));
-            out.push(char::from(HEX[usize::from(byte & 15)]));
-        }
+        use std::fmt::Write as _;
+        write!(out, "{}", const_hex::display(&checkout.0.0)).expect("writing to String");
         out.push('.');
-        for byte in suite.0 {
-            out.push(char::from(HEX[usize::from(byte >> 4)]));
-            out.push(char::from(HEX[usize::from(byte & 15)]));
-        }
+        write!(out, "{}", const_hex::display(&suite.0)).expect("writing to String");
         out
     }
 }

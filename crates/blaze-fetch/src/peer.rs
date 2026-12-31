@@ -276,28 +276,13 @@ pub fn format_crate_url(peer: SocketAddr, sha256: &[u8; 32], out: &mut String) {
                 if i > 0 {
                     write!(out, "{}", ":").expect("writing formatted text");
                 }
-                write_hex_u16(*seg, out);
+                write!(out, "{seg:x}").expect("writing formatted text");
             }
             write!(out, "{}{}", "]:", v6.port()).expect("writing formatted text");
         }
     }
     write!(out, "{}{}", CRATE_ROUTE_PREFIX, const_hex::display(sha256))
         .expect("writing formatted text");
-}
-
-fn write_hex_u16(value: u16, out: &mut String) {
-    let mut started = false;
-    for shift in [12u8, 8, 4, 0] {
-        let nibble = u8::try_from((value >> shift) & 0xf).unwrap_or(0);
-        if nibble != 0 || started || shift == 0 {
-            started = true;
-            let byte = if nibble < 10 { b'0' + nibble } else { b'a' + (nibble - 10) };
-            let ch = [byte];
-            if let Ok(s) = core::str::from_utf8(&ch) {
-                write!(out, "{}", s).expect("writing formatted text");
-            }
-        }
-    }
 }
 
 /// Outcome of parsing an incoming HTTP/1.x request head on a peer server connection.

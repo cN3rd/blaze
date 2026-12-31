@@ -85,16 +85,7 @@ fn next_sysroot_stage_seq() -> usize {
 /// Encodes a 32-byte digest into a stack-allocated 64-byte lowercase ASCII hex array.
 pub(crate) fn hex_bytes_buf(bytes: &[u8; 32]) -> [u8; 64] {
     let mut out = [0u8; 64];
-    for (i, byte) in bytes.iter().enumerate() {
-        let hi = byte >> 4;
-        let lo = byte & 15;
-        if let Some(slot) = out.get_mut(2 * i) {
-            *slot = if hi < 10 { b'0' + hi } else { b'a' + (hi - 10) };
-        }
-        if let Some(slot) = out.get_mut(2 * i + 1) {
-            *slot = if lo < 10 { b'0' + lo } else { b'a' + (lo - 10) };
-        }
-    }
+    const_hex::encode_to_slice(bytes, &mut out).expect("32 bytes take 64 hex digits");
     out
 }
 

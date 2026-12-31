@@ -198,5 +198,8 @@ flate2.workspace = true
 # world_run.rs: a program's LIR run on the reference evaluator, with fuel.
 blaze-lir = { workspace = true, features = ["eval"] }
 
+[build-dependencies]
+const-hex.workspace = true
+
 [lints]
 workspace = true
