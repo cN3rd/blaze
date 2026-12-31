@@ -614,6 +614,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blaze-grant-spec"
+version = "0.0.0"
+dependencies = [
+ "arrayvec",
+ "foldhash",
+ "indexmap",
+]
+
+[[package]]
 name = "blaze-ids"
 version = "0.0.0"
 dependencies = [
@@ -1053,6 +1062,7 @@ dependencies = [
  "blaze-export",
  "blaze-fetch",
  "blaze-format",
+ "blaze-grant-spec",
  "blaze-ids",
  "blaze-json-check",
  "blaze-keyed",

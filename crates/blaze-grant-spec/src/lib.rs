@@ -28,7 +28,7 @@ use std::string::String;
 #[path = "../../../toolchain/library-overlay/std/src/sys/provider/grants_wire.rs"]
 pub(crate) mod wire;
 
-pub(crate) use wire::{GrantToken, VAR};
+pub use wire::{GrantToken, VAR};
 
 /// Maximum byte size of a JSON grants specification read from a file or stdin (1 MiB).
 pub(crate) const MAX_SPEC_BYTES: usize = 1024 * 1024;
@@ -64,7 +64,7 @@ pub(crate) enum GrantsInput<'a> {
 ///
 /// A freshly created [`GrantSpec::new`] represents deny-all (`"1:"`).
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct GrantSpec {
+pub struct GrantSpec {
     /// Unrestricted host capability grant (`"all": true` / `--grant all`).
     pub(crate) all: bool,
     /// Policy flag permitting `unsafe` code (`"allow_unsafe": true`).
@@ -273,7 +273,7 @@ where
 impl GrantSpec {
     /// Creates an empty (deny-all) grant specification.
     #[inline]
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         GrantSpec {
             all: false,
             allow_unsafe: false,
@@ -304,7 +304,7 @@ impl GrantSpec {
     /// - `env`, `env=<KEY>`, `env=<PREFIX>*`, `env-write`
     /// - `proc`, `proc=<prog>`
     /// - `time`, `time=<u64>`
-    pub(crate) fn parse_shorthand(&mut self, raw: &str) -> Result<(), GrantSpecError> {
+    pub fn parse_shorthand(&mut self, raw: &str) -> Result<(), GrantSpecError> {
         if raw.is_empty() {
             return Err(GrantSpecError::UnknownShorthand { got: ArrayString::new() });
         }
@@ -391,7 +391,7 @@ impl GrantSpec {
     ///
     /// Returns [`GrantSpecError::Alloc`] on allocation failure or [`GrantSpecError::LimitExceeded`]
     /// if a list exceeds [`MAX_ARRAY_ITEMS`].
-    pub(crate) fn try_merge(&mut self, other: &GrantSpec) -> Result<(), GrantSpecError> {
+    pub fn try_merge(&mut self, other: &GrantSpec) -> Result<(), GrantSpecError> {
         self.fs_ro.extend_unique(&other.fs_ro, MAX_ARRAY_ITEMS)?;
         self.fs_rw.extend_unique(&other.fs_rw, MAX_ARRAY_ITEMS)?;
         self.fs_wo.extend_unique(&other.fs_wo, MAX_ARRAY_ITEMS)?;
@@ -423,7 +423,7 @@ impl GrantSpec {
     ///   `env` (`env` / `env=<KEY|PREFIX*>` / `env-write`),
     ///   `proc` (`proc` / `proc=<prog>`),
     ///   `time` (`time` / `time=<secs>`).
-    pub(crate) fn encode_wire(&self) -> Result<String, GrantSpecError> {
+    pub fn encode_wire(&self) -> Result<String, GrantSpecError> {
         // Validate every entry up front — even when a broader flag like `all` or `fs_all_rw`
         // subsumes it — so direct struct mutations can never smuggle wire-injection bytes.
         for path in self.fs_ro.iter() {
@@ -1583,13 +1583,13 @@ fn line_col(src: &str, offset: usize) -> (usize, usize) {
 // Bounded helpers
 // ---------------------------------------------------------------------------
 
-pub(crate) struct TryStringWriter<'w> {
+pub struct TryStringWriter<'w> {
     out: &'w mut String,
     oom: bool,
 }
 
 impl<'w> TryStringWriter<'w> {
-    pub(crate) fn new(out: &'w mut String) -> Self {
+    pub fn new(out: &'w mut String) -> Self {
         Self { out, oom: false }
     }
 }
@@ -2074,7 +2074,7 @@ mod tests {
 
 /// Thin OS-edge helper: loads a `--grants` argument from inline JSON, `@path.json`, or `@-` stdin
 /// with a strict [`MAX_SPEC_BYTES`] cap.
-pub(crate) fn load_grants_spec(raw: &str) -> Result<GrantSpec, GrantSpecError> {
+pub fn load_grants_spec(raw: &str) -> Result<GrantSpec, GrantSpecError> {
     match classify_grants_input(raw)? {
         GrantsInput::InlineJson(json) => parse_grants_json(json),
         GrantsInput::FilePath(path) => {

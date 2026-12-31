@@ -15,6 +15,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+blaze-grant-spec.workspace = true
 arrayvec.workspace = true
 bytemuck = "1"
 crossbeam-utils = "0.8"
