@@ -31,9 +31,6 @@ use alloc::collections::TryReserveError;
 
 use alloc::vec::Vec as CapVec;
 
-/// The most writes a tail holds before it is sealed on its own (rule 18): a place is a `u32`.
-pub const TAIL_CAP: usize = 0xffff_ffff;
-
 /// Tail buffer capacity retained after a seal (bytes): larger tails are released back to the
 /// allocator so a single heavy phase does not pin megabytes of idle scratch for the whole request.
 const TAIL_RETAIN_BYTES: usize = 64 * 1024;
@@ -189,42 +186,6 @@ impl<K: Ord + Copy, V: Copy> Runs<K, V> {
             }
         }
         None
-    }
-
-    /// Every entry whose key `place` puts in the range (`Equal`; `Less`: before it, `Greater`:
-    /// after it), with its age: a larger age is a newer write. `place` is monotone over `K`'s
-    /// order, so the range is one stretch of each run, found by halving. An entry of the tail is
-    /// newer than every run's; the tail is walked whole, so a caller seals before asking.
-    pub fn each_in(&self, place: impl Fn(&K) -> Ordering, mut each: impl FnMut(&K, &V, u64)) {
-        for (age, run) in (0u64..).zip(self.runs.iter()) {
-            let from = run.partition_point(|entry| place(&entry.0) == Ordering::Less);
-            for entry in run.iter().skip(from) {
-                if place(&entry.0) != Ordering::Equal {
-                    break;
-                }
-                each(&entry.0, &entry.1, age);
-            }
-        }
-        let base = u64::try_from(self.runs.len()).unwrap_or(u64::MAX).saturating_add(1);
-        for entry in self.tail.iter() {
-            if place(&entry.0) == Ordering::Equal {
-                each(&entry.0, &entry.2, base.saturating_add(u64::from(entry.1)));
-            }
-        }
-    }
-
-    /// The whole table as one sorted column, each key once with its newest value: the request's
-    /// end, which reads it once.
-    pub fn into_sorted(mut self) -> Result<CapVec<(K, V)>, TryReserveError> {
-        self.seal()?;
-
-        let Some(newest) = self.runs.pop() else { return Ok(CapVec::new()) };
-        let mut run = newest;
-        while let Some(older) = self.runs.pop() {
-            let older = older;
-            run = merged(&older, &run)?;
-        }
-        Ok(run)
     }
 
     /// What the table holds and has cost so far.

@@ -795,6 +795,7 @@ impl KindTable {
     }
 
     /// Whether a task of `kind`, merged, may grow tasks at `stage` or a stage preceding `stage`.
+    #[cfg(test)]
     pub fn grows_by(&self, kind: Kind, stage: Stage) -> bool {
         self.of(kind)
             .and_then(|facts| facts.grows_into)

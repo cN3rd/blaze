@@ -2271,22 +2271,6 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         self.select(stage, true, &mut |_, name, unsettled| ready(name, unsettled))
     }
 
-    /// Forward-wake consumers whose producer edges the driver has sealed. Prefer a ready
-    /// body over another head batch so an unrelated head wave cannot hold up the body.
-    pub fn next_consumer_phase(
-        &mut self,
-        ready: &mut dyn FnMut(Stage, Name, &dyn Fn(Name) -> bool) -> bool,
-    ) -> Result<Option<Phase>, EngineError> {
-        for stage in [Stage::Bodies, Stage::Heads] {
-            if let Some(phase) =
-                self.next_phase_in(stage, &mut |name, unsettled| ready(stage, name, unsettled))?
-            {
-                return Ok(Some(phase));
-            }
-        }
-        Ok(None)
-    }
-
     fn unsettled(&self, name: Name) -> bool {
         self.in_flight(name) || self.pending.values().any(|names| names.contains(&name))
     }
@@ -2477,6 +2461,7 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     }
 
     /// Number of tasks of this phase in the input edit, including standing tasks.
+    #[cfg(test)]
     pub fn edited_phase_size(&self, phase: Phase) -> u32 {
         self.edit_counts.get(&phase).copied().unwrap_or(0)
     }

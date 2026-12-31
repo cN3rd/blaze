@@ -818,19 +818,6 @@ impl<'b> StoredRow<'b> {
         StoredBloomRuns { chunks: self.bloom_runs.chunks_exact(BLOOM_RUN_V7) }
     }
 
-    /// Binary-searches `bloom_runs` for `read_idx`.
-    pub fn bloom_at(&self, read_idx: u16) -> Option<ModBloom> {
-        let count = self.bloom_runs.len() / BLOOM_RUN_V7;
-        let (found, _) = crate::search(count, |i| {
-            let off = i.saturating_mul(BLOOM_RUN_V7);
-            u16_le(self.bloom_runs.get(off..).unwrap_or(&[])).cmp(&read_idx)
-        });
-        found.map(|i| {
-            let off = i.saturating_mul(BLOOM_RUN_V7).saturating_add(2);
-            ModBloom(u128_le(self.bloom_runs.get(off..).unwrap_or(&[])))
-        })
-    }
-
     /// Searches a compact generation-checked row's canonically sorted reads for `wanted`.
     /// Returns `(read_position, comparisons)`.
     pub fn read_of_gen(&self, wanted: &CellId, tasks: &TaskTable) -> (Option<usize>, u32) {
@@ -1386,18 +1373,6 @@ impl<'b> VerifiedPage<'b> {
     #[inline]
     pub fn is_gen_reads(&self) -> bool {
         (self.page_flags & (PAGE_FLAG_GEN_READS | PAGE_FLAG_GLOBAL_CELLS_DELTA)) != 0
-    }
-
-    /// Number of entries in this page's per-page `names_dict` (`0` for compact pages).
-    #[inline]
-    pub fn names_dict_len(&self) -> usize {
-        self.dicts.names_count()
-    }
-
-    /// Number of entries in this page's per-page `cells_dict` (`0` for compact `BEP9` pages).
-    #[inline]
-    pub fn cells_dict_len(&self) -> usize {
-        self.dicts.cells_count()
     }
 
     pub(super) fn dicts(&self) -> PageDicts<'b> {
@@ -2285,34 +2260,6 @@ impl<'b> VerifiedPage<'b> {
         Ok(row.define_of(target_cell).map(|digest| (digest, row.facts.serial)))
     }
 
-    /// Look up a single defined cell digest on `wanted`'s row.
-    pub fn row_define_of_with_tasks(
-        &self,
-        wanted: Name,
-        target_cell: Cell,
-        tasks: Option<&TaskTable>,
-    ) -> Option<ContentId> {
-        self.try_row_define_of_with_tasks(wanted, target_cell, tasks)
-            .unwrap_or(None)
-            .map(|pair| pair.0)
-    }
-
-    /// Search a generation-checked row and return its serial, match position and comparisons.
-    pub fn row_read_of_gen_with_tasks(
-        &self,
-        wanted: Name,
-        target: &CellId,
-        tasks: Option<&TaskTable>,
-    ) -> Option<(Gen, Option<usize>, u32)> {
-        if !self.is_gen_reads() {
-            return None;
-        }
-        let tasks = tasks?;
-        let row = self.row_with_tasks(wanted, tasks)?;
-        let (pos, compared) = row.read_of_gen(target, tasks);
-        Some((row.facts.serial, pos, compared))
-    }
-
     pub fn cell(&self, wanted: &CellId) -> Option<(ContentId, Gen)> {
         self.cell_value(self.find_cell(CELLS, wanted)?)
     }
@@ -2345,12 +2292,6 @@ impl<'b> VerifiedPage<'b> {
 
     pub fn owed_cell(&self, wanted: &CellId) -> Option<Gen> {
         serial(self.find_cell(OWED_CELLS, wanted)?.get(IDX..)?)
-    }
-
-    /// Looks up `wanted`'s owed cell generation on either a compact `TaskTable` or self-contained `BEP9` page.
-    pub fn owed_cell_with_tasks(&self, wanted: &CellId, tasks: &TaskTable) -> Option<Gen> {
-        let t = if self.is_compact() { Some(tasks) } else { None };
-        serial(self.find_cell_with_tasks(OWED_CELLS, wanted, t)?.get(IDX..)?)
     }
 
     fn decode_plan(
@@ -2647,13 +2588,6 @@ impl<'b> VerifiedPage<'b> {
             };
             (member, standing)
         })
-    }
-
-    /// Number of stored file-plan member entries for `wanted` on either a compact `TaskTable`
-    /// or self-contained `BEP9` page.
-    pub fn file_members_len_with_tasks(&self, wanted: Name, tasks: Option<&TaskTable>) -> usize {
-        let t = if self.is_compact() { tasks } else { None };
-        self.file_members_with_tasks(wanted, t).len() / FILE_MEMBER_V7
     }
 
     /// O(1) when this page has no `FILES` entries, otherwise O(log F) check for whether `wanted`

@@ -823,6 +823,7 @@ impl TaskTable {
     }
 
     /// Sets the planted bug mode (tests only).
+    #[cfg(test)]
     pub fn set_plant(&mut self, plant: TaskTablePlant) {
         self.plant = plant;
     }
@@ -1649,12 +1650,14 @@ impl TaskTable {
 
     /// Number of tasks indexed in the zero-hash-table sorted base prefix (diagnostics & tests).
     #[inline]
+    #[cfg(test)]
     pub fn sorted_task_prefix_len(&self) -> usize {
         crate::pages::bep7::sat_usize(self.sorted_tasks)
     }
 
     /// Number of cells indexed in the zero-hash-table sorted base prefix (diagnostics & tests).
     #[inline]
+    #[cfg(test)]
     pub fn sorted_cell_prefix_len(&self) -> usize {
         crate::pages::bep7::sat_usize(self.sorted_cells)
     }
@@ -1676,19 +1679,9 @@ impl TaskTable {
         self.chunks.as_slice()
     }
 
-    /// Iterates every live `(TaskId, Name)` in ascending `TaskId` order.
-    pub fn iter_live(&self) -> impl Iterator<Item = (TaskId, Name)> + '_ {
-        self.chunks.iter().take(self.task_chunks_len).enumerate().flat_map(|(c_idx, chunk)| {
-            (0..chunk.names.len()).filter_map(move |slot| {
-                let name = chunk.get(slot)?;
-                let id = TaskId::from_parts(c_idx, slot)?;
-                Some((id, name))
-            })
-        })
-    }
-
     /// Encodes ONLY dirty chunks (those modified since load or last encode), returning the full
     /// list of chunk keys (in chunk-index order) plus the `(Key, bytes)` puts for dirty chunks.
+    #[cfg(test)]
     pub fn encode_dirty(&mut self) -> Result<(SVec<Key>, SVec<(Key, SVec<u8>)>), PagesError> {
         let (keys, puts) = self.stage_dirty()?;
         // stage_dirty emits exactly one key per chunk with no intervening edit.
