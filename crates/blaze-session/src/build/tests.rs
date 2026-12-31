@@ -3259,7 +3259,6 @@ fn run_export_walk_concurrent_gc_dst() {
         // 2. Concurrent GC runs mid-walk and sweeps the unrooted warm segment!
         {
             let lent_gc = open_reached(&sim, boot, nonce)?;
-            nonce += 1;
             let _ = dst_result(lent_gc.compact_foreground(32), "mid-walk gc 1")?;
         }
 
