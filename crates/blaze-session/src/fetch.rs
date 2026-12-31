@@ -1520,7 +1520,12 @@ mod net {
         use std::io::Read as _;
         use std::process::{Command, Stdio};
         let quiet = |command: &mut Command| -> std::io::Result<std::process::ExitStatus> {
-            command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
+            command
+                .env_remove("BLAZE_TRACE")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
         };
         if !cache.join("HEAD").exists() {
             std::fs::create_dir_all(cache).map_err(|_| NetFailure::Refused)?;
@@ -1554,6 +1559,7 @@ mod net {
         }
         // `--git-dir` names the bare cache explicitly (`safe.bareRepository=explicit` refuses `-C`).
         let mut child = Command::new("git")
+            .env_remove("BLAZE_TRACE")
             .arg("--git-dir")
             .arg(cache)
             .args(["archive", "--format=tar", commit])

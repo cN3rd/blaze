@@ -6585,7 +6585,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
     vars.extend(
         command_env
             .iter()
-            .filter(|(key, _)| key != crate::grant_spec::VAR)
+            .filter(|(key, _)| key != crate::grant_spec::VAR && key != "BLAZE_TRACE")
             .map(|(key, value)| (key.as_str(), value.as_str())),
     );
     if let Some(wire) = grants_wire {

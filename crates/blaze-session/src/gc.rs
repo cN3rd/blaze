@@ -486,6 +486,7 @@ impl BgGc {
                 let mut command = std::process::Command::new(exe);
                 command
                     .args(BG_GC_ARGS)
+                    .env_remove("BLAZE_TRACE")
                     .env(home_env_key, home_env_val.as_str())
                     .current_dir(home_env_val.as_str())
                     .stdin(std::process::Stdio::null())

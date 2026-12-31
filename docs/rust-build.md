@@ -34,5 +34,5 @@ Development scripts live in the `xtask` crate and run through a Cargo alias:
 
 Set `BLAZE_TRACE=trace.json` when running `blaze check` to write per-task
 Chrome/Perfetto JSON spans. `--stats` still reports the phase summary without
-the former slowest-task and top-compiled-function tables. A nested Blaze process
-does not overwrite a trace file held by its parent.
+the former slowest-task and top-compiled-function tables. Child processes do not
+inherit the trace setting.

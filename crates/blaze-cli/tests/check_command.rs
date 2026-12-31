@@ -163,24 +163,27 @@ fn trace_file_is_chrome_json_and_bad_path_is_reported() {
     let events: serde_json::Value = serde_json::from_slice(&data).expect("valid Chrome trace");
     assert!(events.is_array(), "Chrome trace is an event array");
     assert!(ran.status.success(), "{ran:?}");
-    let locked = std::fs::OpenOptions::new().write(true).open(&trace).expect("reopen trace");
-    locked.try_lock().expect("lock trace");
-    let nested = Command::new(env!("CARGO_BIN_EXE_blaze"))
-        .args(["toolchain"])
-        .env("BLAZE_TRACE", &trace)
-        .output()
-        .expect("nested blaze starts");
-    assert!(nested.status.success(), "{nested:?}");
-    assert_eq!(std::fs::read(&trace).expect("trace retained"), data);
-    drop(locked);
-    let child = Command::new(env!("CARGO_BIN_EXE_blaze"))
-        .args(["toolchain"])
-        .env("BLAZE_TRACE", &trace)
-        .env("BLAZE_TRACE_OWNER_PID", std::process::id().to_string())
-        .output()
-        .expect("nested blaze starts");
-    assert!(child.status.success(), "{child:?}");
-    assert_eq!(std::fs::read(&trace).expect("parent trace retained"), data);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tool = base.path().join("blaze-trace-child");
+        write(&tool, "#!/bin/sh\nprintf '%s\\n' \"${BLAZE_TRACE-unset}\"\n");
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        let child_trace = base.path().join("child.json");
+        let child = Command::new(env!("CARGO_BIN_EXE_blaze"))
+            .arg("trace-child")
+            .env("PATH", base.path())
+            .env("BLAZE_TRACE", &child_trace)
+            .output()
+            .expect("launch external child");
+        assert!(child.status.success(), "{child:?}");
+        assert_eq!(child.stdout, b"unset\n");
+        let child_events: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(child_trace).expect("child trace"))
+                .expect("valid trace with a child");
+        assert!(child_events.is_array());
+    }
     let invalid = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .args(["toolchain"])
         .env("BLAZE_TRACE", base.path().join("missing/trace.json"))

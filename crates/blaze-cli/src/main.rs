@@ -612,29 +612,8 @@ fn start_trace() -> Result<Option<blaze_session::TraceGuard>, String> {
     let Some(path) = std::env::var_os("BLAZE_TRACE").filter(|path| !path.is_empty()) else {
         return Ok(None);
     };
-    const OWNER: &str = "BLAZE_TRACE_OWNER_PID";
-    let pid = std::process::id().to_string();
-    if std::env::var_os(OWNER).is_some_and(|owner| owner != pid.as_str()) {
-        return Ok(None);
-    }
-    // SAFETY: CLI setup is single-threaded before tracing and compiler workers start.
-    unsafe { std::env::set_var(OWNER, &pid) };
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .open(&path)
+    let file = std::fs::File::create(&path)
         .map_err(|error| format!("trace {}: {error}", std::path::Path::new(&path).display()))?;
-    match file.try_lock() {
-        Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
-        Err(std::fs::TryLockError::Error(error)) => {
-            return Err(format!(
-                "locking trace {}: {error}",
-                std::path::Path::new(&path).display()
-            ));
-        }
-    }
-    file.set_len(0).map_err(|error| format!("truncating trace: {error}"))?;
     blaze_session::install_trace(file).map(Some)
 }
 
@@ -749,6 +728,7 @@ fn external_command(words: &[std::ffi::OsString]) -> u8 {
     };
     match Command::new(executable_path.as_str())
         .args(&words[1..])
+        .env_remove("BLAZE_TRACE")
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())

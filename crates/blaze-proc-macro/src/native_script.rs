@@ -103,7 +103,11 @@ fn run_captured_with(
         use std::os::unix::process::CommandExt as _;
         command.process_group(0);
     }
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .env_remove("BLAZE_TRACE")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = command.spawn().map_err(CaptureError::Io)?;
     drop(prepared);
     let read = |pipe: Box<dyn std::io::Read + Send>, most: usize| {

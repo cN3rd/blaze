@@ -784,7 +784,7 @@ pub(crate) fn launch_env<'e>(
         "BLAZE_LAUNCH_EXPLORE",
     ];
     for (name, value) in env {
-        if !OURS.contains(&name) {
+        if !OURS.contains(&name) && name != "BLAZE_TRACE" {
             out.push((name, value));
         }
     }

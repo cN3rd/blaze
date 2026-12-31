@@ -23,6 +23,19 @@ use blaze_ladder::run::special::EntryLine;
 use blaze_tier::record::{self, BasicDeclares, Emitted, Reloc, RelocKind};
 use std::string::String as CapString;
 
+#[test]
+fn launcher_does_not_pass_trace_to_user_program() {
+    let mut vars = Vec::new();
+    super::launch_env(
+        [("BLAZE_TRACE", "trace.json"), ("USER_CHOICE", "kept")].into_iter(),
+        "store",
+        "entry",
+        &mut vars,
+    );
+    assert!(!vars.iter().any(|(key, _)| *key == "BLAZE_TRACE"));
+    assert!(vars.contains(&("USER_CHOICE", "kept")));
+}
+
 use super::{
     BodyIds, Builder, Built, ByHash, COLD_DEPTH2_MAX_TEXT_BYTES, COLD_PREFETCH_FANOUT,
     COLD_SPEC_MAX_TEXT_BYTES, CapVec, CodeBuilder, CodeKey, CodeRefusal, CodeStore, CodeSymbol,
