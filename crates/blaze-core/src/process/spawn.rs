@@ -15,7 +15,7 @@
 //! error; never another path, never a copy of the file.
 
 use std::{
-    ffi::{CStr, OsStr, OsString},
+    ffi::{OsStr, OsString},
     io,
     os::{
         fd::{OwnedFd, RawFd},

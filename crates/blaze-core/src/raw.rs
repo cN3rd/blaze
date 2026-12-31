@@ -88,30 +88,18 @@ pub(crate) use unix::{
     FrameworkImage, attrs_bulk, chmod_no_follow, fclonefileat, footprint, no_cache, touch,
     wait_exited,
 };
-#[cfg(unix)]
-#[cfg(all(test, unix))] pub(crate) use unix::INTERRUPTS_MOST;
 #[cfg(target_os = "macos")]
 pub(crate) use unix::has_exited;
-#[cfg(all(test, unix))] pub(crate) use unix::nofile;
 #[cfg(all(test, unix))] pub(crate) use unix::open_dir;
 #[cfg(all(test, unix))] pub(crate) use unix::poll;
-#[cfg(all(test, unix))] pub(crate) use unix::preadv;
 #[cfg(all(test, unix))] pub(crate) use unix::read;
 #[cfg(all(test, unix))] pub(crate) use unix::stat_at;
-#[cfg(all(test, unix))] pub(crate) use unix::timespec;
-#[cfg(all(test, unix))] pub(crate) use unix::utimens;
 #[cfg(all(test, unix))] pub(crate) use unix::write;
 pub(crate) use unix::{
     euid, kill, pipe, retry_intr, retry_io, set_nonblocking,
 };
 #[cfg(target_os = "linux")]
-#[cfg(all(test, target_os = "linux"))] pub(crate) use unix::eventfd;
-#[cfg(all(test, target_os = "linux"))] pub(crate) use unix::ficlone;
-#[cfg(target_os = "linux")]
 pub(crate) use unix::uname;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))] pub(crate) use unix::idle_io;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))] pub(crate) use unix::statfs;
 pub(crate) use unix::{own_footprint};
 
 #[cfg(unix)]
