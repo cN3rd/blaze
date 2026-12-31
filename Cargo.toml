@@ -215,6 +215,7 @@ blaze-flow = { path = "crates/blaze-flow" }
 blaze-format = { path = "crates/blaze-format" }
 glob = "0.3.4"
 globset = "0.4.22"
+path-clean = "1"
 const-hex = { version = "1.20.0", default-features = false, features = ["alloc", "core-error"] }
 blaze-ids = { path = "crates/blaze-ids", features = ["serde", "roots"] }
 indicatif = { version = "0.18", default-features = false }

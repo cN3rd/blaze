@@ -195,33 +195,21 @@ pub fn normalize_path_with_root(path: &str, workspace: Option<&str>) -> String {
 
 /// Lexical comparison key only. Keep the original path in the report.
 fn normalize_path(path: &str) -> String {
+    use path_clean::PathClean;
+
     let unc = is_unc(path);
-    // The server and share belong to the UNC root.
-    let root_depth = if unc { 2 } else { 0 };
-    // Keep a rooted drive outside the component stack so ".." cannot remove it.
     let (drive, path) = split_rooted_drive(path);
-    let rooted = path.starts_with(['/', '\\']);
-    let mut parts = Vec::new();
-    for part in path.split(['/', '\\']) {
-        match part {
-            "" | "." => {}
-            ".." if parts.len() > root_depth && parts.last().is_some_and(|last| *last != "..") => {
-                let _ = parts.pop();
-            }
-            ".." if rooted => {}
-            component => parts.push(component),
-        }
-    }
+    let path = path.replace('\\', "/");
     if let Some(letter) = drive {
-        format!("{}:/{}", letter.to_ascii_lowercase(), parts.join("/"))
+        format!("{}:{}", letter.to_ascii_lowercase(), std::path::Path::new(&path).clean().display())
     } else if unc {
-        format!("//{}", parts.join("/"))
-    } else if rooted {
-        format!("/{}", parts.join("/"))
-    } else if parts.is_empty() {
-        String::from(".")
+        let mut pieces = path.trim_start_matches('/').splitn(3, '/');
+        let (server, share) = (pieces.next().unwrap_or(""), pieces.next().unwrap_or(""));
+        let tail = pieces.next().unwrap_or("");
+        let tail = std::path::Path::new(&format!("/{tail}")).clean();
+        format!("//{server}/{share}{}", tail.display()).trim_end_matches('/').to_owned()
     } else {
-        parts.join("/")
+        std::path::Path::new(&path).clean().to_string_lossy().into_owned()
     }
 }
 

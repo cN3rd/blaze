@@ -17,6 +17,7 @@ doctest = false
 annotate-snippets.workspace = true
 # A report's typed JSON (`json`, `json_message`).
 serde_json.workspace = true
+path-clean.workspace = true
 serde.workspace = true
 # Hex digits of escapes (`\u00XX`, `\xNN`, `\u{..}`) and percent-encoded links.
 const-hex.workspace = true
