@@ -67,7 +67,9 @@ pub mod loans;
 pub mod moves;
 pub mod record;
 pub mod semiring;
-pub mod soundness_oracle;
+#[cfg(test)]
+#[path = "tests/soundness_oracle.rs"]
+mod soundness_oracle;
 pub mod suspend;
 pub mod view_borrows;
 

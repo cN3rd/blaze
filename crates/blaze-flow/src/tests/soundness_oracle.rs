@@ -1,4 +1,4 @@
-//! Concrete operational cell-memory soundness oracle and exhaustive soundness-hole hunter
+//! Test-only concrete cell-memory soundness oracle and exhaustive soundness-hole hunter
 //! directly on [`crate::flow::Flow`] (Miri-for-Flow).
 //!
 //! Instead of abstracting places by syntactic tree prefixes, every `Local` is backed by
