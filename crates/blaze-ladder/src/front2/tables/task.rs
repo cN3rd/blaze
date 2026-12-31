@@ -62,7 +62,9 @@ use super::super::texts::Texts;
 use super::cost::{Cost, Part};
 use super::head::{FreezeError, FreezeFailure, cell_id as head_cell_id, fact_cell};
 use super::recorder::{CoarseRead, PlacedCell, ReadOf, ReadSink, ReadsFull, Recorder, TableRead};
-use super::seeds::{HeadSeed, Heads, SeedError};
+#[cfg(test)]
+use super::seeds::HeadSeed;
+use super::seeds::{Heads, SeedError};
 use super::view::Tables;
 
 /// The domain of a body result's `out`.

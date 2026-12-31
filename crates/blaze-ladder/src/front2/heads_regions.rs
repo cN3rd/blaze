@@ -26,7 +26,9 @@
 //! after it: each written type's inner binders, as the sink numbers them from 0 within that
 //! type, are shifted past every binder before them in the column ([`St::next_binder`]).
 
-use blaze_surface::{Edition, Range};
+#[cfg(test)]
+use blaze_surface::Edition;
+use blaze_surface::Range;
 use blaze_typeck::region_facts::{ClauseRegions, HeadRegions, Outlives};
 use blaze_typeck::regions::{
     Arity, LifetimeParams, Region, RegionCol, RegionError, each_slot_node, region_arity,

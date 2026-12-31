@@ -8,10 +8,12 @@
 
 use super::super::{
     At, Body, BodyError, Box, CheckFail, Checked, DataRecord, FnKind, Front2Refusal, HashMap,
-    Intrinsic, ItemKey, LibKey, MemberKind, PTy, PTys, PortableTys, Spelling, StartOf, String, Vec,
-    body_references, check_body, checker_of, eval_const, format, literals, lower_again,
-    object_tables, start_of, symbols_of, tc,
+    Intrinsic, ItemKey, LibKey, MemberKind, PTy, PTys, Spelling, StartOf, String, Vec,
+    body_references, check_body, checker_of, eval_const, format, literals, object_tables, start_of,
+    symbols_of, tc,
 };
+#[cfg(test)]
+use super::super::{PortableTys, lower_again};
 use super::{
     FnRow, LazyProgram, LazyRefusal, Live, Map, PositionSource, ROW_CHECKED, Rows, SeedError, Span,
     seam_rules,

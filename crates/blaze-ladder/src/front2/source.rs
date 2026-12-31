@@ -1989,16 +1989,29 @@ type LocalStarts<'n> =
 type FrozenStarts =
     HashMap<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
 
+struct LineIndex {
+    starts: Vec<usize>,
+}
+
+impl LineIndex {
+    fn new(source: &str) -> Self {
+        let mut starts = vec![0];
+        starts
+            .extend(source.bytes().enumerate().filter_map(|(i, b)| (b == b'\n').then_some(i + 1)));
+        Self { starts }
+    }
+}
+
 /// Store only line starts and the extra bytes of multi-byte characters.
 /// Even a single generated line with many positions needs just one scan.
 struct PositionLines {
-    lines: super::inspect::LineIndex,
+    lines: LineIndex,
     continuation: Vec<usize>,
 }
 
 impl PositionLines {
     fn new(text: &str) -> Self {
-        let lines = super::inspect::LineIndex::new(text);
+        let lines = LineIndex::new(text);
         let mut continuation = Vec::new();
         if !text.is_ascii() {
             for (i, byte) in text.bytes().enumerate() {

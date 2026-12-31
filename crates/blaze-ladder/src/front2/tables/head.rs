@@ -60,12 +60,16 @@
 //! or two workers ask in (rule 25; failed_once_tests.rs, with the old rule as its control).
 
 use blaze_drive::cells::Cell;
-use blaze_drive::key::{self, ABSENT, Key, Kind, Name, Tool};
+#[cfg(test)]
+use blaze_drive::key::{self, Tool};
+use blaze_drive::key::{ABSENT, Key, Kind, Name};
 use blaze_engine::CellId;
 use blaze_ids::ContentId;
 use blaze_ids::id::ItemKey as LibKey;
 use blaze_surface::{ItemKind, RecordBytes};
-use blaze_typeck::{ItemKey, PortableTys};
+use blaze_typeck::ItemKey;
+#[cfg(test)]
+use blaze_typeck::PortableTys;
 use hashbrown::HashMap as CapMap;
 use hashbrown::HashSet as CapSet;
 use std::vec::Vec as CapVec;

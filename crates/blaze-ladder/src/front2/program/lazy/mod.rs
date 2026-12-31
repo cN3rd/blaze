@@ -58,11 +58,13 @@ pub use shared::{
     SharedLazyFrontStats,
 };
 
+#[cfg(test)]
+use super::PortableTys;
 use super::{
     Abi, At, Body, BodyError, Box, Buckets, BuildOrder, CheckFail, Consts, DataRecord, FnKind,
     Front2, Front2Refusal, HashMap, Intrinsic, ItemKey, LangItem, LibKey, Literals, Names,
-    ObjectTable, PortableTys, Prepares, Records, RefCell, SEAM_LANGS, SourceFile, Spelling, Store,
-    Vec, checker_of, tc,
+    ObjectTable, Prepares, Records, RefCell, SEAM_LANGS, SourceFile, Spelling, Store, Vec,
+    checker_of, tc,
 };
 
 use crate::front2::source::NamesSource;

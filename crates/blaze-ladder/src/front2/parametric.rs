@@ -7,24 +7,36 @@ use core::cell::Cell;
 
 #[cfg(test)]
 use blaze_build::intrinsics::Which;
+#[cfg(test)]
 use blaze_build::parametric_mono::{HeadParametricOracle, TargetAbi};
+#[cfg(test)]
 use blaze_ids::{ContentId, Hasher};
 use blaze_surface::Range;
+#[cfg(test)]
+use blaze_typeck::PNode;
+#[cfg(test)]
 pub(crate) use blaze_typeck::parametric::{
-    LayoutDependenceMask, ParametricBitMask as ParametricHeadFlags, ParametricBodyEvidence,
-    ParametricCalleeSummary, check_parametric_body, type_index,
+    LayoutDependenceMask, ParametricBodyEvidence, ParametricCalleeSummary, check_parametric_body,
+};
+#[cfg(test)]
+use blaze_typeck::parametric::{
+    NominalIntrinsicKind, ParametricBodyUse, ParametricIntrinsic, argument_params,
 };
 use blaze_typeck::parametric::{
-    NominalIntrinsicKind, NominalOptOutMask, ParametricBodyUse, ParametricDecl,
-    ParametricIntrinsic, ParametricProof, ParametricViolation, argument_params,
+    NominalOptOutMask, ParametricDecl, ParametricProof, ParametricViolation,
 };
-use blaze_typeck::{ItemKey, Name, PNode, PTy};
+pub(crate) use blaze_typeck::parametric::{ParametricBitMask as ParametricHeadFlags, type_index};
+use blaze_typeck::{ItemKey, Name, PTy};
 
 use super::heads::{FnHead, Store, is_blaze_attr};
+#[cfg(test)]
 use super::keys::{MemberKind, Origin, member_key_of};
+#[cfg(test)]
 use super::poly_canon::{AnalysisFacts, IntrinsicClass};
 use super::source::NamesSource;
-use super::types::{SelfTy, Why};
+#[cfg(test)]
+use super::types::SelfTy;
+use super::types::Why;
 
 const _: [(); 8] = [(); core::mem::size_of::<ParametricHeadFlags>()];
 

@@ -79,9 +79,6 @@ pub mod heads;
 pub(crate) mod heads_regions;
 pub mod index;
 pub(crate) mod inline_for;
-pub(crate) mod inspect;
-#[cfg(test)]
-pub(crate) mod inspect_view;
 pub mod internal_symbol;
 pub(crate) mod intrinsic_rule;
 pub mod keys;

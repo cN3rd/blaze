@@ -4083,7 +4083,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             r.buckets.as_ref().and_then(|b| b.impls_of(trait_, shape)).filter(|got| !got.is_empty())
         {
             let _alloc = std::alloc::Global;
-            copied = { <[_]>::to_vec(got) };
+            copied = <[_]>::to_vec(got);
             (copied.as_slice(), true)
         } else {
             return ImplMatch::Unknown;

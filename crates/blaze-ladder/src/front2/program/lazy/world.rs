@@ -2,11 +2,13 @@
 
 use core::borrow::Borrow;
 
+#[cfg(test)]
+use blaze_build::compiled_world::WorldFormatError;
 use blaze_build::compiled_world::wire::Wire;
 use blaze_build::compiled_world::{
     AdtRow, CalleeRefRow, CheckedBodyRow, CompiledWorldBuf, CompiledWorldView, ConstRow,
-    FnEmitView, OpaqueRow, OutlineRow, TableView, WorldAdtId, WorldConstId, WorldFnId,
-    WorldFormatError, WorldItemId, WorldOpaqueId,
+    FnEmitView, OpaqueRow, OutlineRow, TableView, WorldAdtId, WorldConstId, WorldFnId, WorldItemId,
+    WorldOpaqueId,
 };
 use blaze_typeck::ItemKey;
 use std::sync::Arc;

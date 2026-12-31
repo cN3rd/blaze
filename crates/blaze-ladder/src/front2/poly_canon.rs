@@ -1916,7 +1916,7 @@ pub(crate) fn encode_canonical_instance(
     ground: PTys<'_>,
     out: &mut CapVec<u8>,
 ) -> Result<(), PolyError> {
-    { encode_canonical_instance_in(item, canon, ground, out) }
+    encode_canonical_instance_in(item, canon, ground, out)
 }
 
 fn encode_canonical_instance_in(
@@ -1925,7 +1925,6 @@ fn encode_canonical_instance_in(
     ground: PTys<'_>,
     out: &mut CapVec<u8>,
 ) -> Result<(), PolyError> {
-    use blaze_format::WriteBuffer;
     out.extend_from_slice(&item.0.to_le_bytes());
     encode_canonical_args_in(canon, ground, out)
 }
@@ -1935,7 +1934,6 @@ fn encode_canonical_args_in(
     ground: PTys<'_>,
     out: &mut CapVec<u8>,
 ) -> Result<(), PolyError> {
-    use blaze_format::WriteBuffer;
     let count = u32::try_from(canon.len()).map_err(|_| PolyError::TableFull)?;
     out.extend_from_slice(&count.to_le_bytes());
 
@@ -7751,7 +7749,6 @@ fn encode_ground_forest(
     ground: PTys<'_>,
     out: &mut CapVec<u8>,
 ) -> Result<(), PolyError> {
-    use blaze_format::WriteBuffer;
     let top_len = u32::try_from(top.len())
         .map_err(|_| PolyError::ForestTooLarge { nodes: 0, bytes: top.len().saturating_mul(4) })?;
     out.extend_from_slice(&top_len.to_le_bytes());
@@ -7962,7 +7959,6 @@ fn write_forest_node(
     out: &mut CapVec<u8>,
     base: usize,
 ) -> Result<u32, PolyError> {
-    use blaze_format::WriteBuffer;
     // Hashes only index collision chains. Compare the complete encoded bytes for identity.
     // Links are one-based so zero terminates a chain, while IDs on the wire start at zero.
     let head = by_bytes.entry(crate::symbols::name_hash(node_bytes)).or_insert(0);

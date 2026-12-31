@@ -38,7 +38,9 @@ use blaze_ids::{ContentId, Hasher};
 use hashbrown::HashSet as Set;
 use std::vec::Vec;
 
+#[cfg(test)]
 pub(crate) use crate::code_records::PanicStrategy;
+#[cfg(test)]
 use crate::sorted::dedup_sorted;
 
 pub(super) type CodeInputs = hashbrown::HashMap<usize, UnitInputs, foldhash::fast::FixedState>;
