@@ -2065,7 +2065,7 @@ fn inferable_receiver<'n>(
         return Ok(None);
     }
     let tys = store.tys.view();
-    let Ok(tc::PNode::Adt(adt, _)) = tys.node(ih.self_ty) else { return Ok(None) };
+    let Ok(tc::PNode::Adt(_, _)) = tys.node(ih.self_ty) else { return Ok(None) };
     let Some(&receiver) = f.inputs.first() else { return Ok(None) };
     let Ok(tc::PNode::Ref(kind, _)) = tys.node(receiver) else { return Ok(None) };
     let whole = if kind == tc::Mutbl::Mut { tc::FieldView::WHOLE_MUT } else { tc::FieldView::WHOLE_SHARED };
