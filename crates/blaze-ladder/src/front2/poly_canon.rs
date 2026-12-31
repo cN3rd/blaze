@@ -772,11 +772,13 @@ impl CanonTy {
 }
 
 /// Result of canonicalizing an instance's generic arguments.
+#[cfg(test)]
 pub(crate) struct CanonicalArgs {
     args: CapVec<CanonTy>,
     canonicalized_count: usize,
 }
 
+#[cfg(test)]
 impl core::fmt::Debug for CanonicalArgs {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CanonicalArgs")
@@ -786,14 +788,17 @@ impl core::fmt::Debug for CanonicalArgs {
     }
 }
 
+#[cfg(test)]
 impl PartialEq for CanonicalArgs {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice() && self.canonicalized_count == other.canonicalized_count
     }
 }
 
+#[cfg(test)]
 impl Eq for CanonicalArgs {}
 
+#[cfg(test)]
 impl CanonicalArgs {
     /// The canonicalized generic arguments, in parameter order.
     #[inline]
@@ -1083,8 +1088,10 @@ pub(crate) trait AnalysisFacts {
 
 /// Empty facts implementation: 100% conservative default (every unknown ADT/intrinsic forces
 /// `Concrete`).
+#[cfg(test)]
 pub(crate) struct NoFacts;
 
+#[cfg(test)]
 impl AnalysisFacts for NoFacts {}
 
 /// Input describing one ADT's fields for [`analyze_adt_fields`] / [`analyze_adt_graph`].
@@ -7606,6 +7613,7 @@ pub(crate) fn analyze_witness_plan(
 // ---------------------------------------------------------------------------
 
 /// Summary statistics from deduplicating monomorphized instances via [`CanonTable`].
+#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct CanonStats {
     /// Total concrete instances submitted.
@@ -7618,6 +7626,7 @@ pub(crate) struct CanonStats {
     pub(crate) collapsed_params: usize,
 }
 
+#[cfg(test)]
 impl CanonStats {
     /// Deduplication ratio scaled by 100 (e.g. `400` = `4.00x` reduction, `100` = `1.00x`).
     #[cfg(test)]
@@ -7633,6 +7642,7 @@ impl CanonStats {
 
 /// Sans-IO canonical instance deduplication table (explicit `Alloc`, deterministic open
 /// addressing keyed by canonical [`Symbol`]).
+#[cfg(test)]
 pub(crate) struct CanonTable {
     symbols: CapVec<Symbol>,
     /// Open-addressing slots over `symbols`: `0` empty, else `row + 1`.
@@ -7640,6 +7650,7 @@ pub(crate) struct CanonTable {
     stats: CanonStats,
 }
 
+#[cfg(test)]
 impl CanonTable {
     #[cfg(test)]
     pub(crate) fn new() -> CanonTable {
@@ -7725,6 +7736,7 @@ impl CanonTable {
 
 #[cfg(test)]
 #[inline]
+#[cfg(test)]
 fn sym_slot(s: Symbol, mask: usize) -> usize {
     let [a, b, c, d, e, f, g, h, ..] = s.0;
     // Only the low bits selected by the table mask are part of the slot.

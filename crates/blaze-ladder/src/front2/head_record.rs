@@ -6644,6 +6644,7 @@ impl RegionFacts for RegionReader<'_> {
 // ---- Pillar #1 (`BZFZ` / `BZHV`): Self-describing `DefOrigin`, 32 B `FnRowFacts`, `ObjectTrait`, zero-copy `HeadView<'m>` ----
 
 /// Magic tag identifying a Pillar #1 zero-copy extended head record (`BZHV`).
+#[cfg(test)]
 pub(crate) const EXTENDED_HEAD_MAGIC: [u8; 4] = *b"BZHV";
 
 /// Current version of the `BZHV` extended head envelope.
@@ -6652,11 +6653,13 @@ pub(crate) const EXTENDED_HEAD_MAGIC: [u8; 4] = *b"BZHV";
 /// Version 6 uses byte 26 of each variant row for its non-exhaustive marker.
 /// Version 7 stores the CTFE capability summary in bytes 24–25 of each function row.
 /// Version 8 includes packed legacy capabilities in the same summary.
+#[cfg(test)]
 pub const EXTENDED_HEAD_VERSION: u32 = 8;
 
 /// Self-describing item origin carried in `BZFZ` / `HeadView` so codegen never inverts 128-bit
 /// `ItemKey` hashes via crate-wide scans (`NoAdt` / `BodyError::NoHead` elimination).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg(test)]
 pub(crate) enum DefOrigin<'m> {
     /// A module-level library item keyed directly by its 32-byte [`LibKey`].
     Item(LibKey),
@@ -6680,6 +6683,7 @@ fn split_array<const N: usize>(bytes: &[u8]) -> Option<([u8; N], &[u8])> {
     Some((value, rest))
 }
 
+#[cfg(test)]
 impl<'m> DefOrigin<'m> {
     #[cfg(test)]
     /// Encodes this origin deterministically in little-endian bytes into `out`.
@@ -6726,6 +6730,7 @@ pub(super) fn member_kind_byte(kind: super::keys::MemberKind) -> u8 {
 /// Function kind tag stored in [`FnRowFacts::kind`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(u8)]
+#[cfg(test)]
 pub(crate) enum FnRowKind {
     Free = 0,
     Trait = 1,
@@ -6736,6 +6741,7 @@ pub(crate) enum FnRowKind {
     Static = 6,
 }
 
+#[cfg(test)]
 impl FnRowKind {
     pub(crate) const fn from_byte(byte: u8) -> Option<FnRowKind> {
         match byte {
@@ -6755,6 +6761,7 @@ impl FnRowKind {
 /// eliminating `LazyProgram::row` (`symbols_of` / `head_abi` / `placed_fn` / `intrinsic_rule`).
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[cfg(test)]
 pub(crate) struct FnRowFacts {
     /// [`FnRowKind`] discriminant (`0..=6`).
     pub(crate) kind: u8,
@@ -6784,8 +6791,10 @@ pub(crate) struct FnRowFacts {
     reserved: [u8; 6],
 }
 
+#[cfg(test)]
 const _: () = assert!(core::mem::size_of::<FnRowFacts>() == 32);
 
+#[cfg(test)]
 impl FnRowFacts {
     /// Canonical 32-byte little-endian encoding (zero uninitialized padding).
     pub(crate) const fn to_le_bytes(self) -> [u8; 32] {
@@ -6909,16 +6918,19 @@ impl FnRowFacts {
 
 /// Zero-copy view of a trait's vtable slot table encoded inside a [`HeadView<'m>`] (`BZHV`).
 #[derive(Clone, Copy, Debug)]
+#[cfg(test)]
 pub(crate) struct ObjectTraitView<'m> {
     pub(crate) shape: ContentId,
     supers_raw: &'m [u8],
     methods_raw: &'m [u8],
 }
 
+#[cfg(test)]
 impl<'m> ObjectTraitView<'m> {}
 
 /// Zero-copy view of an ADT's layout summary encoded inside a [`HeadView<'m>`] (`BZHV`).
 #[derive(Clone, Copy, Debug)]
+#[cfg(test)]
 pub(crate) struct AdtHeadView<'m> {
     pub(crate) kind: tc::AdtKind,
     pub(crate) generics: u32,
@@ -6931,6 +6943,7 @@ pub(crate) struct AdtHeadView<'m> {
     ty_lists_raw: &'m [u8],
 }
 
+#[cfg(test)]
 impl<'m> AdtHeadView<'m> {
     pub(crate) fn variant_non_exhaustive(&self, index: usize) -> Option<bool> {
         let at = index.checked_mul(36)?.checked_add(26)?;
@@ -6966,6 +6979,7 @@ impl<'m> AdtHeadView<'m> {
 
 /// Kind of head held by a zero-copy [`HeadView<'m>`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg(test)]
 pub(crate) enum HeadViewKind {
     Fn,
     Adt,
@@ -7023,6 +7037,7 @@ pub(crate) struct AdtHeadInput<'a> {
 ///
 /// `Copy`, `Send + Sync`. Opening uses temporary storage to validate the embedded head.
 #[derive(Clone, Copy, Debug)]
+#[cfg(test)]
 pub(crate) struct HeadView<'m> {
     bytes: &'m [u8],
     key: ItemKey,
@@ -7036,10 +7051,12 @@ pub(crate) struct HeadView<'m> {
     raw_bzhd: &'m [u8],
 }
 
+#[cfg(test)]
 impl<'m> HeadView<'m> {}
 
 /// Use the full reader even without a summary. The source digest of an external
 /// item is checked separately when that source is supplied to the store.
+#[cfg(test)]
 fn check_embedded_head(
     bytes: &[u8],
     key: ItemKey,
@@ -7140,6 +7157,7 @@ pub(crate) fn encode_extended_head(
     Ok(out)
 }
 
+#[cfg(test)]
 fn bzhd_kind_of_view(kind: HeadViewKind) -> u8 {
     match kind {
         HeadViewKind::Fn => K_FN,
@@ -7188,6 +7206,7 @@ fn record_utf8<'m>(bytes: &'m [u8], what: &'static str) -> Result<&'m str, Inval
     core::str::from_utf8(bytes).map_err(|error| InvalidText { what, bytes, error })
 }
 
+#[cfg(test)]
 fn read_utf8_slice<'m>(
     bytes: &'m [u8],
     what: &'static str,
@@ -7300,10 +7319,14 @@ fn encode_adt_head_input(
 // AIR type words use record-local identities. These standalone rows append the
 // absolute item identity and, for projections, the member name. A constant
 // uses the identity field for its bits.
+#[cfg(test)]
 const HEAD_TY_BYTES: usize = 44;
+#[cfg(test)]
 const HEAD_TY_INFER: u8 = 23;
+#[cfg(test)]
 const HEAD_TY_ERROR: u8 = 24;
 
+#[cfg(test)]
 fn write_head_ty(node: PNode) -> [u8; HEAD_TY_BYTES] {
     use blaze_typeck::typed_body::{AirTy, ConstBitsId, ItemId, PortableTy as T, Range, encode_ty};
 
@@ -7398,6 +7421,7 @@ fn write_head_ty(node: PNode) -> [u8; HEAD_TY_BYTES] {
     row
 }
 
+#[cfg(test)]
 fn decode_adt_head_view<'m>(
     bytes: &'m [u8],
     owner: ItemKey,
