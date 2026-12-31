@@ -331,9 +331,8 @@ fn write_v6(out: &mut String, bytes: [u8; 16]) {
             out.push(':');
         }
         if at == 6 && mapped {
-            if let [.., a, b, c, d] = bytes {
-                write_v4(out, [a, b, c, d]);
-            }
+            let [.., a, b, c, d] = bytes;
+            write_v4(out, [a, b, c, d]);
             return;
         }
         write_fmt(out, format_args!("{word:x}"));
