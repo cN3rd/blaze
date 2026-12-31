@@ -17,6 +17,7 @@ use std::vec::Vec;
 #[cfg(test)]
 use crate::bits::Bits;
 use crate::bits::{self, BitWorklist, BlockBits};
+use crate::flow::FieldMask;
 use crate::flow::{
     Block, BorrowKind, Bound, Flow, Loan, Local, Operand, Origin, Place, Point, Proj, Span, Stmt,
     StmtKind, Value,
@@ -27,7 +28,6 @@ use crate::semiring::{
     BitMatrixMut, BitMatrixView, bit_matrix_words, reflexive_transitive_closure, scratch_words,
     solve_gen_kill_squaring,
 };
-use crate::view_borrows::FieldMask;
 
 /// An access: a place, read or write, deep or shallow (RFC 2094).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

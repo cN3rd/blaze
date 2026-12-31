@@ -390,10 +390,8 @@ fn places_overlap(flow: &Flow, a: Place, a_shallow: bool, b: Place, b_shallow: b
                 false
             }
             (Some(Proj::Fields(mx)), Some(Proj::Field(y)))
-            | (Some(Proj::Field(y)), Some(Proj::Fields(mx))) => {
-                !crate::view_borrows::FieldMask::try_bit(y)
-                    .map_or(false, |bit| flow.field_mask(mx).is_disjoint(bit))
-            }
+            | (Some(Proj::Field(y)), Some(Proj::Fields(mx))) => !crate::flow::FieldMask::try_bit(y)
+                .map_or(false, |bit| flow.field_mask(mx).is_disjoint(bit)),
             (Some(Proj::Downcast(x)), Some(Proj::Downcast(y))) if x != y => false,
             (Some(x), Some(y)) => !constant_disjoint(x, y),
             (None, _) | (_, None) => true,

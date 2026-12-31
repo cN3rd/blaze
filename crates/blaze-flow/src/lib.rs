@@ -9,8 +9,6 @@
 //!   tier one (location-insensitive) and tier two (the Polonius rules, as stated).
 //! - [`semiring`]: packed relation closure and gen/kill propagation for cyclic dataflow.
 //! - [`record`]: one body's record: findings, and the [`record::Checked`] proof the builder takes.
-//! - [`view_borrows`]: field-level split-borrow view loan checker for partial-borrow views
-//!   (`&mut S.{a, b}` + `&S.{c}`) and `Soa<T>` split-column borrows.
 //!
 //! Every analysis is a sans-IO function of a flow; every loop
 //! over a graph is bounded. Tier two counts deterministic work and refuses the body
@@ -71,7 +69,6 @@ pub mod semiring;
 #[path = "tests/soundness_oracle.rs"]
 mod soundness_oracle;
 pub mod suspend;
-pub mod view_borrows;
 
 #[cfg(test)]
 mod dst_tests;
@@ -85,13 +82,10 @@ mod suspend_tests;
 mod tests;
 
 pub use flow::{
-    Block, BorrowKind, Bound, Flow, FlowBuilder, FlowError, Loan, Local, Operand, Origin, Place,
-    PlaceMark, Point, Proj, Span, Stmt, StmtKind, Value,
+    Block, BorrowKind, Bound, FieldMask, Flow, FlowBuilder, FlowError, Loan, Local, Operand,
+    Origin, Place, PlaceMark, Point, Proj, Span, Stmt, StmtKind, Value,
 };
 pub use loans::{BorrowFinding, Kept, LoanParts, LocalBorrowQueries, LocalBorrowState, TierOne};
 pub use moves::{DropKind, MoveFinding, MoveFindingKind, MoveOut};
 pub use record::{Checked, Record, check, check_named};
 pub use suspend::{Saved, SavedPlan, saved, saved_plan};
-pub use view_borrows::{
-    FieldMask, ViewLoan, ViewLoanConflict, ViewLoanCounter, ViewLoanKind, ViewLoanSet,
-};

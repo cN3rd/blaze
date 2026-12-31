@@ -4028,7 +4028,7 @@ fn out_ref_caller_and_callee_definite_init_moves() {
 
 #[test]
 fn polonius_proj_fields_disjoint_views_pass_and_overlapping_conflict() {
-    use crate::view_borrows::FieldMask;
+    use crate::flow::FieldMask;
 
     let build = |second_mask: FieldMask, second_kind: BorrowKind| {
         // Local(1) = self: &mut S, Local(2) = r1 (keeps L0 live), Local(3) = r2
