@@ -9724,12 +9724,14 @@ mod tests {
             &storage,
         )
         .must("freeze script")];
+        let temp_root =
+            tempfile::Builder::new().prefix("native-includes-").tempdir_in(".").must("temp root");
         let reads = super::NativeReads::new(
             None,
-            std::path::PathBuf::from(".work"),
+            temp_root.path().to_path_buf(),
             super::ReadSet::default(),
         )
-        .must("temp root");
+        .must("native reads");
         for (files, expected_outlines) in [(solved.as_slice(), 0), (&[][..], 1)] {
             let outlines = crate::front_load::SharedPackOutlines::new();
             let frozen = FrozenKeptRecords {

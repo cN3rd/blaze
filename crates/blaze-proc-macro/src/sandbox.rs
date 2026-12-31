@@ -1879,10 +1879,8 @@ mod seen_tests {
 mod dir_fd_tests {
     use crate::TestValue as _;
     use core::str::from_utf8;
-    use core::sync::atomic::{AtomicU32, Ordering};
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
-    use std::{env, process};
 
     use crate::vfs::{Errno, Filetype, Open, ROOT_FD, System};
     use blaze_expand::ProcLimit;
@@ -1952,24 +1950,23 @@ mod dir_fd_tests {
     }
 
     struct TempTree {
-        base: PathBuf,
+        base: tempfile::TempDir,
         ws: PathBuf,
     }
 
-    impl Drop for TempTree {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.base);
-        }
-    }
-
     fn make_workspace(tag: &str) -> TempTree {
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let n = COUNT.fetch_add(1, Ordering::Relaxed);
-        let base = env::temp_dir().join(format!("blaze-sandbox-dirfd-{}-{tag}-{n}", process::id()));
-        let _ = fs::remove_dir_all(&base);
-        let ws = base.join("ws");
-        fs::create_dir_all(base.join("outside")).required("outside dir");
-        fs::write(base.join("outside/secret.txt"), b"top-secret").required("outside file");
+        let mut builder = tempfile::Builder::new();
+        let prefix = format!("blaze-sandbox-dirfd-{tag}-");
+        builder.prefix(&prefix);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let base = builder.tempdir().required("create sandbox test dir");
+        let ws = base.path().join("ws");
+        fs::create_dir_all(base.path().join("outside")).required("outside dir");
+        fs::write(base.path().join("outside/secret.txt"), b"top-secret").required("outside file");
         for (rel, content) in [
             ("Cargo.toml", b"[workspace]\nmembers = [\"crates/m\"]\n".as_slice()),
             ("crates/m/Cargo.toml", b"[package]\nname = \"m\"\n".as_slice()),
@@ -3414,12 +3411,12 @@ mod dir_fd_tests {
     #[test]
     fn dangling_absolute_link_under_symlinked_workspace_root_returns_enoent() {
         let tree = make_workspace("symlinked_ws_root");
-        let alias_root = tree.base.join("checkout-alias");
+        let alias_root = tree.base.path().join("checkout-alias");
         symlink(&tree.ws, &alias_root).required("host symlink to ws");
         let parts = tree.ws.join("crates/m/parts");
         symlink(alias_root.join("missing"), parts.join("dangling_in_tree"))
             .required("dangling in-tree abs link");
-        symlink(tree.base.join("outside/missing"), parts.join("dangling_outside"))
+        symlink(tree.base.path().join("outside/missing"), parts.join("dangling_outside"))
             .required("dangling out-of-tree abs link");
 
         let (pkg, mut sandbox) = member_sandbox_at(alias_root);
@@ -3468,7 +3465,7 @@ mod dir_fd_tests {
         symlink(&target_a, tree_a.ws.join("crates/m/parts/abs_link")).required("abs link a");
         symlink(&target_b, tree_b.ws.join("crates/m/parts/abs_link")).required("abs link b");
         symlink(
-            tree_a.base.join("outside/secret.txt"),
+            tree_a.base.path().join("outside/secret.txt"),
             tree_a.ws.join("crates/m/parts/abs_escape"),
         )
         .required("abs escape");

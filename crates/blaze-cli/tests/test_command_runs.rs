@@ -554,20 +554,12 @@ fn passes() {
 fn linux_sandbox_confines_writes_and_distinguishes_exit_101() {
     use std::os::unix::net::UnixListener;
 
-    struct DirGuard(std::path::PathBuf);
-
-    impl Drop for DirGuard {
-        fn drop(&mut self) {
-            drop(std::fs::remove_dir_all(&self.0));
-        }
-    }
-
     // Bind a real host pathname UNIX socket in `/tmp` outside the test's `$TMPDIR`: the sandbox's
     // empty `/tmp` tmpfs mask must make it completely unreachable from inside the test.
     // Use `/tmp` directly (not `std::env::temp_dir()`, which follows `$TMPDIR` and may point
     // outside `/tmp`, e.g. `/home/runner/.ci-tmp.*` on CI runners).
-    let host_sock_dir = DirGuard(support::fresh_dir(Path::new("/tmp"), "host-sock"));
-    let host_sock_path = host_sock_dir.0.join("daemon.sock");
+    let host_sock_dir = support::fresh_dir(Path::new("/tmp"), "host-sock");
+    let host_sock_path = host_sock_dir.path().join("daemon.sock");
     let _host_listener = UnixListener::bind(&host_sock_path).expect("bind host daemon socket");
 
     let source = format!(

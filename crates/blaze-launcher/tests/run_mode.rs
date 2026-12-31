@@ -26,7 +26,6 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use blaze_launch::wire::run::{Declared, Down, Failure, Needed, Symbol, Up};
@@ -34,37 +33,24 @@ use blaze_launch::wire::{List, RecordId, split};
 use blaze_launch::{Slot, Tier};
 
 /// Temporary record store directory cleaned automatically on drop.
-struct TestStore(PathBuf);
+struct TestStore(tempfile::TempDir);
 
 impl TestStore {
     fn new(tag: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let parent = std::env::temp_dir();
-        std::fs::create_dir_all(&parent)
-            .unwrap_or_else(|error| panic!("making {}: {error}", parent.display()));
-        loop {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let dir = parent.join(format!("blaze-launcher-{tag}-{}-{id}", std::process::id()));
-            match std::fs::create_dir(&dir) {
-                Ok(()) => return Self(dir),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => panic!("making {}: {error}", dir.display()),
-            }
-        }
+        Self(
+            tempfile::Builder::new()
+                .prefix(&format!("blaze-launcher-{tag}-"))
+                .tempdir()
+                .expect("temporary record store"),
+        )
     }
 
     fn path(&self) -> &Path {
-        &self.0
+        self.0.path()
     }
 
     fn write_record(&self, id: &[u8; 32], bytes: &[u8]) {
-        std::fs::write(self.0.join(hex_of(id)), bytes).expect("write record");
-    }
-}
-
-impl Drop for TestStore {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        std::fs::write(self.0.path().join(hex_of(id)), bytes).expect("write record");
     }
 }
 

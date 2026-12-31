@@ -725,10 +725,17 @@ impl ScriptRuntime {
         let work = self.store.join("build-script/work");
         fs::create_dir_all(&work).map_err(|e| io(&work, e))?;
         private_dir(&package, &work)?;
-        let work_dir = work.join(format!("direct-{}", const_hex::display(&base.0)));
-        // Never reuse or arm cleanup on an existing tree left by a previous run.
-        fs::create_dir(&work_dir).map_err(|e| io(&work_dir, e))?;
-        let _cleanup = TempDirGuard(work_dir.clone());
+        let mut builder = tempfile::Builder::new();
+        let prefix = format!("direct-{}-", const_hex::display(&base.0));
+        builder.prefix(&prefix);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let cleanup = builder.tempdir_in(&work).map_err(|e| io(&work, e))?;
+        let work_dir = cleanup.path().to_path_buf();
+        let _cleanup = TempDirGuard(cleanup);
         let real_out = work_dir.join("out");
         fs::create_dir(&real_out).map_err(|e| io(&real_out, e))?;
 
@@ -2194,23 +2201,7 @@ fn render_pinned_rustc_shim_from<'e>(
 }
 
 /// Removes a temporary direct-run work directory when the run finishes.
-struct TempDirGuard(PathBuf);
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.0) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                if let Err(report) = writeln!(
-                    std::io::stderr(),
-                    "cannot remove build-script work directory {}: {error}",
-                    self.0.display()
-                ) {
-                    drop(report);
-                }
-            }
-        }
-    }
-}
+struct TempDirGuard(tempfile::TempDir);
 
 /// The sandbox's deferred requests and the `OUT_DIR` states they saw, into `outputs`, after
 /// its files (blaze-build-script outputs.rs, THE C INPUTS): a state's file whose bytes are the
@@ -2263,10 +2254,7 @@ mod pinned_rustc_tests {
     use std::{
         fs,
         os::unix::fs::{MetadataExt as _, PermissionsExt as _},
-        sync::{
-            Arc,
-            atomic::{AtomicU64, Ordering},
-        },
+        sync::Arc,
         time::Duration,
     };
 
@@ -2289,13 +2277,12 @@ mod pinned_rustc_tests {
     };
 
     fn fresh_dir(tag: &str) -> TempDirGuard {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir()
-            .join(format!("blaze-pinned-rustc-{tag}-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).required("create test dir");
-        TempDirGuard(fs::canonicalize(&path).required("resolve test dir"))
+        TempDirGuard(
+            tempfile::Builder::new()
+                .prefix(&format!("blaze-pinned-rustc-{tag}-"))
+                .tempdir()
+                .required("create test dir"),
+        )
     }
 
     fn test_script(env: Vec<(String, String)>) -> Arc<Script> {
@@ -2412,9 +2399,9 @@ mod pinned_rustc_tests {
     #[test]
     fn pinned_rustc_shim_runs_under_hermetic_native_build_script() {
         let base = fresh_dir("shim");
-        let store = base.0.join("store");
-        let manifest = base.0.join("pkg");
-        let out_dir = base.0.join("out");
+        let store = base.0.path().join("store");
+        let manifest = base.0.path().join("pkg");
+        let out_dir = base.0.path().join("out");
         fs::create_dir_all(&store).required("create store");
         fs::create_dir_all(&manifest).required("create manifest");
         fs::create_dir_all(&out_dir).required("create out_dir");
@@ -2444,7 +2431,7 @@ mod pinned_rustc_tests {
             shim
         );
 
-        let build_script = base.0.join("build-script-probe.sh");
+        let build_script = base.0.path().join("build-script-probe.sh");
         let probe_body = br#"#!/bin/sh
 set -eu
 v="$("$RUSTC" --version)"
@@ -2581,14 +2568,11 @@ fi
         let occupied =
             store.join("build-script/work").join(format!("direct-{}", const_hex::display(&base.0)));
         fs::create_dir(&occupied).required("simulate interrupted run");
-        assert!(matches!(
-            rt.fresh(&loaded, Arc::clone(&script_no_rustc), base),
-            Err(super::ScriptError { why: super::ScriptWhy::Load(_), .. })
-        ));
-        fs::remove_dir(&occupied).required("a failed claim leaves the previous directory intact");
         let ran = rt
             .fresh(&loaded, script_no_rustc, base)
             .required("ScriptRuntime::fresh must inject pinned RUSTC shim even when omitted");
+        assert!(occupied.is_dir(), "an older work directory must not be removed");
+        fs::remove_dir(&occupied).required("clean up interrupted run");
         assert!(
             ran.outputs
                 .env
@@ -2610,12 +2594,12 @@ fi
         use crate::native_script::{NativeScript, run_script};
 
         let base = fresh_dir("native-script-rustc");
-        let store_bs = base.0.join("store/build-script");
+        let store_bs = base.0.path().join("store/build-script");
         let files_dir = store_bs.join("files");
-        let pkg_dir = base.0.join("pkg");
-        let out_dir = base.0.join("out");
-        let shelf_dir = base.0.join("shelf");
-        let sdk_dir = base.0.join("sdk");
+        let pkg_dir = base.0.path().join("pkg");
+        let out_dir = base.0.path().join("out");
+        let shelf_dir = base.0.path().join("shelf");
+        let sdk_dir = base.0.path().join("sdk");
         let sdk_include = sdk_dir.join("include");
         for dir in [&files_dir, &pkg_dir, &out_dir, &shelf_dir, &sdk_dir, &sdk_include] {
             fs::create_dir_all(dir).required("create test dir");
@@ -2629,7 +2613,7 @@ fi
         let shelf = canon(&shelf_dir);
         let sdk = canon(&sdk_dir);
 
-        let script_bin = base.0.join("script.bin");
+        let script_bin = base.0.path().join("script.bin");
         let body = br#"#!/bin/sh
 set -eu
 case "$RUSTC" in
@@ -2737,9 +2721,8 @@ esac
     fn run_native_build_script_sets_step_a_deterministic_env() {
         use std::os::unix::fs::PermissionsExt as _;
 
-        let root =
-            std::env::temp_dir().join(format!("blaze-step-a-det-env-test-{}", std::process::id(),));
-        let _guard = TempDirGuard(root.clone());
+        let guard = fresh_dir("step-a-det-env-test");
+        let root = guard.0.path();
         let manifest = root.join("pkg");
         let out = root.join("out");
         let bin = root.join("script.sh");

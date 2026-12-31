@@ -2271,47 +2271,38 @@ mod dep_out_tests {
 
 #[cfg(test)]
 mod checkout_tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use super::{
-        AtomicU64, CStore, CTaskStorage, CcObjectKey, CheckoutLimits, CliError, CompilerKind,
-        ContentId, Key, OnCStore, Ordering, OsCcCache, Pinned, SdkKey, ShelfMode, Store, TargetSdk,
-        Toolchain, c_tasks_built, checkout_rel_dir, lay_checkout_snapshot, set_up,
-        validate_rel_path, walk_checkout_pkg,
+        CStore, CTaskStorage, CcObjectKey, CheckoutLimits, CliError, CompilerKind, ContentId, Key,
+        OnCStore, OsCcCache, Pinned, SdkKey, ShelfMode, Store, TargetSdk, Toolchain, c_tasks_built,
+        checkout_rel_dir, lay_checkout_snapshot, set_up, validate_rel_path, walk_checkout_pkg,
     };
 
-    static TEST_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
-
-    struct TempDir(PathBuf);
+    struct TempDir(tempfile::TempDir);
 
     impl TempDir {
         fn new(tag: &str) -> TempDir {
-            let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::current_dir()
-                .expect("working directory")
-                .join(".work")
-                .join(std::format!("blaze-c-checkout-{tag}-{}-{seq}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).expect("create temp test dir");
-            TempDir(dir)
+            let parent = std::env::current_dir().expect("working directory").join(".work");
+            std::fs::create_dir_all(&parent).expect("create temp test parent");
+            TempDir(
+                tempfile::Builder::new()
+                    .prefix(&std::format!("blaze-c-checkout-{tag}-"))
+                    .tempdir_in(&parent)
+                    .expect("create temp test dir"),
+            )
         }
 
         fn path(&self) -> &Path {
-            self.0.as_path()
+            self.0.path()
         }
 
         fn write(&self, rel: &str, bytes: &[u8]) {
-            let full = self.0.join(rel);
+            let full = self.0.path().join(rel);
             if let Some(parent) = full.parent() {
                 std::fs::create_dir_all(parent).expect("create parent dir");
             }
             std::fs::write(&full, bytes).expect("write test file");
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 

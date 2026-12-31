@@ -47,6 +47,7 @@ rustix.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 blake3.workspace = true
 blaze-code.workspace = true
 blaze-tier.workspace = true

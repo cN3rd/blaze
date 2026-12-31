@@ -276,7 +276,10 @@ impl Expr<'_> {
                     .map(|glob| glob.compile_matcher());
                 for (i, pkg) in graph.packages.iter().enumerate() {
                     selected[i] = if pattern.contains('?') && !pkg.name.is_ascii() {
-                        blaze_driver::package_selectors::unicode_glob_match(pattern, pkg.name.as_str())
+                        blaze_driver::package_selectors::unicode_glob_match(
+                            pattern,
+                            pkg.name.as_str(),
+                        )
                     } else {
                         matcher.as_ref().is_some_and(|glob| glob.is_match(pkg.name.as_str()))
                     };

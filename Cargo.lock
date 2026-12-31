@@ -263,6 +263,7 @@ dependencies = [
  "const-hex",
  "libc",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -453,6 +454,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rand_xoshiro",
  "rustix",
+ "tempfile",
  "windows-sys 0.61.2",
 ]
 
@@ -797,6 +799,7 @@ dependencies = [
  "libc",
  "rustix",
  "sha2",
+ "tempfile",
 ]
 
 [[package]]

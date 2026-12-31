@@ -5,23 +5,23 @@
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// Claim a new directory without deleting another invocation's files, even on PID reuse.
-pub(crate) fn fresh_dir(parent: &Path, test: &str) -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
+pub(crate) fn fresh_dir(parent: &Path, test: &str) -> tempfile::TempDir {
     std::fs::create_dir_all(parent)
         .unwrap_or_else(|error| panic!("making {}: {error}", parent.display()));
-    loop {
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let base = parent.join(format!("blaze-cli-{test}-{}-{id}", std::process::id()));
-        match std::fs::create_dir(&base) {
-            Ok(()) => return base,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => panic!("making {}: {error}", base.display()),
-        }
+    let mut builder = tempfile::Builder::new();
+    let prefix = format!("blaze-cli-{test}-");
+    builder.prefix(&prefix);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
+    builder
+        .tempdir_in(parent)
+        .unwrap_or_else(|error| panic!("making temp dir in {}: {error}", parent.display()))
 }
 
 /// The invoking user's Blaze root before the child gets its isolated environment.
@@ -116,33 +116,17 @@ pub(crate) fn fresh_home_guard(test: &str, with_shelf: bool) -> TempDir {
 }
 
 #[must_use]
-pub(crate) struct TempDir(PathBuf);
+pub(crate) struct TempDir(tempfile::TempDir);
 
 impl TempDir {
     pub(crate) fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        if self.0.as_os_str().is_empty() {
-            return; // fresh_home transferred ownership to its caller.
-        }
-        if let Err(error) = std::fs::remove_dir_all(self.path()) {
-            if std::thread::panicking() {
-                eprintln!("removing {} during unwind: {error}", self.path().display());
-            } else {
-                panic!("removing {}: {error}", self.path().display());
-            }
-        }
+        self.0.path()
     }
 }
 
 /// For callers that manage cleanup themselves or keep a failed checkout for inspection.
 pub(crate) fn fresh_home(test: &str, with_shelf: bool) -> PathBuf {
-    let mut guard = fresh_home_guard(test, with_shelf);
-    std::mem::take(&mut guard.0)
+    fresh_home_guard(test, with_shelf).0.keep()
 }
 
 #[track_caller]
