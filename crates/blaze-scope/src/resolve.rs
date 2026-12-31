@@ -6577,7 +6577,7 @@ pub(crate) struct TokenRecorder {
     needs_lex: bool,
 }
 
-impl<'a> TokenRecorder {
+impl TokenRecorder {
     pub(crate) fn with_capacity_in(cap: usize, edition: Edition) -> Self {
         Self {
             cols: TokenColumns::with_capacity_in(cap),
@@ -6907,7 +6907,7 @@ impl<'a> TokenRecorder {
 
 /// The slab and the declaration rows come from one parse in the renderer's byte coordinates.
 /// The rows are copied to the crate only after block-call classification.
-fn outline_expansion<'a>(
+fn outline_expansion(
     expansion: &blaze_expand::Expansion,
     text: &str,
     columns: Option<&TokenColumns>,
@@ -6953,7 +6953,7 @@ fn expansion_outline_note<'a>(macro_name: &'a str, error: blaze_zir::ParseError,
 /// (`TextMark::local_inner`), never by rewriting tokens into `$crate::` here, so nested macro
 /// arguments and `stringify!` keep their exact tokens while single-segment bare function-like
 /// macro calls resolve in the defining crate.
-pub(crate) fn render_with<'a, W: Extend<Option<u32>>>(
+pub(crate) fn render_with<W: Extend<Option<u32>>>(
     stream: &TokenStream,
     here: Option<CrateItemKey>,
     dollar: impl Fn(usize) -> Option<CrateItemKey>,
@@ -7322,7 +7322,7 @@ fn roots_written_for(roots: &[(u32, CrateItemKey)], expansion: &blaze_expand::Ex
 /// crate's allocator. What outlives the call [`expand_call`] writes in the crate's allocator
 /// itself (`base.alloc`), each piece at its exact size: so the frame's peak is what is kept
 /// plus one call's scratch, and the two answers write equal bytes.
-fn expand_decls<'a, 'p: 'a, S: SourceTexts<'a>, P: Par>(
+fn expand_decls<'a: 'a, S: SourceTexts<'a>, P: Par>(
     base: &Base<'_, 'a, S>,
     run: &Run<'a, '_>,
     call: ItemKey,
@@ -7369,7 +7369,7 @@ type DiscoverBodies<'r, 'a> = &'r mut dyn FnMut(
 );
 
 /// [`expand_decls`]'s one call.
-fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
+fn expand_call<'a: 'a, S: SourceTexts<'a>>(
     base: &Base<'_, 'a, S>,
     run: &Run<'a, '_>,
     call: ItemKey,
@@ -8316,7 +8316,7 @@ struct PreparedBlock<'a> {
 
 /// Only the wrapper is independent of the run. Module limits, file reads and
 /// diagnostics depend on the exact prefix already published by the DFS.
-fn prepare_block<'a, 'o>(
+fn prepare_block<'a>(
     cx: LowerCx<'_, 'a, Tree<'a>>,
     (body, block_depth): (&crate::task::BodySrc<'a>, u32),
     call_part: Option<Result<&'a [u8], crate::expansion_origins::OriginsError>>,

@@ -9,7 +9,7 @@ use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
 use crate::graph::Sysroot;
 use crate::names::{Why, Written};
-use crate::resolve::{CrateInput, Names, NamesError, SourceTexts, Unread, resolve_crates};
+use crate::resolve::{CrateInput, Names, SourceTexts, Unread, resolve_crates};
 use crate::task::{Serial, WalkNote};
 
 /// Each crate's files, by its index.

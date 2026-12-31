@@ -9,7 +9,6 @@
 //! zero bytes a column ends with), so the load of the last value never reads past the column.
 //! A width above 56 bits can straddle nine bytes: its read takes the ninth byte too.
 
-use alloc::vec::Vec;
 use core::simd::{Simd, ToBytes, num::SimdUint};
 
 

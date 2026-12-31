@@ -38,11 +38,7 @@ use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use indexmap::IndexMap;
 
-#[cfg(test)]
-pub(super) use block::GetCost;
 pub(super) use super::elias_fano::encode_to as encode_elias_fano;
-#[cfg(test)]
-pub(super) use super::elias_fano::EliasFanoView;
 pub(super) use ids::{IdView, encode_ids};
 pub(super) use ints::{IntPolicy, IntView, encode_ints};
 pub(super) use strs::StrPolicy;

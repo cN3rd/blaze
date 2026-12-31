@@ -409,7 +409,7 @@ pub fn read_record<'a>(bytes: &'a [u8]) -> Result<DepScope<'a>, RecordRead> {
 /// reporter, seeing the flag ([`is_error_record`]), counts it without a finding, so only the
 /// failure itself is reported, once, at its cause (rule 19). Plan row A8: an error stops only
 /// what reads it. The bytes are a function of `key`, `name` and `edition` alone (rule 25).
-pub fn error_record<'b>(key: CrateItemKey, name: &str, edition: Edition) -> Result<RecordBytes, BuildError> {
+pub fn error_record(key: CrateItemKey, name: &str, edition: Edition) -> Result<RecordBytes, BuildError> {
     let root = crate::task::root_key(key);
     let scope = ScopeBuilder::<&str>::new(root).write()?;
     let modules = [Module { key: root, scope: &scope, chain: None }];
@@ -441,7 +441,7 @@ pub fn error_record_crate(bytes: &[u8]) -> Option<(CrateItemKey, &str)> {
 /// current module and its descendants"; from anywhere else it is a privacy error. So when
 /// `module`, in the crate whose INNER record is `inner`, binds `name` (in any namespace: a
 /// `use` imports all three), the failure is `Private`; otherwise `why` stands.
-pub fn why_reported<'a>(why: Unresolved, inner: &[u8], module: ItemKey, name: &str) -> Result<Unresolved, RecordRead> {
+pub fn why_reported(why: Unresolved, inner: &[u8], module: ItemKey, name: &str) -> Result<Unresolved, RecordRead> {
     if why != Unresolved::NotFound {
         return Ok(why);
     }
