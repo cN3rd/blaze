@@ -281,7 +281,7 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
         out: &mut CapVec<Cand>,
         candidate: Cand,
     ) -> Result<(), SolveError> {
-        { Ok(out.push(candidate)) }
+        Ok(out.push(candidate))
     }
 
     // Terms.
@@ -621,7 +621,7 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
         bound: u32,
         reach: Reach,
     ) -> Result<(), SolveError> {
-        { Ok(self.added.push(Added { source, pred, bound, via_only: false, reach })) }
+        Ok(self.added.push(Added { source, pred, bound, via_only: false, reach }))
     }
 
     /// Adds a nested goal under `bound` bound variables.

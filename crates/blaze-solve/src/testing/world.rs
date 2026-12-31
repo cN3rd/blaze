@@ -1504,7 +1504,7 @@ impl World {
                 );
                 let mut bucket =
                     Bucket { impls: list, columns: cap::Vec::new(), stride: 0, digest };
-                bucket.stride = { prefilter::columns_into(&fps, &mut bucket.columns) };
+                bucket.stride = prefilter::columns_into(&fps, &mut bucket.columns);
                 self.buckets.insert((tr, s), bucket);
             }
         }
