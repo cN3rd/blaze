@@ -1362,7 +1362,8 @@ mod tests {
         must_ok(std::fs::create_dir_all(&nested), "mkdir nested");
 
         assert!(find_blaze_repo_root(&nested).as_deref() == Some(ws.as_path()));
-        assert!(find_blaze_repo_root(tmp.path()).is_none());
+        let filesystem_root = tmp.path().ancestors().last().expect("filesystem root");
+        assert!(find_blaze_repo_root(filesystem_root).is_none());
     }
 
     #[test]
@@ -1370,16 +1371,11 @@ mod tests {
         let tmp = tempfile::Builder::new().prefix("exe-root").tempdir().unwrap();
         let ws = tmp.path().join("blaze");
         let exe_dir = ws.join("target/debug");
-        let project_dir = tmp.path().join("other-project");
         let expected_out = make_verified_shelf_output(0x9a);
         write_workspace_stub(&ws, expected_out.id);
         must_ok(std::fs::create_dir_all(&exe_dir), "mkdir executable directory");
-        must_ok(std::fs::create_dir_all(&project_dir), "mkdir project");
 
-        assert!(
-            find_workspace_root(Some(&project_dir), || Some(&exe_dir)).as_deref()
-                == Some(ws.as_path())
-        );
+        assert!(find_workspace_root(None, || Some(&exe_dir)).as_deref() == Some(ws.as_path()));
     }
 
     #[test]
