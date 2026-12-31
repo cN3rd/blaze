@@ -24,10 +24,6 @@ impl Kind {
             Self::Process => "kind_process",
         }
     }
-    pub fn of_test(test: &str) -> Option<Self> {
-        let last = test.rsplit("::").next()?;
-        Self::ALL.into_iter().find(|kind| kind.leaf() == last)
-    }
 }
 #[track_caller]
 pub fn simulate<O: Outcome>(config: Config, body: impl FnMut(&Tape) -> O) {

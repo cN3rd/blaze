@@ -100,9 +100,6 @@ impl SimLimits {
         batch_items: 1024,
         cache_slots: 4096,
     };
-    pub fn draw_hostile(tape: &Tape) -> Self {
-        Self::draw_between(tape, Self::HOSTILE_MIN, Self::HOSTILE_MAX)
-    }
     pub fn draw_between(tape: &Tape, min: Self, max: Self) -> Self {
         Self {
             segment_bytes: tape.tiny_cap(min.segment_bytes, max.segment_bytes, "segment bytes"),

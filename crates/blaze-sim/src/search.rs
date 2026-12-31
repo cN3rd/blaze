@@ -2,7 +2,7 @@
 
 use rand_xoshiro::{SplitMix64, rand_core::SeedableRng};
 
-use crate::limits::{Point, PointId};
+use crate::limits::PointId;
 use crate::observe::{ObserveMode, Tally};
 use crate::tape::{Record, Tail, Tape};
 use crate::text::{self, TextError};
@@ -245,13 +245,7 @@ pub enum Origin {
     Error,
     Overran,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Phase {
-    Given,
-    Generate,
-}
 pub struct Proposal<'a> {
-    pub phase: Phase,
     pub prefix: &'a [u64],
     pub tail: Tail,
 }
@@ -334,9 +328,6 @@ impl Search {
     pub fn reached(&self) -> &[&'static str] {
         &self.reached
     }
-    pub fn reached_point<P: Point>(&self, point: P) -> bool {
-        self.reached.contains(&point.id().path())
-    }
     pub(crate) fn most_choices(&self) -> u32 {
         self.config.most_choices
     }
@@ -370,18 +361,17 @@ impl Search {
         if let Some(result) = &self.result {
             return Next::Done(result);
         }
-        let (phase, prefix, tail) = if let Some(values) = self.config.given.tape.as_deref() {
-            (Phase::Given, values, Tail::Calm)
+        let (prefix, tail) = if let Some(values) = self.config.given.tape.as_deref() {
+            (values, Tail::Calm)
         } else {
             (
-                Phase::Generate,
                 &[][..],
                 Tail::Seeded(SplitMix64::seed_from_u64(
                     self.first.wrapping_add(u64::from(self.ran)),
                 )),
             )
         };
-        Next::Run(Proposal { phase, prefix, tail })
+        Next::Run(Proposal { prefix, tail })
     }
     pub fn ran(&mut self, record: &Record, ended: Ended) {
         if self.result.is_some() || self.ran >= self.count {
