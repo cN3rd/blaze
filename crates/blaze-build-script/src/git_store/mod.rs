@@ -3,9 +3,9 @@
 
 mod oid;
 mod pack;
-pub mod store;
+pub(crate) mod store;
 
 pub use oid::{Kind, Oid, oid_of};
-pub use pack::PackWhy;
+pub(crate) use pack::PackWhy;
 #[cfg(test)]
 pub(crate) use pack::DeltaWhy;
