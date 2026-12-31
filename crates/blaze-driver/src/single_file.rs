@@ -1,6 +1,7 @@
 //! Synthesize the manifest and source of a standalone script.
 //! Removing a shebang or frontmatter must preserve the original line numbers.
 
+#[cfg(test)]
 use crate::source_scan::significant_tokens;
 use alloc::{format, string::String};
 
