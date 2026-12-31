@@ -66,9 +66,6 @@ pub const PROVIDER_LIBSECRET: &str = "cargo:libsecret";
 /// Unported OS keychain provider on Windows.
 pub const PROVIDER_WINCRED: &str = "cargo:wincred";
 
-/// Unported asymmetric token provider.
-pub const PROVIDER_PASETO: &str = "cargo:paseto";
-
 /// Maximum nesting depth allowed in TOML arrays/inline tables (rule 18).
 const MAX_TOML_DEPTH: usize = 16;
 

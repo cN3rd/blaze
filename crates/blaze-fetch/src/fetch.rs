@@ -511,9 +511,6 @@ struct Buffers {
     /// Optional per-unit registry download origin and credentials (for private/auth-required
     /// sparse registries).
     crate_origins: CapVec<Option<Box<CrateOrigin>>>,
-    /// Optional default registry download origin and credentials applied to any crate unit
-    /// without a per-unit entry in `crate_origins`.
-    default_crate_origin: Option<Box<CrateOrigin>>,
     /// Structured secret-free 401 diagnostic for units that received HTTP 401.
     unauthorized: CapVec<Option<UnauthorizedInfo>>,
     /// Units wanted and not yet looked up, in the order wanted.
@@ -570,7 +567,6 @@ impl<'l> Machine<'l> {
                 states: CapVec::new(),
                 outcomes: CapVec::new(),
                 crate_origins: CapVec::new(),
-                default_crate_origin: None,
                 unauthorized: CapVec::new(),
                 lookups: VecDeque::new(),
                 locals: VecDeque::new(),
@@ -618,12 +614,6 @@ impl<'l> Machine<'l> {
         }
     }
 
-    /// Configures a default registry download origin and optional credentials used for any crate
-    /// unit without a per-unit override in [`Machine::set_crate_origin`].
-    pub fn set_default_crate_origin(&mut self, origin: CrateOrigin) {
-        self.buffers.default_crate_origin = Some(Box::new(origin));
-    }
-
     /// Structured, secret-free 401 diagnostic for `unit` when its request received HTTP 401.
     pub fn unauthorized(&self, unit: u32) -> Option<&UnauthorizedInfo> {
         let idx = unit as usize;
@@ -631,11 +621,7 @@ impl<'l> Machine<'l> {
     }
 
     fn origin_for(&self, idx: usize) -> Option<&CrateOrigin> {
-        self.buffers
-            .crate_origins
-            .get(idx)
-            .and_then(|o| o.as_deref())
-            .or(self.buffers.default_crate_origin.as_deref())
+        self.buffers.crate_origins.get(idx).and_then(|o| o.as_deref())
     }
 
     fn make_unauthorized_info(&self, idx: usize, token_sent: bool) -> UnauthorizedInfo {
