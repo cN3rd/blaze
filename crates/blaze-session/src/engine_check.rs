@@ -11372,7 +11372,7 @@ where
 ///    its outline (`Engine::plan_file`), one whose plan moved is planned again with none;
 /// 5. the filed outlines put as an Outlines phase's are, and the drive's tables re-pointed.
 #[inline(never)]
-fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
+fn serve_found<'d, 'f: 'm, 's, 'w, 'm>(
     rq: &mut Drive<'d, 'f, 's, 'w, 'm>,
     engine: &mut Engine<Everything, Answer<'_>>,
     store: &mut crate::store::CommandStore<'m, '_>,
