@@ -1180,18 +1180,6 @@ pub fn adt_has_writing_block(text: &str) -> bool {
     }
 }
 
-fn nested_item_surface<'a>(text: &'a str, item: &NestedItem) -> Option<&'a str> {
-    let own = item.range.get(text)?;
-    if item.kind == NestedKind::Fn && !item.body_writes && !item.surface {
-        if let Some((open, close)) = outer_brace_span(own) {
-            if own.get(close + 1..)?.trim().is_empty() {
-                return own.get(..open);
-            }
-        }
-    }
-    Some(own)
-}
-
 /// Bare, unqualified standard-library expression macros that never expand to module-level
 /// items (only expressions/statements), sorted lexicographically for binary search.
 ///
@@ -1680,7 +1668,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool {
                         u8::from(item.body_writes),
                         u8::from(item.surface),
                     ]);
-                    let Some(own) = nested_item_surface(text, item) else { return true };
+                    let Some(own) = item.range.get(text) else { return true };
                     feed(own.as_bytes());
                 }
             }
@@ -1771,7 +1759,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool {
         feed(&[item.kind.digest_tag(), u8::from(item.body_writes), u8::from(item.surface)]);
         let Ok(index) = usize::try_from(item.block) else { return true };
         let Some(hash) = inherited.get(index) else { return true };
-        let Some(own) = nested_item_surface(text, item) else { return true };
+        let Some(own) = item.range.get(text) else { return true };
         feed(hash);
         feed(&offset(own.len()).to_le_bytes());
         feed(own.as_bytes());
@@ -5857,28 +5845,6 @@ mod tests {
         assert_ne!(&deep[..], &changed[..]);
         assert_ne!(&deep[..], &inner_changed[..]);
         assert_eq!(&short[..], &inert[..]);
-    }
-
-    #[test]
-    fn local_function_body_edit_does_not_move_names_surface() {
-        let shape = |text: &str| {
-            let mut bytes = alloc::vec::Vec::new();
-            assert!(!super::digest_body_blocks(text, &mut |part| bytes.extend_from_slice(part)));
-            bytes
-        };
-        let first = shape("fn outer() { fn local() -> u8 { 1 } local() }");
-        let edited = shape("fn outer() { fn local() -> u8 { 2 } local() }");
-        let renamed = shape("fn outer() { fn other() -> u8 { 1 } other() }");
-        assert_eq!(first, edited);
-        assert_ne!(first, renamed);
-        assert_ne!(
-            shape("fn outer() { #[transform] fn local() -> u8 { 1 } }"),
-            shape("fn outer() { #[transform] fn local() -> u8 { 2 } }")
-        );
-        assert_ne!(
-            shape("fn outer() { fn local() { mod inside { pub const A: u8 = 1; } } }"),
-            shape("fn outer() { fn local() { mod inside { pub const A: u8 = 2; } } }")
-        );
     }
 
     #[test]
