@@ -1198,6 +1198,7 @@ impl ComptimeTypeArena {
 
     /// Total number of unique synthesized enums registered in this arena.
     #[inline]
+    #[cfg(test)]
     pub fn synthesized_enum_count(&self) -> usize {
         self.synthesized_enums.len()
     }
@@ -1228,6 +1229,7 @@ impl ComptimeTypeArena {
     }
 
     /// Returns the borrowed compile-time [`KeyOfFieldMeta`] for variant `idx` of a `KeyOf<T>` enum.
+    #[cfg(test)]
     pub fn key_of_field_meta(
         &self,
         entry: &SynthesizedEnumEntry,
@@ -1249,6 +1251,7 @@ impl ComptimeTypeArena {
     }
 
     /// Looks up compile-time field metadata inside a `KeyOf<T>` enum by field name (normalizing `r#`).
+    #[cfg(test)]
     pub fn find_key_of_field(
         &self,
         key_of_ty: ComptimeType,
@@ -1310,6 +1313,7 @@ impl ComptimeTypeArena {
 
     /// Returns `true` iff two reflected or synthesized structs have identical field names,
     /// visibilities, and field type keys in declaration order (e.g. `Required<Partial<T>> == T`).
+    #[cfg(test)]
     pub fn structurally_equal_fields(&self, a: ComptimeType, b: ComptimeType) -> bool {
         let (Some(fa), Some(fb)) = (self.fields_of(a), self.fields_of(b)) else {
             return false;
@@ -1397,6 +1401,7 @@ impl ComptimeTypeArena {
     }
 
     /// Constructs `Box<inner>` (`Type::box_of(ty)`).
+    #[cfg(test)]
     pub fn box_of(&mut self, inner: ComptimeType) -> Result<ComptimeType, TypeSynthesisError> {
         self.generic_app(TypeKey::of_named("bstd::boxed::Box"), "Box", &[inner])
     }
@@ -1672,6 +1677,7 @@ impl ComptimeTypeArena {
     /// Like [`Self::struct_from`], additionally checking for recursive self-embedding cycles
     /// against an explicit `self_key_hint` (used when evaluating mutually recursive or
     /// self-referencing comptime struct constructors).
+    #[cfg(test)]
     pub fn struct_from_with_key_hint(
         &mut self,
         comptime_fn_key: TypeKey,
@@ -1828,6 +1834,7 @@ impl ComptimeTypeArena {
     /// Evaluates `Type::enum_from(desc)` with full identifier validation, duplicate variant
     /// detection, representation variant-count bounds, deterministic content-addressed
     /// [`SynthesizedEnumKey`] derivation, and memoized cache lookup.
+    #[cfg(test)]
     pub fn enum_from(
         &mut self,
         comptime_fn_key: TypeKey,
@@ -2078,6 +2085,7 @@ impl ComptimeTypeArena {
     /// Deterministic compile-time `(size_bytes, align_bytes)` estimate for `ty` used to compute
     /// `KeyOf<T>` field `byte_offset` metadata without machine-state dependence (Rule 21).
     /// Returns (0, 1) for unavailable estimates. Metadata synthesis uses the fallible walk.
+    #[cfg(test)]
     pub fn deterministic_layout_of(&self, ty: ComptimeType) -> (u32, u32) {
         self.layout_of_bounded(ty, 0, &mut 0).unwrap_or((0, 1))
     }
