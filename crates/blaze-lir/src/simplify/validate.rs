@@ -189,26 +189,8 @@ impl ValidationReport {
     }
 }
 
-/// Deterministic 64-bit SplitMix64 PRNG (no ambient state).
-struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    #[inline]
-    const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    #[inline]
-    fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-}
+use rand_xoshiro::SplitMix64;
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
 #[inline]
 const fn mask_u64(bits: u32) -> u64 {
@@ -650,7 +632,7 @@ pub fn validate_equivalence(
             }
 
             // (c) Deterministic boundary-table combinations up to cap.
-            let mut b_rng = SplitMix64::new(opts.seed ^ 0xa076_1d64_78bd_642f);
+            let mut b_rng = SplitMix64::seed_from_u64(opts.seed ^ 0xa076_1d64_78bd_642f);
             while boundary_run < MAX_BOUNDARY_CASES {
                 for i in 0..n_params {
                     let Some(dom) = domains.get(i) else {
@@ -684,7 +666,7 @@ pub fn validate_equivalence(
 
     // 3. Deterministic structured SplitMix64 random samples across 4 bit-vector strata:
     //    uniform full-width, small loop/shift values, near-extrema offsets, and sparse powers-of-2.
-    let mut rng = SplitMix64::new(opts.seed);
+    let mut rng = SplitMix64::seed_from_u64(opts.seed);
     for sample in 0..opts.random_samples {
         for i in 0..n_params {
             let Some(&bits) = abi.param_bits.get(i) else {

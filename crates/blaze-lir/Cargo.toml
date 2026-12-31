@@ -14,6 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+rand_xoshiro.workspace = true
 rustc_apfloat.workspace = true
 indexmap.workspace = true
 foldhash.workspace = true

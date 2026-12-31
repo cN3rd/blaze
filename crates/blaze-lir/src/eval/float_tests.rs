@@ -23,16 +23,14 @@ use crate::arith::float::{float_bin, float_convert, float_to_int, float_unary, i
 use crate::tests::must_ok_msg;
 use crate::{Op, Ty};
 
-/// A seeded splitmix64: the same pairs on every run and machine.
-struct Seq(u64);
+use rand_xoshiro::rand_core::{Rng as _, SeedableRng as _};
+
+/// A seeded generator: the same pairs on every run and machine.
+struct Seq(rand_xoshiro::SplitMix64);
 
 impl Seq {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        self.0.next_u64()
     }
 }
 
@@ -143,7 +141,7 @@ fn f64_pair(seq: &mut Seq) -> (u64, u64) {
 /// Expected line: `test eval::float_tests::f32_matches_host ... ok`.
 #[test]
 fn f32_matches_host() {
-    let mut seq = Seq(0x5EED_F32F_64AB_C001);
+    let mut seq = Seq(rand_xoshiro::SplitMix64::seed_from_u64(0x5EED_F32F_64AB_C001));
     for _ in 0..10_000 {
         let (a, b) = f32_pair(&mut seq);
         for op in OPS {
@@ -232,7 +230,7 @@ fn narrow(x: f32) -> u16 {
 /// Expected line: `test eval::float_tests::f16_via_f32_exact ... ok`.
 #[test]
 fn f16_via_f32_exact() {
-    let mut seq = Seq(0x00F1_6F16_0000_0016);
+    let mut seq = Seq(rand_xoshiro::SplitMix64::seed_from_u64(0x00F1_6F16_0000_0016));
     let bs: [u16; 64] =
         core::array::from_fn(|_| must_ok_msg(u16::try_from(seq.next() & 0xffff), "low 16 bits"));
     for a in 0..=u16::MAX {
@@ -326,7 +324,7 @@ fn square_root_and_integral_rounding() {
     );
     assert_eq!(float_unary(Op::Nearest, Ty::F16, 0xb800), Ok(0x8000));
     assert_eq!(float_unary(Op::Fround, Ty::F16, 0xb800), Ok(0xbc00));
-    let mut seq = Seq(0x3578_38b4_2a31_e352);
+    let mut seq = Seq(rand_xoshiro::SplitMix64::seed_from_u64(0x3578_38b4_2a31_e352));
     for _ in 0..2048 {
         let bits = seq.next();
         let x = f64::from_bits(bits);

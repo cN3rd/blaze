@@ -265,15 +265,6 @@ fn add_f128() -> (Func, RefId) {
     (must_ok_msg(b.finish_checked(), "the f128 add is valid LIR"), addtf3)
 }
 
-/// The next of a splitmix64 sequence: fixed inputs, the same on every run.
-fn next(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
-}
-
 /// LIR's rule (lib.rs, "Semantics"): an operation without flags is defined, and `add` on
 /// integers wraps (Cranelift's `iadd`, LLVM's `add` without `nsw`/`nuw`), lane by lane on a
 /// vector (op.rs: "Floats, scalar or lane by lane"; integer arithmetic likewise). So lane `k`
@@ -294,11 +285,12 @@ fn scalarize_add_v4i32() {
         "a vector is left:\n{}",
         print(func.view())
     );
-    let mut state = 0x5eed_u64;
+    use rand_xoshiro::rand_core::{Rng as _, SeedableRng as _};
+    let mut state = rand_xoshiro::SplitMix64::seed_from_u64(0x5eed);
     for case in 0..8 {
         let inputs: [u32; 8] = core::array::from_fn(|_| match case {
             0 => u32::MAX,
-            _ => crate::arith::low_u32(u128::from(next(&mut state))),
+            _ => crate::arith::low_u32(u128::from(state.next_u64())),
         });
         let args: [Val; 8] = core::array::from_fn(|k| Val::Int(u128::from(inputs[k])));
         let outcome = must_ok_msg(

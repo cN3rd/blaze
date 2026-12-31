@@ -2116,21 +2116,16 @@ pub fn build_simultaneous_mut_and_index_borrow() -> Flow {
 
 // --------------------------------------------------------------------------- deterministic PRNG
 
-struct SplitMix64 {
-    state: u64,
-}
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
+struct SplitMix64(rand_xoshiro::SplitMix64);
 
 impl SplitMix64 {
-    const fn new(seed: u64) -> Self {
-        Self { state: seed }
+    fn new(seed: u64) -> Self {
+        Self(rand_xoshiro::SplitMix64::seed_from_u64(seed))
     }
 
     fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15u64);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11ebu64);
-        z ^ (z >> 31)
+        self.0.next_u64()
     }
 
     fn below(&mut self, bound: u32) -> u32 {

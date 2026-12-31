@@ -615,6 +615,7 @@ name = "blaze-flow"
 version = "0.0.0"
 dependencies = [
  "blaze-sim",
+ "rand_xoshiro",
 ]
 
 [[package]]
@@ -866,6 +867,7 @@ dependencies = [
  "foldhash",
  "hashbrown",
  "indexmap",
+ "rand_xoshiro",
  "rustc_apfloat",
 ]
 

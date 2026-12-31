@@ -2932,21 +2932,18 @@ mod dst_tests {
     use crate::start_list::Certificate;
     use crate::test_cache::{VerifiedDecode, decode_verified_status, encode_verified};
 
-    /// Deterministic PRNG (xorshift64*) for reproducible DST interleavings.
-    struct Rng(u64);
+    use rand_xoshiro::rand_core::{Rng as _, SeedableRng as _};
+
+    /// Deterministic PRNG for reproducible DST interleavings.
+    struct Rng(rand_xoshiro::SplitMix64);
 
     impl Rng {
         fn new(seed: u64) -> Self {
-            Self(if seed == 0 { 0x9e37_79b9_7f4a_7c15 } else { seed })
+            Self(rand_xoshiro::SplitMix64::seed_from_u64(seed))
         }
 
         fn next_u64(&mut self) -> u64 {
-            let mut x = self.0;
-            x ^= x >> 12;
-            x ^= x << 25;
-            x ^= x >> 27;
-            self.0 = x;
-            x.wrapping_mul(0x2545_f491_4f6c_1dd1)
+            self.0.next_u64()
         }
 
         fn range(&mut self, upper: usize) -> usize {

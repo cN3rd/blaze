@@ -15,6 +15,7 @@ doctest = false
 
 # Uses standard library collections for analysis storage.
 [dependencies]
+rand_xoshiro.workspace = true
 
 [dev-dependencies]
 # `check`, `control`: the simulations and their planted-bug controls.

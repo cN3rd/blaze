@@ -3715,16 +3715,6 @@ fn extract_canonical_dag(
     })
 }
 
-/// Deterministic SplitMix64 step for bitvector oracle vectors (Rule 25: fixed seed).
-#[inline]
-const fn splitmix64(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
 /// Builds the 64-vector deterministic bitvector oracle suite (edge cases + SplitMix64 vectors).
 fn build_oracle_vectors(bits: u32) -> [[u64; MAX_DAG_INPUTS]; ORACLE_VECTORS] {
     let m = mask_of(bits);
@@ -3757,11 +3747,13 @@ fn build_oracle_vectors(bits: u32) -> [[u64; MAX_DAG_INPUTS]; ORACLE_VECTORS] {
     for (i, &row) in fixed.iter().enumerate() {
         set_at(&mut vecs, i, row);
     }
-    let mut rng = 0x243F_6A88_85A3_08D3u64 ^ u64::from(bits);
+    use rand_xoshiro::rand_core::{Rng, SeedableRng};
+    let mut rng =
+        rand_xoshiro::SplitMix64::seed_from_u64(0x243F_6A88_85A3_08D3u64 ^ u64::from(bits));
     for i in fixed.len()..ORACLE_VECTORS {
-        let a = splitmix64(&mut rng) & m;
-        let b = splitmix64(&mut rng) & m;
-        let c = splitmix64(&mut rng) & m;
+        let a = rng.next_u64() & m;
+        let b = rng.next_u64() & m;
+        let c = rng.next_u64() & m;
         set_at(&mut vecs, i, [a, b, c]);
     }
     vecs
