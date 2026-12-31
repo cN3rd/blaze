@@ -688,6 +688,7 @@ impl<'b> Running<'b> {
         let elapsed_ns = now.saturating_sub(self.from_ns);
         if let Some(counts) = board.counts.get(self.stage.index()) {
             counts.cpu_ns.fetch_add(elapsed_ns, Ordering::AcqRel);
+            #[cfg_attr(not(test), allow(unused_variables))]
             let done = counts.done.fetch_add(1, Ordering::AcqRel) + 1;
             match board.plant {
                 #[cfg(test)]

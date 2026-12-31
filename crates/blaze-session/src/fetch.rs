@@ -822,6 +822,7 @@ mod net {
         /// graph reaches it ([`Lockfile::want_ahead`]) or its task asks ([`Net::outcome`]), so
         /// a lock entry nothing reaches is never looked up or fetched.
         pub(super) fn new(units: Arc<[Unit<'f>]>, env: &FetchEnv<'_>) -> Net<'f> {
+            #[cfg_attr(not(test), allow(unused_mut))]
             let mut lan = env.lan_peer;
             #[cfg(test)]
             if !super::NETWORK.get() {

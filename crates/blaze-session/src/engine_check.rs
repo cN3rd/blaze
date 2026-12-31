@@ -4438,9 +4438,9 @@ fn check_and_open<R>(
 
     let request = RequestStorage::default();
     edge(out, err, phases, flags, home_root_override, &request, |edge, phases| {
-        let Edge { root, opts, mut shown, out, err, caps, shown_root, frame, place, lazy_sdk, workers, producers, member, unsafe_policy, .. } = edge;
-        let mut fixes_applied: u32 = 0;
-        let mut files_fixed: u32 = 0;
+        let Edge { root, opts, mut shown, out, err, frame, place, lazy_sdk, workers, producers, member, unsafe_policy, .. } = edge;
+        let fixes_applied: u32 = 0;
+        let files_fixed: u32 = 0;
         // One store open shared across pre-check warm selection, `check_live`, and `Standing`
         // (eliminating the second `open_for_command` on every `blaze run`/`test`/`ci`/`export`).
         let keep_store = shared_store.is_some();
@@ -6064,6 +6064,7 @@ fn checking<'f, 's: 'f>(
     };
     let mut rank_roots = || layout_roots();
     // The pointer and the last request's lines, in a frame of their own ([`own_frame`]).
+    #[cfg_attr(not(test), allow(unused_mut))]
     let (mut unreadable, mut pointer, mut last_lines, mut preopened_root, mut other_checkout, mut own_whole, mut own_scoped, mut base_aux, mut base_line) = own_frame(|| -> Result<_, CliError> {
         let mut unreadable: Option<crate::engine_answer::Unreadable> = prior_unreadable;
         let mut base_line = BaseLine::NONE;
@@ -7926,7 +7927,6 @@ fn checking<'f, 's: 'f>(
             &stamps,
             board,
             phases,
-            frame,
             &tools,
             workers,
             &env,
@@ -13259,7 +13259,6 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
     stamps: &FromMeta,
     board: &crate::engine_status::Board<'_>,
     phases: &mut Phases,
-    frame: &'f RequestStorage,
     tools: &blaze_engine::Tools,
     workers: NonZeroU32,
     env: &FetchEnv<'_>,
@@ -13666,7 +13665,7 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     last_lines: Option<&crate::engine_lines::Last<'_>>,
     plant: crate::engine_ready_edit::CommitPlant,
 ) -> Result<ReadyDrove<'r>, CliError> {
-    let (frame, alloc, _, tools) = (rq.frame, std::alloc::Global, std::alloc::Global, rq.tools);
+    let (frame, tools) = (rq.frame, rq.tools);
     let env = rq.env;
     let clock_value = rq.clock;
     let clock = &clock_value;
@@ -16847,7 +16846,6 @@ mod ready_notes_tests {
         let home = crate::store::Home::of(Some(crate::store::HomeRoot::BlazeHome(
             dir.path().to_str().expect("utf-8 test path"),
         ))).expect("home");
-        let frame = &RequestStorage::default();
         let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 43 }, std::alloc::Global).expect("store");
         let mut store = crate::store::CommandStore::new(&lent, false, 0).expect("command store");
 
