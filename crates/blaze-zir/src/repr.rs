@@ -67,6 +67,7 @@ pub enum WireRepr {
 }
 
 impl WireRepr {
+    #[cfg(test)]
     const fn version(self) -> u16 {
         match self {
             Self::Unversioned => 1,
@@ -442,6 +443,7 @@ fn strip_raw_ident(text: &str) -> &str {
     }
 }
 
+#[cfg(test)]
 fn words(args: &str) -> impl Iterator<Item = &str> {
     use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
