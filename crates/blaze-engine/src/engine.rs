@@ -1594,21 +1594,6 @@ pub enum EngineError {
     MissingReadAudit {
         serial: Gen,
     },
-    AuditBase {
-        expected: Key,
-        recorded: Key,
-    },
-    AuditCount {
-        base: Key,
-        field: &'static str,
-        count: u64,
-        limit: u64,
-    },
-    AuditWitness {
-        base: Key,
-        reader: Name,
-        cell: CellId,
-    },
 }
 
 impl From<alloc::collections::TryReserveError> for EngineError {
@@ -1768,16 +1753,6 @@ impl fmt::Display for EngineError {
             EngineError::MissingReadAudit { serial } => {
                 write!(f, "answer {} has no certified read audit (engine.rs)", serial.0)
             }
-            EngineError::AuditBase { expected, recorded } => {
-                write!(f, "read audit is for {recorded:?}, expected answer {expected:?}")
-            }
-            EngineError::AuditCount { base, field, count, limit } => {
-                write!(f, "answer {base:?}'s read audit has {count} {field}, past {limit}")
-            }
-            EngineError::AuditWitness { base, reader, cell } => write!(
-                f,
-                "answer {base:?}'s read audit requires sorted distinct undefined ordinary reads, refused {reader:?}'s {cell:?}"
-            ),
         }
     }
 }

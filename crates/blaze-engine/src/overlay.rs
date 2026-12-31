@@ -130,18 +130,6 @@ impl ModBloom {
         self.0 == 0
     }
 
-    /// Maps an arbitrary 64-bit `(namespace, ident)` hash into one well-mixed bit in `0..128`
-    /// using the splitmix64 finalizer (zero `as`-casts, 100% deterministic across platforms).
-    #[inline]
-    pub const fn bit_for_hash(mut hash: u64) -> Self {
-        hash ^= hash >> 30;
-        hash = hash.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        hash ^= hash >> 27;
-        hash = hash.wrapping_mul(0x94D0_49BB_1331_11EB);
-        hash ^= hash >> 31;
-        Self(1u128 << (hash & 127))
-    }
-
     /// Maps a domain-separated identifier payload into one bit in `0..128`.
     #[inline]
     pub fn from_bytes(domain: &'static str, bytes: &[u8]) -> Self {
@@ -160,12 +148,6 @@ impl ModBloom {
     #[inline]
     pub fn insert(&mut self, bit: Self) {
         self.0 |= bit.0;
-    }
-
-    /// Adds a 64-bit `(namespace, ident)` hash into `self`.
-    #[inline]
-    pub fn insert_hash(&mut self, hash: u64) {
-        self.0 |= Self::bit_for_hash(hash).0;
     }
 
     /// Whether `self` shares at least one bit with `mask`.
@@ -324,16 +306,6 @@ pub struct ReadAudit {
     examples_changed: bool,
 }
 
-/// Fields for the answer writer's verified record. The base is the answer root it
-/// describes. All ordinary failures are needed to promote examples after a later edit.
-pub struct ReadAuditRecord<M> {
-    pub base: Key,
-    pub heads: u64,
-    pub signatures: u64,
-    /// Strictly ascending (reader, cell).
-    pub missing: M,
-}
-
 impl ReadAudit {
     pub(crate) fn from_pages(answer: &Answer<'_>) -> Result<Self, LastError> {
         let mut audit = Self {
@@ -363,15 +335,6 @@ impl ReadAudit {
             return Err(error);
         }
         Ok(audit)
-    }
-
-    pub fn record(&self, base: Key) -> ReadAuditRecord<impl Iterator<Item = (Name, CellId)> + '_> {
-        ReadAuditRecord {
-            base,
-            heads: sat_u64(self.heads),
-            signatures: self.signatures,
-            missing: self.missing.iter().copied(),
-        }
     }
 
     pub(crate) fn from_answer(answer: &Answer<'_>) -> Self {
@@ -404,11 +367,6 @@ impl ReadAudit {
 
     pub fn heads(&self) -> u32 {
         sat_u32(self.heads)
-    }
-
-    /// Missing memberships, excluding signatures, followed by missing signature memberships.
-    pub fn undefined_counts(&self) -> (u32, u32) {
-        (sat_u32(self.missing.len()), u32::try_from(self.signatures).unwrap_or(u32::MAX))
     }
 
     /// The first eight ordinary missing memberships in the exhaustive audit's order.
@@ -631,84 +589,6 @@ impl<'a> Answer<'a> {
         prior.readers = ReaderEdits::try_merge_newer(prior.readers, next.readers)?;
         prior.reader_blooms.append(&mut next.reader_blooms);
         self.work = Some(prior);
-        Ok(())
-    }
-
-    /// Attach the proof from the writer's authenticated record to the decoded answer
-    /// whose root is `base`. A materialized answer supplies its row count directly.
-    /// An explicit restore on a page view counts its rows to validate the proof's bounds.
-    pub fn restore_read_audit(
-        &mut self,
-        base: Key,
-        record: ReadAuditRecord<impl IntoIterator<Item = (Name, CellId)>>,
-    ) -> Result<(), EngineError> {
-        if record.base != base {
-            return Err(EngineError::AuditBase { expected: base, recorded: record.base });
-        }
-        let rows = if self.stored.is_some() {
-            let mut count = 0u64;
-            self.visit_rows(|task| {
-                count = count.checked_add(1).ok_or(LastError::CertificateCount {
-                    task,
-                    column: "rows",
-                    previous: u32::MAX,
-                })?;
-                Ok(())
-            })?;
-            count
-        } else {
-            sat_u64(self.rows.len())
-        };
-        let edges = rows.saturating_mul(sat_u64(crate::READS_CAP));
-        for (field, count, limit) in
-            [("heads", record.heads, rows), ("undefined signature reads", record.signatures, edges)]
-        {
-            if count > limit {
-                return Err(EngineError::AuditCount { base, field, count, limit });
-            }
-        }
-        let Ok(heads) = usize::try_from(record.heads) else {
-            return Err(EngineError::AuditCount {
-                base,
-                field: "heads",
-                count: record.heads,
-                limit: sat_u64(usize::MAX),
-            });
-        };
-        let mut audit = ReadAudit {
-            heads,
-            signatures: record.signatures,
-            missing: BTreeSet::new(),
-            examples: [None; 8],
-            examples_changed: false,
-        };
-        let mut last = None;
-        // Generation rows have no seen digests. Decode each reader's delta-coded
-        // cell list once, even when many of its reads are missing.
-        let mut reads = BTreeSet::new();
-        for (reader, id) in record.missing {
-            if last.map(|(name, _)| name) != Some(reader) {
-                reads.clear();
-                for cell in self.read_cells(reader)?.into_iter().flatten() {
-                    reads.insert(cell);
-                }
-            }
-            if last.is_some_and(|pair| pair >= (reader, id))
-                || id.of.kind == Kind::Signature
-                || self.row_facts(id.of)?.is_some()
-                || self.has_cell(&id)?
-                || !reads.contains(&id)
-            {
-                return Err(EngineError::AuditWitness { base, reader, cell: id });
-            }
-            last = Some((reader, id));
-            audit.ordinary_membership(reader, id, true);
-        }
-        audit.refresh_examples(self);
-        if let Some(error) = self.refusal() {
-            return Err(error.into());
-        }
-        self.read_audit = Some(Ok(audit));
         Ok(())
     }
 }
@@ -1815,11 +1695,6 @@ impl<L: LastAnswer> Overlay<L> {
         self.work.reader_blooms.insert((id, reader), Some(bloom));
     }
 
-    /// Removes any [`ModBloom`] filter attached to `(id, reader)` for this request.
-    pub fn clear_reader_bloom(&mut self, id: CellId, reader: Name) {
-        self.work.reader_blooms.insert((id, reader), None);
-    }
-
     /// Returns the effective [`ModBloom`] attached to `(id, reader)` (shadowing rule: this
     /// request's writes first, then the last answer's).
     pub fn reader_bloom(&self, id: &CellId, reader: Name) -> Option<ModBloom> {
@@ -2162,7 +2037,7 @@ mod cold_apply_tests {
     use super::{
         ABSENT, Answer, BTreeMap, Cell, CellDelta, CellId, CellTable, ContentId, EngineError, Fold,
         Gen, Key, Kind, LastAnswer, LastError, ModBloom, Name, Overlay, Phase, Plant, ReadAudit,
-        ReadAuditRecord, Row, SMap, SVec, Stage, Vec, Work, sat_u64,
+        Row, SMap, SVec, Stage, Vec, Work, sat_u64,
     };
     use crate::engine::by_cell;
     use crate::readers::{Mapped, Paired, ReaderIndex};
@@ -2526,16 +2401,9 @@ mod cold_apply_tests {
         let name = mk_name(Kind::Given, 1);
         let file = mk_name(Kind::FileItems, 1);
         answer.rows.insert(name, mk_row(name, Stage::Heads, file, Vec::new()));
-        let base = Key(name.subject);
-        answer.restore_read_audit(
-            base,
-            ReadAuditRecord {
-                base,
-                heads: 0,
-                signatures: 0,
-                missing: core::iter::empty::<(Name, CellId)>(),
-            },
-        )?;
+        let mut audit = ReadAudit::from_answer(&answer);
+        audit.heads = 0;
+        answer.read_audit = Some(Ok(audit));
         let mut view = Overlay::new_in(answer, Gen(1), Plant::None)?;
         assert!(view.take_row(name)?.is_some());
         let (answer, work) = view.into_parts();
