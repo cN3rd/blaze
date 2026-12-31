@@ -2003,7 +2003,7 @@ pub(crate) fn resolve_one<'a, S: SourceTexts<'a>, P: Par>(
 }
 
 #[expect(clippy::too_many_arguments, reason = "one crate's every input, named")]
-pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
+pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
     graph: &CrateGraph<&'a str>,
     input: &CrateInput<'a>,
     id: CrateId,
