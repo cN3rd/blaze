@@ -6,8 +6,8 @@
 //! takes that item's head from the request's frozen heads (engine_bodies.rs `run_stretch`,
 //! `BodySeed`), which the Heads stage made under its own snapshot, so the Bodies stage demands no
 //! text for it. Within one opened `Records` the whole text is fetched once (`ItemsRecord::whole`
-//! keeps it in its `seen` memo), so the stage's demands are one per opening of the member's
-//! records that reads the text, never one per body.
+//! keeps it in its `seen` memo), and the shared expansion cache reuses records opened by
+//! earlier stages, so the store is fetched only on a cache miss, never per body.
 
 use super::engine_check_tests::{TestWorld, write_world as write};
 
@@ -131,16 +131,10 @@ fn bodies_that_name_a_macro_written_struct_demand_no_expansion_text() {
 /// Two bodies ONE macro call wrote, checked fresh. Both are checked by the one task of the call's
 /// entry (engine_bodies.rs `groups`, step 2: each body an expansion at the entry wrote is in that
 /// entry's list), so the answer holds one `BodyCheck` row for them. The expansion's text is the
-/// text of both bodies; within one opened `Records` it is fetched once and kept
-/// (blaze-scope items_record.rs `ItemsRecord::whole`, its `seen` memo). The stage opens the
-/// member's records twice and each opening reads it: `groups` lists the two fns (front2
-/// project_records.rs `list_with` reads `text_of` of each), and the entry's stretch checks them
-/// (engine_bodies.rs `run_stretch`). So, a unit that holds the package, 1 listing demand of its
-/// own expansion record (the unit's crate key is in the record's column), and 1 stretch demand
-/// for the unit that checks: one per opening, never one per body (observed (3, 2) with two
-/// units, 2026-11-19, when the first holder alone checked; since D191 every holder checks, a
-/// row each, so (4, 2) with two units). The row keeps a read of the expansion's cell, so an edit of the macro's text
-/// re-checks both bodies.
+/// text of both bodies. Since `627357d085` added the request-wide shared expansion cache,
+/// the Heads stage populates both unit-specific records before Bodies; neither the listing
+/// nor the stretch needs a new store fetch. The row still keeps a read of the expansion's
+/// cell, so an edit of the macro's text re-checks both bodies.
 #[test]
 fn two_bodies_one_call_wrote_demand_its_text_once_per_records_opening() {
     let io = TestWorld::new();
@@ -155,18 +149,15 @@ fn two_bodies_one_call_wrote_demand_its_text_once_per_records_opening() {
     // blaze-surface macro_def.rs `DefSite::krate`), each unit's crate key, and the record's key
     // is the digest of text and column (blaze-scope expansion_records.rs `key_of`). `groups`
     // opens each unit's records and lists it (engine_bodies.rs `groups`, the
-    // `names_records_with_snapshot` there): 1 demand a unit. The two bodies are checked under
-    // the first unit alone (engine_bodies.rs `Decision::Taken`, "checked under the first"), so
-    // the entry's stretch adds 1 demand of that unit's key. Floor: units + 1 demands of `units`
-    // distinct keys; one unit gives (2, 1). When the second unit checks too, its stretch adds 1.
-    // D191: every unit that holds a body checks it (no longer "under the first unit alone"), so
-    // each unit's stretch adds its 1 demand: 2 demands a unit, of `units` distinct keys.
+    // `names_records_with_snapshot` there). Both units' keys are reached and their bodies
+    // checked, but the request-wide expansion cache supplies the text without another store
+    // fetch. Keep checking both the zero-fetch floor and the distinct unit-specific keys.
     let units = units_of(&io);
     assert!(units >= 1, "the package is held by at least one unit");
     assert_eq!(
         expansion_reads(&io),
-        (2 * units, units),
-        "each unit's listing fetches its own expansion record of the call once, and each unit's stretch, every holder checking (D191), fetches it once more ({units} unit(s))"
+        (0, units),
+        "the shared cache serves each unit's listing and stretch without another store fetch ({units} distinct unit key(s))"
     );
 
     let rows = body_reads(&io);
