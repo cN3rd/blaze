@@ -171,18 +171,7 @@ pub(super) enum Oracle {
     Equal,
 }
 
-/// The prefix of the coverage notes [`Oracle::MissingCoverage`] names (engine_check.rs
-/// `not_checked_notes`, printed through blaze-report `frame::note`).
-const COVERAGE_NOTE: &str = "note: NOT checked: ";
 
-/// Whether `now` is `fresh` but for [`COVERAGE_NOTE`] lines only `fresh` printed (one at least).
-fn missing_coverage_only(now: &Answer, fresh: &Answer) -> bool {
-    now.ids == fresh.ids
-        && now.checked.status == fresh.checked.status
-        && only_in(&now.lines, &fresh.lines).next().is_none()
-        && only_in(&fresh.lines, &now.lines).next().is_some()
-        && only_in(&fresh.lines, &now.lines).all(|line| line.starts_with(COVERAGE_NOTE))
-}
 
 /// The row after an edit: runs a FRESH request on the edited files (call it after every `why`
 /// probe: the fresh request writes a new stored answer), prints the row, and asserts `oracle`.
