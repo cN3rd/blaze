@@ -1,8 +1,16 @@
-use std::ffi::CStr;
-use std::fmt;
-#[cfg(unix)]
-use std::os::fd::OwnedFd;
+use std::{
+    collections::VecDeque,
+    ffi::CStr,
+    fmt,
+    path::PathBuf,
+    sync::mpsc::{self, Receiver, TryRecvError},
+    time::Duration,
+};
 
+use notify::{
+    Event, EventKind, RecursiveMode, Watcher,
+    event::{ModifyKind, RenameMode},
+};
 use rustix::io::Errno;
 
 pub(crate) const MAX_WATCHED_FDS: usize = if cfg!(windows) { 16 } else { 256 };
@@ -91,17 +99,11 @@ impl WatchDebouncer {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(crate) enum WatchError {
-    TableFull {
-        capacity: usize,
-    },
-    Sys {
-        op: &'static str,
-        errno: Errno,
-    },
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-    Unsupported,
+    TableFull { capacity: usize },
+    Sys { op: &'static str, errno: Errno },
+    Notify(notify::Error),
 }
 
 impl fmt::Display for WatchError {
@@ -109,382 +111,210 @@ impl fmt::Display for WatchError {
         match self {
             Self::TableFull { capacity } => write!(f, "watch table full ({capacity})"),
             Self::Sys { op, errno } => write!(f, "{op}: {errno}"),
-            #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-            Self::Unsupported => f.write_str("file watcher unsupported on this platform"),
+            Self::Notify(error) => write!(f, "{error}"),
         }
     }
 }
 
 impl std::error::Error for WatchError {}
 
-#[cfg(target_os = "linux")]
 pub(crate) struct FsWatcher {
-    fd: OwnedFd,
-    entries: [Option<(i32, WatchToken)>; MAX_WATCHED_FDS],
-    buf: [u8; 4096],
-    offset: usize,
-    filled: usize,
+    watcher: notify::RecommendedWatcher,
+    events: Receiver<notify::Result<Event>>,
+    entries: Vec<(PathBuf, WatchToken)>,
+    pending: VecDeque<WatchEvent>,
 }
 
-#[cfg(target_os = "linux")]
 impl FsWatcher {
     pub(crate) fn new() -> Result<Self, WatchError> {
-        use rustix::fs::inotify::{self, CreateFlags};
-        let fd = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)
-            .map_err(|errno| WatchError::Sys { op: "inotify_init1", errno })?;
-        Ok(Self { fd, entries: [None; MAX_WATCHED_FDS], buf: [0; 4096], offset: 0, filled: 0 })
+        let (tx, events) = mpsc::channel();
+        let watcher = notify::recommended_watcher(tx).map_err(WatchError::Notify)?;
+        Ok(Self { watcher, events, entries: Vec::new(), pending: VecDeque::new() })
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.entries.iter().filter(|entry| entry.is_some()).count()
-    }
-
-    pub(crate) fn watch_path(&mut self, path: &CStr, token: WatchToken) -> Result<(), WatchError> {
-        use rustix::fs::inotify::{self, WatchFlags as W};
-        let slot = self
-            .entries
-            .iter()
-            .position(|entry| entry.is_some_and(|(_, t)| t == token))
-            .or_else(|| self.entries.iter().position(Option::is_none))
-            .ok_or(WatchError::TableFull { capacity: MAX_WATCHED_FDS })?;
-        let mask = W::MODIFY
-            | W::CLOSE_WRITE
-            | W::MOVED_FROM
-            | W::MOVED_TO
-            | W::DELETE
-            | W::CREATE
-            | W::DELETE_SELF
-            | W::MOVE_SELF
-            | W::ATTRIB;
-        let wd = inotify::add_watch(&self.fd, path, mask)
-            .map_err(|errno| WatchError::Sys { op: "inotify_add_watch", errno })?;
-        if self
-            .entries
-            .iter()
-            .any(|entry| entry.is_some_and(|(existing, owner)| existing == wd && owner != token))
-        {
-            return Err(WatchError::Sys { op: "inotify_add_watch(alias)", errno: Errno::EXIST });
-        }
-        if let Some((old, _)) = self.entries[slot] {
-            if old != wd {
-                let _ = inotify::remove_watch(&self.fd, old);
-            }
-        }
-        self.entries[slot] = Some((wd, token));
-        Ok(())
-    }
-
-    pub(crate) fn unwatch(&mut self, token: WatchToken) -> bool {
-        let Some(slot) =
-            self.entries.iter().position(|entry| entry.is_some_and(|(_, t)| t == token))
-        else {
-            return false;
-        };
-        let Some((wd, _)) = self.entries[slot] else { return false };
-        match rustix::fs::inotify::remove_watch(&self.fd, wd) {
-            Ok(()) | Err(Errno::INVAL) => {
-                self.entries[slot] = None;
-                true
-            }
-            Err(_) => false,
-        }
-    }
-
-    #[expect(unsafe_code, reason = "read_unaligned copies a bounds-checked inotify event header")]
-    pub(crate) fn wait(
-        &mut self,
-        timeout: std::time::Duration,
-        out: &mut [WatchEvent],
-    ) -> Result<usize, WatchError> {
-        use std::mem::size_of;
-        if out.is_empty() {
-            return Ok(0);
-        }
-        if self.offset == self.filled {
-            let ts = rustix::time::Timespec {
-                tv_sec: timeout.as_secs().try_into().unwrap_or(i64::MAX),
-                tv_nsec: timeout.subsec_nanos().into(),
-            };
-            let mut fds = [rustix::event::PollFd::new(&self.fd, rustix::event::PollFlags::IN)];
-            match rustix::event::poll(&mut fds, Some(&ts)) {
-                Ok(0) => return Ok(0),
-                Ok(_) => {}
-                Err(errno) => return Err(WatchError::Sys { op: "poll(inotify)", errno }),
-            }
-            self.filled = rustix::io::read(&self.fd, &mut self.buf)
-                .map_err(|errno| WatchError::Sys { op: "read(inotify)", errno })?;
-            self.offset = 0;
-            if self.filled == 0 {
-                return Err(WatchError::Sys { op: "read(inotify EOF)", errno: Errno::IO });
-            }
-        }
-        let mut count = 0;
-        while self.offset < self.filled && count < out.len() {
-            let remaining = &self.buf[self.offset..self.filled];
-            if remaining.len() < size_of::<libc::inotify_event>() {
-                return Err(WatchError::Sys { op: "inotify(short event)", errno: Errno::INVAL });
-            }
-            // SAFETY: bounds checked above; kernel event headers need not be aligned to a Rust reference.
-            let ev = unsafe { remaining.as_ptr().cast::<libc::inotify_event>().read_unaligned() };
-            let size = size_of::<libc::inotify_event>().saturating_add(ev.len as usize);
-            if size > remaining.len() {
-                return Err(WatchError::Sys { op: "inotify(short name)", errno: Errno::INVAL });
-            }
-            self.offset += size;
-            if ev.mask & libc::IN_Q_OVERFLOW != 0 {
-                return Err(WatchError::Sys {
-                    op: "inotify(queue overflow)",
-                    errno: Errno::OVERFLOW,
-                });
-            }
-            if let Some((_, token)) = self.entries.iter().flatten().find(|(wd, _)| *wd == ev.wd) {
-                out[count] = WatchEvent {
-                    token: *token,
-                    needs_rearm: ev.mask
-                        & (libc::IN_DELETE_SELF
-                            | libc::IN_MOVE_SELF
-                            | libc::IN_UNMOUNT
-                            | libc::IN_IGNORED)
-                        != 0,
-                };
-                count += 1;
-            }
-        }
-        Ok(count)
-    }
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) struct FsWatcher {
-    queue: OwnedFd,
-    entries: [Option<(OwnedFd, WatchToken)>; MAX_WATCHED_FDS],
-}
-
-#[cfg(target_os = "macos")]
-impl FsWatcher {
-    pub(crate) fn new() -> Result<Self, WatchError> {
-        let queue = rustix::event::kqueue::kqueue()
-            .map_err(|errno| WatchError::Sys { op: "kqueue", errno })?;
-        Ok(Self { queue, entries: std::array::from_fn(|_| None) })
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.entries.iter().filter(|entry| entry.is_some()).count()
-    }
-
-    #[expect(
-        unsafe_code,
-        reason = "open returns an owned descriptor; kevent registers it while it is live"
-    )]
-    pub(crate) fn watch_path(&mut self, path: &CStr, token: WatchToken) -> Result<(), WatchError> {
-        use rustix::event::kqueue::{Event, EventFilter, EventFlags, VnodeEvents};
-        use std::os::fd::{AsRawFd, FromRawFd};
-        let slot = self
-            .entries
-            .iter()
-            .position(|entry| entry.as_ref().is_some_and(|(_, t)| *t == token))
-            .or_else(|| self.entries.iter().position(Option::is_none))
-            .ok_or(WatchError::TableFull { capacity: MAX_WATCHED_FDS })?;
-        // SAFETY: the path is a live NUL-terminated string.
-        let raw = unsafe { libc::open(path.as_ptr(), libc::O_EVTONLY | libc::O_CLOEXEC) };
-        if raw < 0 {
-            let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO);
-            return Err(WatchError::Sys {
-                op: "open(O_EVTONLY)",
-                errno: Errno::from_raw_os_error(errno),
-            });
-        }
-        // SAFETY: open returned this newly owned descriptor.
-        let fd = unsafe { OwnedFd::from_raw_fd(raw) };
-        let notes = VnodeEvents::WRITE
-            | VnodeEvents::RENAME
-            | VnodeEvents::ATTRIBUTES
-            | VnodeEvents::EXTEND
-            | VnodeEvents::DELETE
-            | VnodeEvents::REVOKE;
-        let change = Event::new(
-            EventFilter::Vnode { vnode: fd.as_raw_fd(), flags: notes },
-            EventFlags::ADD | EventFlags::CLEAR | EventFlags::ENABLE | EventFlags::RECEIPT,
-            std::ptr::null_mut(),
-        );
-        let mut receipt = [std::mem::MaybeUninit::uninit()];
-        // SAFETY: fd remains owned by the watcher until the queue registration is removed.
-        let events = unsafe {
-            rustix::event::kqueue::kevent(
-                &self.queue,
-                &[change],
-                &mut receipt,
-                Some(std::time::Duration::ZERO),
-            )
-        }
-        .map_err(|errno| WatchError::Sys { op: "kevent(register)", errno })?;
-        if events.len() != 1 || !events[0].flags().contains(EventFlags::ERROR) {
-            return Err(WatchError::Sys { op: "kevent(receipt)", errno: Errno::IO });
-        }
-        if events[0].data() != 0 {
-            return Err(WatchError::Sys {
-                op: "kevent(vnode)",
-                errno: Errno::from_raw_os_error(events[0].data() as i32),
-            });
-        }
-        self.entries[slot] = Some((fd, token));
-        Ok(())
-    }
-
-    pub(crate) fn unwatch(&mut self, token: WatchToken) -> bool {
-        let Some(slot) =
-            self.entries.iter().position(|entry| entry.as_ref().is_some_and(|(_, t)| *t == token))
-        else {
-            return false;
-        };
-        self.entries[slot] = None;
-        true
-    }
-
-    #[expect(unsafe_code, reason = "kevent polls only the watcher's live vnode descriptors")]
-    pub(crate) fn wait(
-        &mut self,
-        timeout: std::time::Duration,
-        out: &mut [WatchEvent],
-    ) -> Result<usize, WatchError> {
-        use rustix::event::kqueue::{Event, EventFilter, EventFlags, VnodeEvents};
-        use std::os::fd::AsRawFd;
-        if out.is_empty() {
-            return Ok(0);
-        }
-        let mut raw: [std::mem::MaybeUninit<Event>; 64] = [std::mem::MaybeUninit::uninit(); 64];
-        // SAFETY: all registered vnode descriptors remain owned by self.entries.
-        let cap = out.len().min(raw.len());
-        let events = unsafe {
-            rustix::event::kqueue::kevent(&self.queue, &[], &mut raw[..cap], Some(timeout))
-        }
-        .map_err(|errno| WatchError::Sys { op: "kevent(wait)", errno })?;
-        let mut count = 0;
-        for event in events {
-            let EventFilter::Vnode { vnode, flags } = event.filter() else {
-                return Err(WatchError::Sys { op: "kevent(filter)", errno: Errno::IO });
-            };
-            if event.flags().contains(EventFlags::ERROR) {
-                return Err(WatchError::Sys { op: "kevent(vnode)", errno: Errno::IO });
-            }
-            if let Some((_, token)) =
-                self.entries.iter().flatten().find(|(fd, _)| fd.as_raw_fd() == vnode)
-            {
-                out[count] = WatchEvent {
-                    token: *token,
-                    needs_rearm: flags.intersects(
-                        VnodeEvents::RENAME | VnodeEvents::DELETE | VnodeEvents::REVOKE,
-                    ) || event.flags().contains(EventFlags::EOF),
-                };
-                count += 1;
-            }
-        }
-        Ok(count)
-    }
-}
-
-#[cfg(windows)]
-pub(crate) struct FsWatcher {
-    // ponytail: bounded metadata polling avoids another watcher dependency; replace with
-    // ReadDirectoryChangesW if edits preserving both timestamp and length must be detected.
-    entries: std::vec::Vec<(std::path::PathBuf, WatchToken, Option<(std::time::SystemTime, u64)>)>,
-}
-
-#[cfg(windows)]
-impl FsWatcher {
-    pub(crate) fn new() -> Result<Self, WatchError> {
-        Ok(Self { entries: std::vec::Vec::new() })
-    }
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
 
     pub(crate) fn watch_path(&mut self, path: &CStr, token: WatchToken) -> Result<(), WatchError> {
-        let path = std::path::PathBuf::from(String::from_utf8_lossy(path.to_bytes()).into_owned());
-        let metadata = std::fs::metadata(&path).map_err(|error| WatchError::Sys {
-            op: "metadata(watch)",
-            errno: Errno::from_raw_os_error(error.raw_os_error().unwrap_or(1)),
-        })?;
-        let stamp = metadata.modified().ok().map(|modified| (modified, metadata.len()));
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.1 == token) {
-            *entry = (path, token, stamp);
-        } else {
-            if self.entries.len() >= MAX_WATCHED_FDS {
-                return Err(WatchError::TableFull { capacity: MAX_WATCHED_FDS });
+        let path = watch_path(path);
+        let old = self.entries.iter().position(|(_, current)| *current == token);
+        if old.is_none() && self.entries.len() >= MAX_WATCHED_FDS {
+            return Err(WatchError::TableFull { capacity: MAX_WATCHED_FDS });
+        }
+        if let Some(index) = old {
+            let _ = self.watcher.unwatch(&self.entries[index].0);
+        }
+        self.watcher.watch(&path, RecursiveMode::NonRecursive).map_err(|error| {
+            if matches!(error.kind, notify::ErrorKind::PathNotFound)
+                || matches!(&error.kind, notify::ErrorKind::Io(io) if io.kind() == std::io::ErrorKind::NotFound)
+            {
+                WatchError::Sys { op: "watch", errno: Errno::NOENT }
+            } else {
+                WatchError::Notify(error)
             }
-            self.entries.push((path, token, stamp));
+        })?;
+        if let Some(index) = old {
+            self.entries[index] = (path, token);
+        } else {
+            self.entries.push((path, token));
         }
         Ok(())
     }
 
     pub(crate) fn unwatch(&mut self, token: WatchToken) -> bool {
-        if let Some(index) = self.entries.iter().position(|entry| entry.1 == token) {
-            self.entries.remove(index);
-            true
-        } else {
-            false
+        let Some(index) = self.entries.iter().position(|(_, current)| *current == token) else {
+            return false;
+        };
+        if let Err(error) = self.watcher.unwatch(&self.entries[index].0)
+            && !matches!(
+                error.kind,
+                notify::ErrorKind::WatchNotFound | notify::ErrorKind::PathNotFound
+            )
+        {
+            return false;
         }
+        self.entries.swap_remove(index);
+        true
     }
 
     pub(crate) fn wait(
         &mut self,
-        _: std::time::Duration,
+        timeout: Duration,
         out: &mut [WatchEvent],
     ) -> Result<usize, WatchError> {
-        let mut count = 0;
-        for (path, token, previous) in &mut self.entries {
-            let current = match std::fs::metadata(&*path) {
-                Ok(meta) => meta.modified().ok().map(|modified| (modified, meta.len())),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(error) => {
-                    return Err(WatchError::Sys {
-                        op: "metadata(watch)",
-                        errno: Errno::from_raw_os_error(error.raw_os_error().unwrap_or(1)),
-                    });
+        if out.is_empty() {
+            return Ok(0);
+        }
+        if self.pending.is_empty() {
+            match self.events.recv_timeout(timeout) {
+                Ok(event) => self.record(event.map_err(WatchError::Notify)?)?,
+                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(0),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(WatchError::Notify(notify::Error::generic("watcher disconnected")));
                 }
-            };
-            if *previous != current {
-                if count == out.len() {
-                    return Err(WatchError::TableFull { capacity: out.len() });
-                }
-                out[count] = WatchEvent { token: *token, needs_rearm: current.is_none() };
-                *previous = current;
-                count += 1;
             }
+        }
+        loop {
+            match self.events.try_recv() {
+                Ok(event) => self.record(event.map_err(WatchError::Notify)?)?,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    return Err(WatchError::Notify(notify::Error::generic("watcher disconnected")));
+                }
+            }
+            if self.pending.len() >= out.len() {
+                break;
+            }
+        }
+        let count = out.len().min(self.pending.len());
+        for slot in &mut out[..count] {
+            *slot = self.pending.pop_front().expect("count bounded by pending events");
         }
         Ok(count)
     }
+
+    fn record(&mut self, event: Event) -> Result<(), WatchError> {
+        if event.need_rescan() {
+            return Err(WatchError::Notify(notify::Error::generic(
+                "watch events lost; rescan required",
+            )));
+        }
+        let rearm = matches!(
+            event.kind,
+            EventKind::Remove(_)
+                | EventKind::Modify(ModifyKind::Name(RenameMode::From | RenameMode::Both))
+        );
+        for (path, token) in &self.entries {
+            let exact = event.paths.iter().any(|changed| changed == path);
+            if exact || event.paths.iter().any(|changed| changed.parent() == Some(path.as_path())) {
+                self.pending.push_back(WatchEvent { token: *token, needs_rearm: exact && rearm });
+            }
+        }
+        Ok(())
+    }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-pub(crate) struct FsWatcher;
+#[cfg(unix)]
+fn watch_path(path: &CStr) -> PathBuf {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    PathBuf::from(OsStr::from_bytes(path.to_bytes()))
+}
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-impl FsWatcher {
-    pub(crate) fn new() -> Result<Self, WatchError> {
-        Err(WatchError::Unsupported)
-    }
-    pub(crate) fn len(&self) -> usize {
-        0
-    }
-    pub(crate) fn watch_path(&mut self, _: &CStr, _: WatchToken) -> Result<(), WatchError> {
-        Err(WatchError::Unsupported)
-    }
-    pub(crate) fn unwatch(&mut self, _: WatchToken) -> bool {
-        false
-    }
-    pub(crate) fn wait(
-        &mut self,
-        _: std::time::Duration,
-        _: &mut [WatchEvent],
-    ) -> Result<usize, WatchError> {
-        Err(WatchError::Unsupported)
-    }
+#[cfg(not(unix))]
+fn watch_path(path: &CStr) -> PathBuf {
+    PathBuf::from(String::from_utf8_lossy(path.to_bytes()).into_owned())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ChangedToken, DebounceOpts, WatchDebouncer, WatchEvent, WatchToken};
+    use super::{ChangedToken, DebounceOpts, FsWatcher, WatchDebouncer, WatchEvent, WatchToken};
+    use notify::{
+        Event, EventKind,
+        event::{ModifyKind, RenameMode},
+    };
+    use std::path::PathBuf;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn replaced_file_can_be_rearmed_and_watched_again() {
+        use std::{ffi::CString, fs, time::Duration};
+        let dir = std::env::temp_dir().join(format!("blaze-notify-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("create watcher directory");
+        let path = dir.join("main.rs");
+        let next = dir.join("next.rs");
+        fs::write(&path, "old").expect("write original");
+        let mut watcher = FsWatcher::new().expect("watcher");
+        let cpath = CString::new(path.to_str().expect("utf8 path")).expect("path");
+        watcher.watch_path(&cpath, WatchToken(7)).expect("watch original");
+        fs::write(&next, "new").expect("write replacement");
+        fs::rename(&next, &path).expect("replace watched file");
+        let mut events = [WatchEvent::EMPTY; 8];
+        let mut saw_rearm = false;
+        for _ in 0..20 {
+            let count = watcher.wait(Duration::from_millis(100), &mut events).expect("event");
+            saw_rearm |= events[..count]
+                .iter()
+                .any(|event| event.needs_rearm && event.token == WatchToken(7));
+            if saw_rearm {
+                break;
+            }
+        }
+        assert!(saw_rearm, "replacement must trigger a rearm");
+        watcher.watch_path(&cpath, WatchToken(7)).expect("rearm replacement");
+        while watcher.wait(Duration::ZERO, &mut events).expect("drain") != 0 {}
+        fs::write(&path, "edited").expect("edit replacement");
+        let mut saw_edit = false;
+        for _ in 0..20 {
+            let count = watcher.wait(Duration::from_millis(100), &mut events).expect("event");
+            saw_edit |= events[..count].iter().any(|event| event.token == WatchToken(7));
+            if saw_edit {
+                break;
+            }
+        }
+        assert!(saw_edit, "rearmed watch must see edits");
+        drop(watcher);
+        fs::remove_dir_all(dir).expect("cleanup");
+    }
+
+    #[test]
+    fn rename_rearms_only_the_exact_watch_not_its_parent() {
+        let mut watcher = FsWatcher::new().expect("watcher");
+        watcher.entries = vec![
+            (PathBuf::from("/workspace/src"), WatchToken(1)),
+            (PathBuf::from("/workspace/src/main.rs"), WatchToken(2)),
+        ];
+        watcher
+            .record(
+                Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::From)))
+                    .add_path(PathBuf::from("/workspace/src/main.rs")),
+            )
+            .expect("record");
+        let events: Vec<_> = watcher.pending.drain(..).collect();
+        assert_eq!(events.len(), 2);
+        assert_eq!((events[0].token.0, events[0].needs_rearm), (1, false));
+        assert_eq!((events[1].token.0, events[1].needs_rearm), (2, true));
+    }
 
     #[test]
     fn coalesces_bursts_in_token_order_and_bounds_latency() {

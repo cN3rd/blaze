@@ -160,6 +160,7 @@ blaze-core.workspace = true
 blaze-lint.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
+notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
 
 [features]
 default = ["fetch", "sandbox"]
