@@ -13,7 +13,7 @@ use crate::{
     builder::{BuildError, Builder, Full, Param, Variadic},
     eval::{Bodies, BodyId, Outcome, Val, run_calls_in, run_in},
     func::{BlockKind, Conv, FnAttrs, Func, Inline, RefId, RefKind, SigId, View},
-    inline::{Bound, TRIVIAL, inline_swapping_first_args, inline_trivial},
+    inline::{Bound, TRIVIAL, inline_trivial},
     print,
     tests::{must_ok, must_ok_msg, must_some_msg},
     verify,

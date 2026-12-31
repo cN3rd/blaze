@@ -2661,7 +2661,7 @@ fn rewrite_rotation(
 mod tests {
 
     use super::{
-        Block, BlockKind, Flags, Func, IntCond, NotRotated, Op, RedKind, SimplifyError, Ty, View,
+        Block, BlockKind, Flags, Func, IntCond, NotRotated, Op, RedKind, SimplifyError, Ty,
         find_unrollable_loop, for_each_use, plan_rotation, rewrite_rotation, rotate_cfg,
         rotate_loops, to_u32, unroll_scalar_loops, verify,
     };
