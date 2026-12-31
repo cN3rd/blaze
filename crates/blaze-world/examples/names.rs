@@ -116,7 +116,6 @@ mod owners {
 
     #[repr(C)]
     #[derive(Default)]
-    #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "made only by libmalloc's malloc_zone_statistics, on macOS"))]
     pub(super) struct Stats {
         pub blocks_in_use: u32,
         pub size_in_use: usize,
