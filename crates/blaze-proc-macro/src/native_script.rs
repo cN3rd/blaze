@@ -30,9 +30,9 @@ use blaze_build_script::{
 };
 use blaze_core::linked::Exit;
 use blaze_ids::ContentId;
-use std::{string::String as CapString, vec::Vec as CapVec};
-
+#[cfg(test)]
 use blaze_roots::{Digest, Mount, Root, RootId, RootKind};
+use std::{string::String as CapString, vec::Vec as CapVec};
 
 #[derive(Debug)]
 pub(crate) struct Captured {
@@ -659,15 +659,15 @@ pub(crate) fn walk_tree(root: &Path) -> Result<(Vec<CapString>, Vec<CapString>),
 /// every file.
 const CHUNK: usize = 256 << 10;
 
-/// The limit of the arena the digests are streamed through: one chunk with room. A read that
-/// needed more stops, naming the arena; nothing grows it.
+/// Maximum digest-buffer size expected by the output tests.
+#[cfg(test)]
 const DIGEST_ARENA: usize = 1 << 20;
 
 /// What [`store_out_dir`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StoredOutputs {
     /// The digest arena's high-water mark, in bytes: the most of the command's memory any
-    /// file's bytes took (never more than [`DIGEST_ARENA`]).
+    /// file's bytes took.
     pub peak: usize,
     pub files: usize,
     pub bytes: u64,
@@ -1725,12 +1725,14 @@ pub(crate) fn remove(root: &Path, folder: &str, name: &str) -> Result<(), Native
     std::fs::remove_file(root.join(rel)).map_err(|e| failed(format!("{name}: {e}")))
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScriptRootsError {
     ConfinedOverlap,
     Roots(blaze_roots::RootsError),
 }
 
+#[cfg(test)]
 struct ScriptRootsMounts<'s> {
     roots: Vec<Root<'s>>,
     mounts: Vec<Mount<'s>>,
@@ -1738,6 +1740,7 @@ struct ScriptRootsMounts<'s> {
     package_root: Option<(RootId, &'s [&'s str])>,
 }
 
+#[cfg(test)]
 fn build_script_roots_and_mounts<'s>(
     reads: &[&'s str],
     facts_folder: Option<&str>,

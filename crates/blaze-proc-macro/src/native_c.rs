@@ -135,14 +135,13 @@ enum Fact {
 
 /// [`HostFacts`] read from disk, memoized for one phase. Admission starts a fresh
 /// snapshot after compilation so the lookup memo cannot mask changed inputs.
-pub struct DiskFacts<'a> {
-    fs_root: &'a std::path::Path,
+pub struct DiskFacts {
     memo: Mutex<CapVec<(ContentId, Fact)>>,
 }
 
-impl<'a> DiskFacts<'a> {
-    pub fn new(fs_root: &'a std::path::Path) -> DiskFacts<'a> {
-        DiskFacts { fs_root, memo: Mutex::new(CapVec::new()) }
+impl DiskFacts {
+    pub fn new(_fs_root: &std::path::Path) -> DiskFacts {
+        DiskFacts { memo: Mutex::new(CapVec::new()) }
     }
 
     fn held(&self, key: ContentId) -> Result<Option<Fact>, u16> {
@@ -168,7 +167,7 @@ fn os_code(error: &std::io::Error) -> u16 {
     error.raw_os_error().and_then(|code| u16::try_from(code).ok()).unwrap_or(0)
 }
 
-impl HostFacts for DiskFacts<'_> {
+impl HostFacts for DiskFacts {
     fn file(&self, host: &str) -> Result<Option<(Digest, u64)>, u16> {
         let key = ContentId::of("native_c host file", host.as_bytes());
         if let Some(Fact::File(fact)) = self.held(key)? {

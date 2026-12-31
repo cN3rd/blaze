@@ -920,14 +920,6 @@ fn origin_of(tag: u8, value: u32) -> Option<TokenOrigin> {
     })
 }
 
-/// `produced` without its reads, in canonical bytes: the tokens with their origins, the
-/// diagnostics and their text. What a crate's results table keeps a call's answer as
-/// ([`table`]); the reads are the row's read list.
-#[cfg(test)]
-fn answer_into(out: &mut Vec<u8>, produced: &Produced) {
-    answer_pieces(produced, |piece| out.extend_from_slice(piece));
-}
-
 /// The canonical answer bytes, each piece handed to `out` in order: what a buffer is filled from,
 /// and what [`answer_len`] measures, so an answer is written into ONE buffer of its own length
 /// (two passes: measure, then write), never into one grown a push at a time.

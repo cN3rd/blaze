@@ -271,12 +271,6 @@ pub(crate) fn has_oversized_probe_input<'b>(
     false
 }
 
-/// Returns whether a probe answerer error indicates stream-capture overflow (`Stop::Stream`).
-#[cfg(test)]
-pub(crate) fn is_stream_overflow_error(msg: &str) -> bool {
-    msg.starts_with(STREAM_OVERFLOW_PREFIX)
-}
-
 /// Both captured streams can double when escaping literal dollars. Reserve the
 /// binary header and seal as well, so even those answers are readable on replay.
 pub const MAX_RECORD_BYTES: u64 = 4 * (1 << PROBE_STREAM_SHIFT) + 4096;

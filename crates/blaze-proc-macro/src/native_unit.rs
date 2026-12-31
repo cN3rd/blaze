@@ -565,17 +565,16 @@ fn remove_tree_under_on(root: &Path, rel: &str) {
 /// Removes a single native build-script invocation's private work folders and lock files (each
 /// named relative to `work`) when the run ends (whether `Ok` or `Err`). Must be declared before
 /// any lock handle (`ShimRun`) so the lock fd closes before the lock file is unlinked.
-pub(crate) struct RunWorkGuard<'w> {
-    fs_root: &'w Path,
+pub(crate) struct RunWorkGuard {
     work_root: PathBuf,
     dirs: Vec<CapString>,
     external_dirs: Vec<(CapString, CapString)>,
     files: Vec<CapString>,
 }
 
-impl<'w> RunWorkGuard<'w> {
-    pub(crate) fn with_world(fs_root: &'w Path, work_root: PathBuf) -> Self {
-        Self { fs_root, work_root, dirs: Vec::new(), external_dirs: Vec::new(), files: Vec::new() }
+impl RunWorkGuard {
+    pub(crate) fn with_world(_fs_root: &Path, work_root: PathBuf) -> Self {
+        Self { work_root, dirs: Vec::new(), external_dirs: Vec::new(), files: Vec::new() }
     }
 
     pub(crate) fn push_dir(&mut self, rel: &str) {
@@ -599,7 +598,7 @@ impl<'w> RunWorkGuard<'w> {
     }
 }
 
-impl Drop for RunWorkGuard<'_> {
+impl Drop for RunWorkGuard {
     fn drop(&mut self) {
         for (base, rel) in self.external_dirs.iter() {
             remove_tree_under_on(Path::new(base.as_str()), rel.as_str());
@@ -754,7 +753,7 @@ fn stage_linux_clang_cfg(
     shown_maps: &[(&str, &str)],
     shelf: Shelf<'_>,
     embed_runtime_paths: bool,
-    work_guard: &mut RunWorkGuard<'_>,
+    work_guard: &mut RunWorkGuard,
 ) -> Result<CapString, NativeUnitError> {
     let default_rel = (["cfg/", run_key]).concat();
     let default_dir = ([native.work, "/", default_rel.as_str()]).concat();
@@ -903,6 +902,7 @@ fn fresh_folder_on(
 /// `work/<rel>/` made to hold exactly `files` (none when `files` is empty: an empty folder):
 /// what an earlier run left there is removed completely (subdirectories included) first, reusing
 /// `work_root` with zero nested `Io::native` calls.
+#[cfg(test)]
 pub(crate) fn fresh_folder(
     work_root: &Path,
     work: &str,
