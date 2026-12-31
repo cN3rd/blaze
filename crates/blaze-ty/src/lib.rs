@@ -68,7 +68,7 @@ pub use blaze_ids::id::ItemKey;
 pub use canonical::TyRemap;
 pub use cx::{Outlives, Snapshot, TyCx};
 pub use error::{FoldError, TypeError};
-pub use flags::{Flags, markers};
+pub use flags::Flags;
 pub use fold::{AllInvariant, BoundTo, VarianceOf};
 pub use ids::{
     Arg, ArgKind, Const, Def, FloatTy, InferTy, IntTy, List, Mutability, Node, Pred, Region, Ty,

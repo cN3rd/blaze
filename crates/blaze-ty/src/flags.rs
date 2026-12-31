@@ -39,8 +39,6 @@ impl Flags {
 
     /// Any inference variable.
     pub const INFER: u16 = Flags::TY_INFER | Flags::RE_INFER | Flags::CT_INFER;
-    /// What a node with none of is the same in every inference context and every instance.
-    pub const NOT_GROUND: u16 = Flags::INFER | Flags::PARAM | Flags::PLACEHOLDER | Flags::CANONICAL;
 
     const BOOLS: u16 = 0x0fff;
     const OUTER_SHIFT: u32 = 12;
@@ -68,13 +66,6 @@ impl Flags {
     pub const fn escapes(self, depth: u32) -> bool {
         let o = self.outer_binder();
         o == Flags::OUTER_ANY || o > depth
-    }
-
-    /// Whether the node is the same in every context: no variable, parameter, placeholder or
-    /// escaping bound variable.
-    #[inline(always)]
-    pub const fn is_ground(self) -> bool {
-        !self.has(Flags::NOT_GROUND) && self.outer_binder() == 0
     }
 
     /// Flags with only `bits` and an outer binder of 0.
@@ -111,22 +102,4 @@ impl Flags {
         let top = self.outer_binder().max(c).min(Flags::OUTER_ANY) << Flags::OUTER_SHIFT;
         Flags((bools | top) as u16)
     }
-}
-
-/// The solver's cache of cheap marker-trait answers about a type: a known-yes and a known-no
-/// bit per trait. blaze-ty only stores them (`Tys::markers`, `Tys::set_markers`); they are
-/// meaningful only for ground types and never rolled back.
-pub mod markers {
-    pub const SIZED_YES: u32 = 1 << 0;
-    pub const SIZED_NO: u32 = 1 << 1;
-    pub const COPY_YES: u32 = 1 << 2;
-    pub const COPY_NO: u32 = 1 << 3;
-    pub const SEND_YES: u32 = 1 << 4;
-    pub const SEND_NO: u32 = 1 << 5;
-    pub const SYNC_YES: u32 = 1 << 6;
-    pub const SYNC_NO: u32 = 1 << 7;
-    pub const UNPIN_YES: u32 = 1 << 8;
-    pub const UNPIN_NO: u32 = 1 << 9;
-    pub const FREEZE_YES: u32 = 1 << 10;
-    pub const FREEZE_NO: u32 = 1 << 11;
 }

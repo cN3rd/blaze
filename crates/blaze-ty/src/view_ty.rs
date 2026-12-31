@@ -264,17 +264,6 @@ impl FieldView {
         !self.writable.is_empty()
     }
 
-    /// True iff `self` (available view) can soundly narrow/coerce to `want` (required view):
-    /// every readable field required by `want` is readable in `self`, and every writable field
-    /// required by `want` is writable in `self`.
-    #[inline]
-    pub const fn can_narrow_to(&self, want: &Self) -> bool {
-        self.writable.is_subset_of(&self.readable)
-            && want.writable.is_subset_of(&want.readable)
-            && want.readable.is_subset_of(&self.readable)
-            && want.writable.is_subset_of(&self.writable)
-    }
-
     /// Exact set of fields where simultaneous views `self` and `other` on the same place conflict
     /// under XOR mutability (`Empty` iff the two views can coexist).
     #[inline]
@@ -369,120 +358,6 @@ impl FieldView {
     }
 }
 
-/// Borrow mutability of a homogeneous partial-borrow [`PlaceViewTy`] (`&S.{...}` vs `&mut S.{...}`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ViewMut {
-    /// Shared borrow (`&S.{...}`): read-only, compatible with concurrent shared borrows.
-    Shared,
-    /// Exclusive mutable borrow (`&mut S.{...}`): read/write, conflicts with any overlapping borrow.
-    Mut,
-}
-
-impl ViewMut {
-    /// Converts into [`FieldPerm`].
-    #[inline]
-    pub const fn to_field_perm(self) -> FieldPerm {
-        match self {
-            Self::Shared => FieldPerm::Shared,
-            Self::Mut => FieldPerm::Unique,
-        }
-    }
-
-    /// Converts from [`FieldPerm`].
-    #[inline]
-    pub const fn from_field_perm(perm: FieldPerm) -> Self {
-        match perm {
-            FieldPerm::Shared => Self::Shared,
-            FieldPerm::Unique => Self::Mut,
-        }
-    }
-}
-
-/// Partial-borrow view type on a struct place (`&mut S.{a, b}` or `&S.{c}`), carrying zero heap
-/// allocations and identical single-pointer machine ABI to `&S` / `&mut S`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PlaceViewTy {
-    /// Nominal struct type identifier (`Def.0` / ADT id).
-    pub struct_id: u32,
-    /// Shared (`&`) or exclusive (`&mut`) view permission.
-    pub mutability: ViewMut,
-    /// Exact subset of fields accessible through this view (`FieldSet::ALL` for whole `&S`/`&mut S`).
-    pub fields: FieldSet,
-}
-
-impl PlaceViewTy {
-    /// Constructs a partial-borrow view type on `struct_id`.
-    #[inline]
-    pub const fn new(struct_id: u32, mutability: ViewMut, fields: FieldSet) -> Self {
-        Self { struct_id, mutability, fields }
-    }
-
-    /// Constructs a shared partial view `&S.{fields}`.
-    #[inline]
-    pub const fn shared(struct_id: u32, fields: FieldSet) -> Self {
-        Self { struct_id, mutability: ViewMut::Shared, fields }
-    }
-
-    /// Constructs a mutable partial view `&mut S.{fields}`.
-    #[inline]
-    pub const fn unique(struct_id: u32, fields: FieldSet) -> Self {
-        Self { struct_id, mutability: ViewMut::Mut, fields }
-    }
-
-    /// Whole-struct shared borrow `&S` (`FieldSet::ALL`).
-    #[inline]
-    pub const fn whole_shared(struct_id: u32) -> Self {
-        Self { struct_id, mutability: ViewMut::Shared, fields: FieldSet::ALL }
-    }
-
-    /// Whole-struct mutable borrow `&mut S` (`FieldSet::ALL`).
-    #[inline]
-    pub const fn whole_mut(struct_id: u32) -> Self {
-        Self { struct_id, mutability: ViewMut::Mut, fields: FieldSet::ALL }
-    }
-
-    /// Returns `true` iff two simultaneous views of the same struct conflict under XOR mutability:
-    /// `(self.mutability == Mut || other.mutability == Mut) && !self.fields.is_disjoint(&other.fields)`.
-    #[inline]
-    pub const fn conflicts_with(&self, other: &Self) -> bool {
-        self.struct_id == other.struct_id
-            && (matches!(self.mutability, ViewMut::Mut) || matches!(other.mutability, ViewMut::Mut))
-            && !self.fields.is_disjoint(&other.fields)
-    }
-
-    /// Returns `true` iff `self` can soundly narrow/reborrow to `target`:
-    /// same struct, `target.fields ⊆ self.fields`, and `Mut -> Mut|Shared` / `Shared -> Shared`.
-    #[inline]
-    pub const fn can_narrow_to(&self, target: &Self) -> bool {
-        let mut_ok = match (self.mutability, target.mutability) {
-            (ViewMut::Mut, ViewMut::Mut | ViewMut::Shared) => true,
-            (ViewMut::Shared, ViewMut::Shared) => true,
-            (ViewMut::Shared, ViewMut::Mut) => false,
-        };
-        self.struct_id == target.struct_id && mut_ok && target.fields.is_subset_of(&self.fields)
-    }
-
-    /// Splits `&mut S.{a, b, c}` (or `&S.{a, b, c}`) into two disjoint views
-    /// `(&mut S.{subset}, &mut S.{fields \ subset})`, returning `None` if `subset ⊈ self.fields`.
-    #[inline]
-    pub const fn split(&self, subset: FieldSet) -> Option<(Self, Self)> {
-        if !subset.is_subset_of(&self.fields) {
-            return None;
-        }
-        let left = Self { struct_id: self.struct_id, mutability: self.mutability, fields: subset };
-        let right = Self {
-            struct_id: self.struct_id,
-            mutability: self.mutability,
-            fields: self.fields.difference(subset),
-        };
-        Some((left, right))
-    }
-}
-
-// =================================================================================================
-// Tests (View Type Acceptance & Refusal Fixtures)
-// =================================================================================================
-
 #[cfg(test)]
 mod tests {
     use super::{FieldId, FieldPerm, FieldSet, FieldView, ViewError};
@@ -497,8 +372,6 @@ mod tests {
     fn missing_read_bits_do_not_hide_two_writers() {
         let bad = FieldView { readable: FieldSet::EMPTY, writable: FieldSet::singleton(0) };
         assert!(bad.conflicts_with(&bad));
-        assert!(!FieldView::WHOLE_MUT.can_narrow_to(&bad));
-        assert!(!bad.can_narrow_to(&bad));
     }
 
     #[test]
@@ -513,15 +386,6 @@ mod tests {
         assert_eq!(v_a_mut_b.conflict_fields(&v_a_mut_c), FieldSet::EMPTY);
         assert!(v_a_mut_b.conflicts_with(&v_mut_a));
         assert_eq!(v_a_mut_b.conflict_fields(&v_mut_a), FieldSet::singleton(0));
-
-        // Subtyping / narrowing:
-        assert!(FieldView::WHOLE_MUT.can_narrow_to(&v_a_mut_b));
-        assert!(!FieldView::WHOLE_SHARED.can_narrow_to(&v_a_mut_b));
-        assert!(FieldView::WHOLE_SHARED.can_narrow_to(&v_a_only));
-        assert!(v_a_mut_b.can_narrow_to(&v_a_only));
-        assert!(v_a_mut_b.can_narrow_to(&FieldView::unique(FieldSet::singleton(1))));
-        assert!(!v_a_mut_b.can_narrow_to(&v_mut_a));
-        assert!(v_a_mut_b.can_narrow_to(&FieldView::EMPTY));
 
         // Direct field access checks:
         assert_eq!(v_a_mut_b.check_field_access(0, false), Ok(()));
