@@ -519,13 +519,6 @@ impl<'r> Recorded<'r> {
         self.reader
     }
 
-    /// The source under the host, unrecorded: for the simulations' model tasks alone, which
-    /// compute over today's digests and are then replayed through this host (ready_sim.rs).
-    #[cfg(test)]
-    pub(crate) fn source(&self) -> &'r dyn Source {
-        self.source
-    }
-
     /// The cell's digest, recorded, when its definer is final (K2); else the read is refused
     /// and remembered for [`Recorded::need`].
     pub fn cell(&self, id: &CellId) -> Result<ContentId, NotYet> {

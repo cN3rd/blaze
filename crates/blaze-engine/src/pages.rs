@@ -3814,14 +3814,6 @@ pub(crate) fn decode_root_hashed(key: Key, bytes: &[u8]) -> Result<Root, PagesEr
     decode_root(Sealed::hashed(key, bytes).map_err(|torn| torn.at(ROOT_PAGE))?)
 }
 
-/// A page's own structure walked whole, its bytes taken as its key's: what the cut-page test
-/// refuses by the form alone.
-#[cfg(test)]
-pub(crate) fn decode_page_for_test(bytes: &[u8], page: u32, bits: u8) -> Result<(), PagesError> {
-    let sealed = Sealed { key: content_key(bytes), bytes, check: Check::Hashed };
-    VerifiedPage::open_whole(sealed, page, bits).map(|_| ())
-}
-
 #[cfg(test)]
 mod codex_regression_tests {
 

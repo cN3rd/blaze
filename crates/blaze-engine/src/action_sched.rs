@@ -1301,7 +1301,7 @@ impl ActionScheduler {
         let start_ns = clock.now_ns();
 
         if graph.is_empty() {
-            return { empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns)) };
+            return empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns));
         }
 
         let (state, slots) = { init_run_state(graph, cfg) }?;
@@ -1458,7 +1458,7 @@ impl ActionScheduler {
         let start_ns = clock.now_ns();
 
         if graph.is_empty() {
-            return { empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns)) };
+            return empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns));
         }
 
         let (state, slots) = { init_run_state(graph, cfg) }?;
