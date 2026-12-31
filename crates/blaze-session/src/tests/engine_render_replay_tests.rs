@@ -106,11 +106,11 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
     let manifest = Name::file(b"Cargo.toml");
     lines.finding(
         manifest,
-        crate::work::SYNTAX,
+        crate::unused_deps::UNUSED_DEPENDENCY,
         0,
         4,
         Some(b"Cargo.toml"),
-        b"expected an expression",
+        b"core\x1fdependencies\x1fexample",
     );
     lines.note(manifest, Class::Borrows, b"cannot check this borrow");
     for (i, head) in ["a::one", "a::two", "a::one"].into_iter().enumerate() {
