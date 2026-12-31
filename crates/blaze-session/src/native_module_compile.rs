@@ -7926,7 +7926,7 @@ fn emit_native_from_records<'a, 'p>(
             &factory,
             shared_front,
             crate::job_texts::Procs::None,
-            crate::code_pool::BatchWalkConfig::for_workers(walk_workers, false),
+            crate::code_pool::BatchWalkConfig::for_workers(walk_workers),
             &mut next_row,
             crate::code_pool::WalkProgress::Slot {
                 handle: slot,

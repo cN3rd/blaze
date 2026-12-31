@@ -117,7 +117,6 @@ impl CodePool {
         tier_storage: &'t TierStorage,
         blzlir_cache: Option<&'s BlzlirBodyCache>,
         machine: ExportLtoMachine,
-        collect_sizes: bool,
         wake_override: Option<std::sync::Arc<blaze_core::linked::channel::WakePipe>>,
     ) -> Result<TieredJitPool<'s, 'n, 't, S::Grant, S::PendingBatch>, TieredJitError>
     where
@@ -135,7 +134,6 @@ impl CodePool {
             tier_storage,
             blzlir_cache,
             machine,
-            collect_sizes,
             wake_override,
         )
     }
@@ -341,9 +339,8 @@ mod tests {
 
     #[test]
     fn batch_walk_config_defaults_are_bounded() {
-        let cfg = BatchWalkConfig::for_workers(8, true);
+        let cfg = BatchWalkConfig::for_workers(8);
         assert_eq!(cfg.worker_budget, 8);
-        assert!(cfg.collect_sizes);
         assert!(cfg.per_worker_in_flight >= 1);
         assert!(cfg.steal_low_water >= 1);
         assert!(cfg.hand_wait > core::time::Duration::ZERO);

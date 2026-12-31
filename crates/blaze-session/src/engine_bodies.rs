@@ -5649,10 +5649,6 @@ pub(crate) struct BodiesStage<'f> {
     /// Summed internal body-check `cost::Part` breakdown (`setup`, `lower`, `heads`, `rounds`,
     /// `impls`, `borrows`, `reads`) reported in `.blaze/profile.txt`.
     cost: std::boxed::Box<blaze_ladder::front2::tables::cost::Spent>,
-    /// Each slice's task as the profile names it ([`Part`], [`BodiesStage::task_label`]): its
-    /// time's name (its first body's), its entry's label, and its bodies' place in the entry.
-    /// `None`: no entry was sliced.
-    slices: Option<std::collections::BTreeMap<Name, SliceLabel<'f>>>,
     /// Each run's predicted cost against its thread time ([`SLICE_BYTES`]), for the profile's
     /// `bodies cost:` line.
     cost_fit: CostFit,
@@ -5889,14 +5885,6 @@ impl CostFit {
             self.densest = (ns, bytes);
         }
     }
-}
-
-/// A slice's task in the profile: `<entry label> (bodies <from>..<to> of <whole>)`.
-struct SliceLabel<'f> {
-    entry: &'f str,
-    from: u32,
-    to: u32,
-    whole: u32,
 }
 
 /// What [`BodiesStage::groups`] did against what its phase owed (rule 67: the floor and the
@@ -7811,7 +7799,6 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
         let mut buffers: SVec<(Buffer, SVec<Ran<'f>>, RunOut)> = SVec::with_capacity(runs.len());
         for run in runs.into_iter() {
             stage.seeds.add(&run.tally);
-            times.job(crate::engine_times::Step::BodiesRun, run.span.0, run.span.1);
             // The run's one entry: its body's `One` (`run_body` runs one, never a slice).
             let one = run.ran.first().and_then(|ran| {
                 let pos =
@@ -7894,7 +7881,6 @@ impl<'f> BodiesStage<'f> {
             d189_held_bodies: 0,
             setup: StretchSetup::default(),
             cost: std::boxed::Box::new(blaze_ladder::front2::tables::cost::Spent::default()),
-            slices: None,
             cost_fit: CostFit::default(),
             grains_last: None,
             grains_entered: None,
@@ -9199,7 +9185,6 @@ impl<'f> BodiesStage<'f> {
         // Predicted against measured, a run at a time: what states the slice cap in ms
         // (`SLICE_BYTES` times the ms a byte) and how far a run strays from it.
         for (run, &(start, end)) in runs.iter().zip(spans.iter()) {
-            times.job(crate::engine_times::Step::BodiesRun, start, end);
             let cost: u64 = run.iter().map(|one| predicted(one.costs, 0, one.items.len())).sum();
             self.cost_fit.add(cost, end.saturating_sub(start));
         }
@@ -9228,17 +9213,11 @@ impl<'f> BodiesStage<'f> {
                 }
                 let bounds = part.part.ok_or_else(invalid)?;
                 let len = u32::try_from(part.items.len()).map_err(|_| invalid())?;
-                let to = bounds
+                bounds
                     .from
                     .checked_add(len)
                     .filter(|&to| to <= bounds.whole)
                     .ok_or_else(invalid)?;
-                let label =
-                    SliceLabel { entry: whole.label, from: bounds.from, to, whole: bounds.whole };
-                self.slices
-                    .get_or_insert_with(|| std::collections::BTreeMap::new())
-                    .entry(name)
-                    .or_insert(label);
             }
             let owner = usize::try_from(whole.group)
                 .ok()
@@ -10202,29 +10181,6 @@ impl<'f> BodiesStage<'f> {
             return Ok(Some(None));
         }
         Ok(Some(Some((entry.base, entry.row_at, units))))
-    }
-
-    /// Body `name`'s item as written, when it ran.
-    pub(crate) fn label(&self, name: Name) -> Option<&'f str> {
-        self.ran
-            .binary_search_by_key(&name, |one| one.name)
-            .ok()
-            .map(|at| self.ran[at].label)
-            .filter(|label| !label.is_empty())
-    }
-
-    /// A body task's time as the profile names it (engine_times.rs `Label`): a slice of an
-    /// entry ([`Part`]) by its entry's item and its bodies' place in it, else the body's item.
-    pub(crate) fn task_label(&self, name: Name, into: &mut dyn core::fmt::Write) -> bool {
-        if let Some(slice) = self.slices.as_ref().and_then(|slices| slices.get(&name)) {
-            return into
-                .write_fmt(format_args!(
-                    "{} (bodies {}..{} of {})",
-                    slice.entry, slice.from, slice.to, slice.whole
-                ))
-                .is_ok();
-        }
-        self.label(name).map_or(false, |label| into.write_str(label).is_ok())
     }
 
     #[cfg(test)]
@@ -13237,6 +13193,9 @@ where
         .queues()
         .and_then(|queues| queues.demand.as_ref().map(|state| (state, queues.priority.as_slice())));
     while let Some((one, out, ran, run_out)) = driver.next_body(taken, shared, clock) {
+        let span =
+            tracing::info_span!(target: "blaze::task", "task", name = ?one.task.planned.name);
+        let _task_span = span.enter();
         taken += 1;
         let sc = &BodyWorkStorage::default();
         let w = std::alloc::Global;

@@ -1208,17 +1208,9 @@ pub(crate) trait Front: Publication {
     fn clock(&self) -> Option<blaze_core::wait::Monotonic> {
         None
     }
-    /// Shared allocator for constructing bounded `CompileTopStats` on `Lazy`, when enabled.
-    fn top_compile_alloc(&self) -> Option<std::alloc::Global> {
-        None
-    }
     /// Cumulative `(make_ns, verify_ns, quotient_hits)` recorded by the serial maker.
     fn maker_stats(&self, _maker: &Self::Maker) -> (u64, u64, u64) {
         (0, 0, 0)
-    }
-    /// Takes the last compiled function's [`MakeSizes`] from `maker` for `CompileTopStats`.
-    fn take_last_make(&self, _maker: &mut Self::Maker) -> Option<MakeSizes> {
-        None
     }
     /// Persists a `BLZLIR03` side-car payload (e.g. produced by a background prefetch worker) into
     /// CAS under the exact key for `(symbol, tabled, under)` so tier-up hits in O(1).
@@ -1424,10 +1416,6 @@ impl<'h> VerifiedRunMaker<'h> {
 
     pub(crate) fn verify_ns(&self) -> u64 {
         self.verify_ns
-    }
-
-    pub(crate) fn take_last_make(&mut self) -> Option<MakeSizes> {
-        self.inner.take_last_make()
     }
 
     pub(crate) fn prefetch_context(&self) -> Option<PrefetchContext<'h>> {
@@ -1811,16 +1799,8 @@ impl<'h> Front for CommandFront<'h, '_> {
         Some(self.make_watch.clock)
     }
 
-    fn top_compile_alloc(&self) -> Option<std::alloc::Global> {
-        Some(std::alloc::Global)
-    }
-
     fn maker_stats(&self, maker: &VerifiedRunMaker<'h>) -> (u64, u64, u64) {
         (maker.make_ns(), maker.verify_ns(), maker.inner.as_maker().poly_stats().quotient_hits)
-    }
-
-    fn take_last_make(&self, maker: &mut VerifiedRunMaker<'h>) -> Option<MakeSizes> {
-        maker.take_last_make()
     }
 
     fn item_text_bytes(&mut self, item: ItemKey) -> Option<usize> {
@@ -2464,9 +2444,6 @@ pub(crate) struct Lazy<'r, F: Front, D: Folder> {
     /// served a positioned opt `CodeRecord` directly from CAS.
     last_start_values: CapVec<u8>,
     last_start_named: CapVec<Symbol>,
-    /// Bounded top-N per-function compilation timings collected from `maker.take_last_make()`
-    /// (plus background prefetch workers) for `blaze run --stats`.
-    top_compile: Option<crate::compile_stats::CompileTopStats>,
     /// Most recently served walk row in `Lazy::publication`, used by `drive_tiered` to trigger
     /// speculative direct-callee prefetch even on `HomeCodeStore` hits.
     last_served_row: Option<usize>,
@@ -2868,7 +2845,6 @@ impl<'r, F: Front, D: Folder> Lazy<'r, F, D> {
             last_start_record: None,
             last_start_values: CapVec::new(),
             last_start_named: CapVec::new(),
-            top_compile: None,
             last_served_row: None,
             speculative_begun: 0,
             executed_speculative: 0,
@@ -2886,23 +2862,10 @@ impl<'r, F: Front, D: Folder> Lazy<'r, F, D> {
         self.tally.need_serve_ns = self.tally.need_serve_ns.saturating_add(ns);
     }
 
-    /// Records one completed worker job's timing, quotient hits and per-function sizes.
-    pub(crate) fn note_worker_make(
-        &mut self,
-        make_ns: u64,
-        quotient_hits: u64,
-        sizes: Option<&MakeSizes>,
-    ) {
+    /// Records one completed worker job's timing and quotient hits.
+    pub(crate) fn note_worker_make(&mut self, make_ns: u64, quotient_hits: u64) {
         self.tally.make_ns = self.tally.make_ns.saturating_add(make_ns);
         self.tally.quotient_hits += quotient_hits;
-        if let Some(sizes) = sizes {
-            record_compile_sizes(&mut self.top_compile, &self.front, sizes);
-        }
-    }
-
-    /// Takes the bounded per-function top-compile stats collected during this run.
-    pub(crate) fn take_top_compile(&mut self) -> Option<crate::compile_stats::CompileTopStats> {
-        self.top_compile.take()
     }
 
     /// Where this parent's code is made from now on (before its first need).
@@ -3029,7 +2992,6 @@ impl<'r, F: Front, D: Folder> Lazy<'r, F, D> {
             settled_unknown,
             held_errors,
             readying,
-            top_compile,
             ..
         } = self;
         let started = ensure(started, front)?;
@@ -3191,7 +3153,6 @@ impl<'r, F: Front, D: Folder> Lazy<'r, F, D> {
                         ahead,
                         in_flight,
                         next_flight_seq,
-                        top_compile,
                         r,
                         proof,
                         FlightKind::Demand,
@@ -4787,6 +4748,12 @@ fn step_placed_or_recompute<F: Front>(
     placed_key: CodeKey,
 ) -> Result<(), ParentError> {
     let sym = started.walk.symbol(row).0;
+    let span = tracing::info_span!(
+        target: "blaze::task",
+        "compile",
+        name = %String::from_utf8_lossy(started.walk.name(row))
+    );
+    let _compile_span = span.enter();
     match started
         .walk
         .step_placed::<RunError>(
@@ -4898,25 +4865,6 @@ fn clear<F: Front>(
     Cleared::gated(front, &started.walk, &heavy.ids, row)
 }
 
-/// Records `sizes` into `slot`'s bounded `CompileTopStats` (allocating it on first record from
-/// `front.top_compile_alloc()`).
-fn record_compile_sizes<F: Front>(
-    slot: &mut Option<crate::compile_stats::CompileTopStats>,
-    front: &F,
-    sizes: &MakeSizes,
-) {
-    let stats = match slot.as_mut() {
-        Some(stats) => stats,
-        None => {
-            let Some(_) = front.top_compile_alloc() else {
-                return;
-            };
-            slot.insert(crate::compile_stats::CompileTopStats::new())
-        }
-    };
-    stats.record_make_sizes(sizes.function.path.as_ref(), sizes);
-}
-
 /// Begins one walk row under [`Codes::Pooled`] for multi-demand compilation: CAS hits are stepped
 /// immediately (and staged into `ahead` when `keep_ahead` is true), while CAS misses move the row
 /// to `How::Making`, record it in `in_flight`, and return an owned [`PooledJob`] for a Tier-0 worker.
@@ -4929,7 +4877,6 @@ fn begin_row_pooled<F: Front>(
     ahead: &mut CapVec<Ahead>,
     in_flight: &mut CapVec<InFlight>,
     next_flight_seq: &mut u64,
-    top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     row: usize,
     proof: Runnable,
     kind: FlightKind,
@@ -4958,9 +4905,6 @@ fn begin_row_pooled<F: Front>(
             let stepped = match one.stepped {
                 body_ids::Stepped::Found(key) => Stepped::Found(key),
                 body_ids::Stepped::Made(key) => {
-                    if let Some(sizes) = front.take_last_make(&mut heavy.maker) {
-                        record_compile_sizes(top_compile, front, &sizes);
-                    }
                     front.record_made(
                         &mut heavy.maker,
                         &heavy.ids,
@@ -4973,12 +4917,7 @@ fn begin_row_pooled<F: Front>(
                     );
                     Stepped::Made(Made::Put(key))
                 }
-                body_ids::Stepped::Unkeyed(unkeyed) => {
-                    if let Some(sizes) = front.take_last_make(&mut heavy.maker) {
-                        record_compile_sizes(top_compile, front, &sizes);
-                    }
-                    Stepped::Made(Made::Unkeyed(unkeyed))
-                }
+                body_ids::Stepped::Unkeyed(unkeyed) => Stepped::Made(Made::Unkeyed(unkeyed)),
             };
             say_how(front, stepped);
             if keep_ahead {
@@ -5019,7 +4958,6 @@ fn step<F: Front>(
     builder: &Builder,
     codes: Codes,
     pooled: Option<(&mut CapVec<InFlight>, &mut Option<[u8; 32]>, &mut u64)>,
-    top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     cleared: Cleared,
 ) -> Result<Took, ParentError> {
     // The proof was derived from this row by its maker (`Cleared::gated`, `Cleared::placed`):
@@ -5096,9 +5034,6 @@ fn step<F: Front>(
     let stepped = match one {
         body_ids::Stepped::Found(key) => Stepped::Found(key),
         body_ids::Stepped::Made(key) => {
-            if let Some(sizes) = front.take_last_make(&mut heavy.maker) {
-                record_compile_sizes(top_compile, front, &sizes);
-            }
             front.record_made(
                 &mut heavy.maker,
                 &heavy.ids,
@@ -5111,12 +5046,7 @@ fn step<F: Front>(
             );
             Stepped::Made(Made::Put(key))
         }
-        body_ids::Stepped::Unkeyed(unkeyed) => {
-            if let Some(sizes) = front.take_last_make(&mut heavy.maker) {
-                record_compile_sizes(top_compile, front, &sizes);
-            }
-            Stepped::Made(Made::Unkeyed(unkeyed))
-        }
+        body_ids::Stepped::Unkeyed(unkeyed) => Stepped::Made(Made::Unkeyed(unkeyed)),
     };
     say_how(front, stepped);
     Ok(Took::Stepped(stepped))
@@ -5155,7 +5085,6 @@ fn serve<F: Front>(
     builder: &Builder,
     codes: Codes,
     ahead: &mut CapVec<Ahead>,
-    top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     row: usize,
     twice: impl FnOnce() -> ParentError,
 ) -> Result<Served, ParentError> {
@@ -5164,16 +5093,14 @@ fn serve<F: Front>(
             return Err(ParentError::NotReady { symbol: started.walk.symbol(row).0 });
         }
         let cleared = clear(front, started, row)?;
-        return Ok(
-            match step(front, started, store, builder, Codes::Serial, None, top_compile, cleared)? {
-                Took::Stepped(Stepped::Found(key)) => Served::Found(key),
-                Took::Stepped(Stepped::Made(made)) => Served::MadeNow(made),
-                // `Serial` makes inside the step: it never begins a row.
-                Took::Begun => {
-                    return Err(ParentError::NotReady { symbol: started.walk.symbol(row).0 });
-                }
-            },
-        );
+        return Ok(match step(front, started, store, builder, Codes::Serial, None, cleared)? {
+            Took::Stepped(Stepped::Found(key)) => Served::Found(key),
+            Took::Stepped(Stepped::Made(made)) => Served::MadeNow(made),
+            // `Serial` makes inside the step: it never begins a row.
+            Took::Begun => {
+                return Err(ParentError::NotReady { symbol: started.walk.symbol(row).0 });
+            }
+        });
     }
     let Some(i) = ahead.iter().position(|one| one.row() == WalkRow(row)) else {
         return Err(twice());
@@ -5199,7 +5126,6 @@ fn ready<F: Front>(
     last_asked: &mut Option<[u8; 32]>,
     next_flight_seq: &mut u64,
     ahead: &mut CapVec<Ahead>,
-    top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     told: &Set<[u8; 32], BuildKeyHasher>,
     readying: &mut CapVec<usize>,
     row: usize,
@@ -5223,7 +5149,6 @@ fn ready<F: Front>(
                     builder,
                     Codes::Pooled,
                     Some((in_flight, last_asked, next_flight_seq)),
-                    top_compile,
                     cleared,
                 )? {
                     Took::Stepped(stepped) => {
@@ -5407,7 +5332,6 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, F, D> {
             last_start_record,
             last_start_values,
             last_start_named,
-            top_compile,
             last_served_row,
             speculative_begun: _,
             executed_speculative: _,
@@ -5562,16 +5486,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, F, D> {
                     &mut *last_asked,
                     &mut *next_flight_seq,
                 ));
-                match step(
-                    front,
-                    started,
-                    &mut **store,
-                    &builder,
-                    codes,
-                    pooled,
-                    top_compile,
-                    cleared,
-                )? {
+                match step(front, started, &mut **store, &builder, codes, pooled, cleared)? {
                     Took::Stepped(stepped) => {
                         let kept = ahead_of_step(at, stepped, &started.scratch);
                         {
@@ -5619,7 +5534,6 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, F, D> {
                 last_asked,
                 next_flight_seq,
                 ahead,
-                top_compile,
                 told,
                 readying,
                 row,
@@ -5629,10 +5543,9 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, F, D> {
         }
         // A row stepped ahead is served once, from what its step answered; any other row that is
         // not waiting was served already.
-        let served =
-            serve(front, started, &mut **store, &builder, codes, ahead, top_compile, row, || {
-                ParentError::ResolvedTwice { symbol: symbol.0 }
-            })?;
+        let served = serve(front, started, &mut **store, &builder, codes, ahead, row, || {
+            ParentError::ResolvedTwice { symbol: symbol.0 }
+        })?;
         count(tally, &served);
         let entry = entry_of(&served, &**store, &started.scratch, symbol.0)?;
         let under = stored(&served);
@@ -5693,17 +5606,9 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, F, D> {
             let at = statics[next];
             next += 1;
             let static_ = started.walk.symbol(at).0;
-            let served = serve(
-                front,
-                started,
-                &mut **store,
-                &builder,
-                codes,
-                ahead,
-                top_compile,
-                at,
-                || ParentError::StaticServed { symbol: static_ },
-            )?;
+            let served = serve(front, started, &mut **store, &builder, codes, ahead, at, || {
+                ParentError::StaticServed { symbol: static_ }
+            })?;
             let entry = entry_of(&served, &**store, &started.scratch, static_)?;
             let datum = front
                 .record_of(entry)

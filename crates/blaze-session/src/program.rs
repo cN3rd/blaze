@@ -149,8 +149,6 @@ pub(crate) fn run<'h>(
     impl_shelf: Option<&'h dyn blaze_ladder::front2::buckets::ShelfSource>,
     // The run's closing count, for the profile (own_process.rs `run_own`).
     counted: &mut Option<crate::run_parent::RunTally>,
-    // Bounded top-N per-function compilation stats for `blaze run --stats`.
-    top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     // The sink the run's events go to: main.rs's progress renderer on a
     // terminal, else `Unwatched`.
     watch: &dyn blaze_cli_core::status::Watch,
@@ -208,7 +206,6 @@ pub(crate) fn run<'h>(
         run_verified_id,
         closed_crates_digest,
         counted,
-        top_compile,
     )
     .map_err(move |error| CliError::OwnProcess(std::boxed::Box::new(error)))
 }

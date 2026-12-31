@@ -510,7 +510,6 @@ impl<'r, 'a, 'm, 't> TieredPool<'r, 'a, 'm, 't, SimFront> for SimPool<'t> {
                         poly_artifact: None,
                         quotient_hits: 0,
                         make_ns,
-                        sizes: None,
                     })),
                 }));
             }

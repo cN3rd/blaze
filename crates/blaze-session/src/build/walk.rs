@@ -31,7 +31,6 @@ use crate::code_pool::{
     FailurePolicy, LirKeySpec, RunCratesSource, SerialMaker, WalkFailureCollector, WalkProgress,
     format_item_short_label,
 };
-use crate::compile_stats::CompileTopStats;
 use crate::phases::Phases;
 use crate::{CliError, run_names};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
@@ -326,7 +325,6 @@ fn emitted_row(row: usize, symbol: [u8; 32], result: CompileSuccess) -> WalkComp
         quotient_hits: 0,
         make_ns: 0,
         verify_ns: 0,
-        sizes: None,
     }
 }
 
@@ -909,7 +907,6 @@ struct ExportWalkHost<'h, 'n, 'c, 'i, 'l> {
     verify_ns: &'h mut u64,
     failure_policy: FailurePolicy,
     failures: &'h WalkFailureCollector,
-    top_stats: Option<&'h mut CompileTopStats>,
     lto_lir_capture: Option<(ExportLtoMachine, LtoProducerId, EmitMode)>,
     put_flusher: ExportPutFlusher,
 }
@@ -1130,11 +1127,6 @@ impl BatchWalkHost<crate::run_ids::Runnable, crate::engine_body_record::WorkerTy
                 }
                 let staged_puts = if is_stub { 2usize } else { 1usize };
                 self.record_staged_puts(staged_puts)?;
-                if let Some(top) = self.top_stats.as_deref_mut() {
-                    if let Some(sizes) = self.maker.take_last_make() {
-                        top.record_sizes(&sizes);
-                    }
-                }
                 if is_stub {
                     {
                         self.outcomes.push(RowOutcome::LirStubKeyed(key));
@@ -1147,11 +1139,6 @@ impl BatchWalkHost<crate::run_ids::Runnable, crate::engine_body_record::WorkerTy
             }
             Ok((Stepped::Unkeyed(_), _, _, captured_lir, _)) => {
                 *self.unkeyed += 1;
-                if let Some(top) = self.top_stats.as_deref_mut() {
-                    if let Some(sizes) = self.maker.take_last_make() {
-                        top.record_sizes(&sizes);
-                    }
-                }
                 let made_bytes = self.made_buf.as_slice();
                 let is_stub = made_bytes.starts_with(LIR_STUB_MAGIC);
                 if lir_only_instance && !is_stub {
@@ -1719,9 +1706,6 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
     ) -> Result<(), CliError> {
         self.worker_verify_ns = self.worker_verify_ns.saturating_add(done.verify_ns);
         self.worker_make_ns = self.worker_make_ns.saturating_add(done.make_ns);
-        if let (Some(top), Some(sizes)) = (self.top_stats.as_deref_mut(), done.sizes.as_ref()) {
-            top.record_sizes(sizes);
-        }
         let row = done.row;
         let rel = row.saturating_sub(self.start_row);
         let symbol = self.walk.symbol(row);
@@ -2103,7 +2087,6 @@ pub(super) fn walk_remaining_parallel<'n>(
     jit: Option<crate::engine_check::EmittedEntry>,
     failure_policy: FailurePolicy,
     failures: &WalkFailureCollector,
-    top_stats: Option<&mut CompileTopStats>,
     lto_lir_capture: Option<(ExportLtoMachine, LtoProducerId, EmitMode)>,
     watch: &dyn blaze_cli_core::status::Watch,
     bin_label: &str,
@@ -2111,7 +2094,6 @@ pub(super) fn walk_remaining_parallel<'n>(
     // Cold streaming AIR has no portable LIR. Preserve the selected lowering
     // mode and populate the Lower column only when the walk captures LIR.
     let lto_lir_mode = lto_lir_capture.map(|(machine, _, mode)| (machine, mode));
-    let collect_sizes = top_stats.is_some();
     let start_row = *next_row;
     if start_row == walk.len() {
         return crate::check_cancelled();
@@ -2189,7 +2171,6 @@ pub(super) fn walk_remaining_parallel<'n>(
         verify_ns,
         failure_policy,
         failures,
-        top_stats,
         lto_lir_capture,
         put_flusher: ExportPutFlusher::new(EXPORT_PUT_FLUSH_BATCH),
     };
@@ -2199,7 +2180,7 @@ pub(super) fn walk_remaining_parallel<'n>(
         &source,
         shared_front,
         crate::job_texts::Procs::ByNeed(procs),
-        BatchWalkConfig::for_workers(worker_count, collect_sizes),
+        BatchWalkConfig::for_workers(worker_count),
         next_row,
         WalkProgress::Screen { watch, verb: "compiling", hint: "lowering", bin: bin_label },
         &mut host,
@@ -2376,7 +2357,6 @@ pub(super) struct WalkState<'m, 'n> {
     pub(super) scratch: Scratch,
     pub(super) outcomes: std::vec::Vec<RowOutcome>,
     pub(super) counts: ExportWalkCounts,
-    pub(super) top_stats: Option<CompileTopStats>,
 }
 
 /// Phase 1 of `export_program`: runs the initial serial-to-parallel whole-program reachability
@@ -2473,7 +2453,6 @@ pub(super) fn stage_export_walk(
                     early.take(),
                     inputs.failure_policy,
                     &failures,
-                    state.top_stats.as_mut(),
                     inputs.walk_lto_capture,
                     inputs.watch,
                     inputs.bin_label,
@@ -2651,11 +2630,6 @@ pub(super) fn stage_export_walk(
                             set_row_lir_key(&mut state.row_lir_keys, row, lk);
                         }
                     }
-                    if let Some(top) = state.top_stats.as_mut() {
-                        if let Some(sizes) = state.maker.take_last_make() {
-                            top.record_sizes(&sizes);
-                        }
-                    }
                     if is_stub {
                         {
                             state.outcomes.push(RowOutcome::LirStubKeyed(key));
@@ -2668,11 +2642,6 @@ pub(super) fn stage_export_walk(
                 }
                 Ok((Stepped::Unkeyed(_), _, _, captured_lir, _)) => {
                     state.counts.unkeyed += 1;
-                    if let Some(top) = state.top_stats.as_mut() {
-                        if let Some(sizes) = state.maker.take_last_make() {
-                            top.record_sizes(&sizes);
-                        }
-                    }
                     let made_bytes = serial_made_buf.as_slice();
                     let is_stub = made_bytes.starts_with(LIR_STUB_MAGIC);
                     if lir_only_instance && (!is_stub || captured_lir.is_none()) {

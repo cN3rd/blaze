@@ -48,8 +48,7 @@ use blaze_ladder::run::RunError;
 use blaze_ladder::run::closure::{EpochReset, WorkerEpochBudget};
 use blaze_ladder::run::make_one::export_lto::{ExportLtoMachine, LtoProducerId};
 use blaze_ladder::run::make_one::{
-    EmitMode, InstanceShown, LoweringCounts, MakeSizes, MakeWatch, Maker, NamesRecords,
-    RecordsProgram, Typing,
+    EmitMode, InstanceShown, LoweringCounts, MakeWatch, Maker, NamesRecords, RecordsProgram, Typing,
 };
 use blaze_ladder::run::special::{MakerKind, MakerStart};
 use blaze_launch::Slot;
@@ -167,11 +166,6 @@ where
     #[inline]
     pub(crate) fn take_captured_lir(&mut self) -> Option<Vec<u8>> {
         self.inner.take_captured_lir()
-    }
-
-    #[inline]
-    pub(crate) fn take_last_make(&mut self) -> Option<MakeSizes> {
-        self.inner.take_last_make()
     }
 
     #[inline]
@@ -672,7 +666,6 @@ pub(crate) struct CompileOutcome<B = ()> {
     pub(crate) quotient_hits: u64,
     pub(crate) make_ns: u64,
     pub(crate) verify_ns: u64,
-    pub(crate) sizes: Option<MakeSizes>,
 }
 
 pub(in crate::code_pool) struct WorkerDone<B> {
@@ -1215,7 +1208,6 @@ fn failed_walk<B>(worker: usize, row: usize, symbol: [u8; 32], message: String) 
             quotient_hits: 0,
             make_ns: 0,
             verify_ns: 0,
-            sizes: None,
         },
     }
 }
@@ -1324,7 +1316,6 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
     epoch: &'w S::EpochStorage<'e>,
     names_storage: &'w NamesStorage<'w>,
     carry: &mut Option<CompileRequest<S::Grant>>,
-    collect_sizes: bool,
     enrich_refusals: bool,
 ) -> EpochEnd<CompileRequest<S::Grant>> {
     if stop.map_or(false, |flag| flag.load(Ordering::Acquire)) {
@@ -1395,6 +1386,12 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
         if stop.map_or(false, |flag| flag.load(Ordering::Acquire)) {
             return EpochEnd::Done;
         }
+        let span = tracing::info_span!(
+            target: "blaze::task",
+            "compile",
+            name = %String::from_utf8_lossy(job.name.as_slice())
+        );
+        let _compile_span = span.enter();
         let last_tabled = job.order.tabled;
         scratch.clear();
         let was_warm = makes > 0;
@@ -1542,7 +1539,6 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
             prog.attach_shared(shared_front);
         }
 
-        let mut sizes = None;
         let last_poly_artifact = maker.take_poly_artifact();
         let wave_calls = maker.take_wave_calls();
         let mut poly_artifact = None;
@@ -1555,11 +1551,7 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
             }
             Ok(Ok(ExecOk::Made)) => {
                 makes = makes.saturating_add(1);
-                if collect_sizes {
-                    sizes = maker.take_last_make();
-                } else {
-                    let _ = maker.take_last_make();
-                }
+                let _ = maker.take_last_make();
                 if !adopted_handoff && lir_bytes.is_none() {
                     lir_bytes = maker.take_captured_lir();
                 }
@@ -1641,7 +1633,6 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
                     quotient_hits: maker.poly_stats().quotient_hits - hits_before,
                     make_ns,
                     verify_ns,
-                    sizes,
                 },
             },
             stop.is_some_and(|flag| flag.load(Ordering::Acquire)),
@@ -1701,7 +1692,6 @@ pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
     wake: Option<&WakePipe>,
     stop: Option<&AtomicBool>,
     active_slots: Option<&ActiveWorkerSlots>,
-    collect_sizes: bool,
     enrich_refusals: bool,
 ) -> Result<(), core::convert::Infallible> {
     let reject = |(row, symbol), why: &str| {
@@ -1739,7 +1729,6 @@ pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
             &epoch,
             &names_storage,
             &mut carry,
-            collect_sizes,
             enrich_refusals,
         ) {
             EpochEnd::Done => return Ok(()),

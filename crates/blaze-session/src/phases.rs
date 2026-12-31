@@ -68,9 +68,6 @@ pub(crate) struct Phases {
     pub(crate) run_names: Option<crate::run_names::NamesRead>,
     /// `blaze build` (`--jit` or `--aot-experimental`) phase timings and counts, written to `.blaze/start.txt`.
     pub(crate) export: Option<ExportProfile>,
-    /// Bounded top-10 slowest and largest compiled functions from `blaze build` or `blaze run`,
-    /// written to `.blaze/start.txt` and `--stats`.
-    pub(crate) top_compile: Option<crate::compile_stats::CompileTopStats>,
     /// The cleanup line's part known before the commit after the answer (store/roots.rs
     /// `CleanupLine::before_commit`), for a profile written before that commit (main.rs).
     pub(crate) cleanup: Option<crate::store::roots::BeforeCommit>,
@@ -134,7 +131,6 @@ impl Phases {
             test_stats: None,
             run_names: None,
             export: None,
-            top_compile: None,
             cleanup: None,
             base: None,
             multi_target: None,
@@ -157,7 +153,6 @@ impl Phases {
         self.test_stats = None;
         self.run_names = None;
         self.export = None;
-        self.top_compile = None;
         self.cleanup = None;
         self.base = None;
         self.multi_target = None;
@@ -215,15 +210,6 @@ impl Phases {
                     run_cache_stats(&tally),
             ).map_err(crate::CliError::Out)?;
             writeln!(err, "blaze: {}", tally.lowerings).map_err(crate::CliError::Out)?;
-        }
-        if let Some(top) = self.top_compile.as_ref().filter(|top| !top.is_empty()) {
-            let mut tables = std::string::String::new();
-            crate::compile_stats::format_top_fn_tables(&mut tables, top).map_err(|_| {
-                crate::CliError::Text { what: "formatting the top functions by compile time" }
-            })?;
-            for line in tables.as_str().lines() {
-                writeln!(err, "{line}").map_err(crate::CliError::Out)?;
-            }
         }
         Ok(())
     }
@@ -447,9 +433,6 @@ impl fmt::Display for Phases {
                 writeln!(f)?;
             }
         }
-        if let Some(top) = self.top_compile.as_ref().filter(|top| !top.is_empty()) {
-            crate::compile_stats::format_top_fn_tables(f, top)?;
-        }
         if let Some(cleanup) = self.cleanup {
             writeln!(f, "{cleanup}")?;
         }
@@ -545,19 +528,6 @@ mod tests {
             },
             ..super::ExportProfile::default()
         });
-        let mut top = crate::compile_stats::CompileTopStats::new();
-        top.record_key(&crate::compile_stats::FnCompileKey {
-            name: "demo::hot_fn",
-            lower_ns: 4_000_000,
-            lower_breakdown: Default::default(),
-            build_ns: 6_000_000,
-            emit_ns: 2_000_000,
-            insts: 400,
-            blocks: 12,
-            frame_estimate: 4096,
-            entry_bytes: 1024,
-        });
-        phases.top_compile = Some(top);
 
         let profile = std::format!("{phases}");
         assert!(
@@ -577,7 +547,6 @@ mod tests {
         assert!(profile.contains("lto phases   bfs=0ms"), "{profile}");
         assert!(profile.contains("link phases  assemble=5ms"), "{profile}");
         assert!(profile.contains("aot_io_backend=linux-pwrite-fallback aot_parallel_mmap_atoms=12 aot_in_place_patched_atoms=0 aot_full_relink_count=1"), "{profile}");
-        assert!(profile.contains("demo::hot_fn"), "{profile}");
 
         let mut output = std::vec::Vec::new();
         phases.write_run_stats(&mut output).unwrap();
@@ -590,7 +559,6 @@ mod tests {
             stderr.contains("blaze: bodies lowered 7, lower_again calls 2, forks 1\n"),
             "{stderr}"
         );
-        assert!(stderr.contains("demo::hot_fn"), "{stderr}");
 
         let tally = phases.code_records.as_mut().expect("run tally");
         tally.boot_image_hit = false;

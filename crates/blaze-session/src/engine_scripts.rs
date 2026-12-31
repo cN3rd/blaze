@@ -2895,6 +2895,8 @@ impl<'f> ScriptsStage<'f> {
         };
         let ran = (|| -> Result<(), CliError> {
             let began = crate::engine_times::ns(clock.elapsed());
+            let span = tracing::info_span!(target: "blaze::task", "task", name = ?name);
+            let _task_span = span.enter();
             let shown = board.show_kind(Stage::Scripts, work_kind, label, 0, board.now(clock));
             let slot = shown.handle();
             let result = match job {

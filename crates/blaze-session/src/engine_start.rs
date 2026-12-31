@@ -3231,7 +3231,6 @@ fn run_program_with(
             backing_heads,
             impl_shelf,
             &mut phases.code_records,
-            &mut phases.top_compile,
             watch,
         )
     })();

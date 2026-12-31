@@ -158,7 +158,6 @@ pub(crate) trait BatchWalkHost<G, B> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BatchWalkConfig {
     pub(crate) worker_budget: usize,
-    pub(crate) collect_sizes: bool,
     pub(crate) enrich_refusals: bool,
     pub(crate) per_worker_in_flight: usize,
     pub(crate) steal_low_water: usize,
@@ -168,10 +167,9 @@ pub(crate) struct BatchWalkConfig {
 }
 
 impl BatchWalkConfig {
-    pub(crate) const fn for_workers(worker_budget: usize, collect_sizes: bool) -> Self {
+    pub(crate) const fn for_workers(worker_budget: usize) -> Self {
         Self {
             worker_budget,
-            collect_sizes,
             enrich_refusals: false,
             per_worker_in_flight: PER_WORKER_IN_FLIGHT,
             steal_low_water: STEAL_LOW_WATER,
@@ -258,7 +256,6 @@ impl BatchWalkDriver {
                 let relay_ref = &procs_relay;
                 let slots_ref = &active_slots;
                 let hand_wait = config.hand_wait;
-                let collect_sizes = config.collect_sizes;
                 let enrich_refusals = config.enrich_refusals;
                 let task = scope.spawn(move || {
                     run_walk_worker_loop(
@@ -276,7 +273,6 @@ impl BatchWalkDriver {
                         None,
                         None,
                         Some(slots_ref),
-                        collect_sizes,
                         enrich_refusals,
                     )
                 });
@@ -916,7 +912,6 @@ impl TieredJitDriver {
         tier_storage: &'t TierStorage,
         blzlir_cache: Option<&'s super::body_cache::BlzlirBodyCache>,
         machine: ExportLtoMachine,
-        collect_sizes: bool,
         wake_override: Option<Arc<WakePipe>>,
     ) -> Result<TieredJitPool<'s, 'n, 't, S::Grant, S::PendingBatch>, TieredJitError>
     where
@@ -988,7 +983,6 @@ impl TieredJitDriver {
                         Some(&chans.wake),
                         Some(&chans.stop),
                         None,
-                        collect_sizes,
                         true,
                     )
                 }) {
@@ -2202,7 +2196,6 @@ mod tests {
                 &tier_storage,
                 Some(&cache),
                 machine,
-                false,
                 Some(wake),
             )
             .expect("start tiered jit pool");

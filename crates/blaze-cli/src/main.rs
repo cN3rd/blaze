@@ -586,13 +586,56 @@ fn main() -> std::process::ExitCode {
 
 fn dispatch_args(words: Vec<String>) -> u8 {
     match CheckCli::try_parse_from(words) {
-        Ok(cli) => dispatch(cli.command),
+        Ok(cli) => {
+            let _trace = if matches!(cli.command, CheckCommand::JitExec(_)) {
+                None
+            } else {
+                match start_trace() {
+                    Ok(trace) => trace,
+                    Err(error) => {
+                        eprintln!("blaze: {error}");
+                        return 1;
+                    }
+                }
+            };
+            dispatch(cli.command)
+        }
         Err(error) => {
             let code = error.exit_code();
             let _ = error.print();
             u8::try_from(code).unwrap_or(2)
         }
     }
+}
+
+fn start_trace() -> Result<Option<blaze_session::TraceGuard>, String> {
+    let Some(path) = std::env::var_os("BLAZE_TRACE").filter(|path| !path.is_empty()) else {
+        return Ok(None);
+    };
+    const OWNER: &str = "BLAZE_TRACE_OWNER_PID";
+    let pid = std::process::id().to_string();
+    if std::env::var_os(OWNER).is_some_and(|owner| owner != pid.as_str()) {
+        return Ok(None);
+    }
+    // SAFETY: CLI setup is single-threaded before tracing and compiler workers start.
+    unsafe { std::env::set_var(OWNER, &pid) };
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(&path)
+        .map_err(|error| format!("trace {}: {error}", std::path::Path::new(&path).display()))?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+        Err(std::fs::TryLockError::Error(error)) => {
+            return Err(format!(
+                "locking trace {}: {error}",
+                std::path::Path::new(&path).display()
+            ));
+        }
+    }
+    file.set_len(0).map_err(|error| format!("truncating trace: {error}"))?;
+    blaze_session::install_trace(file).map(Some)
 }
 
 fn dispatch(command: CheckCommand) -> u8 {

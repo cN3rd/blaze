@@ -51,8 +51,14 @@ mod proc_env_pkg_meta_tests;
 #[cfg(test)]
 mod proc_env_unknown_tests;
 pub(crate) use blaze_cli_store_ops::{store_consts, util};
-pub(crate) mod compile_stats;
 pub(crate) mod engine_times;
+
+pub use tracing_chrome::FlushGuard as TraceGuard;
+
+/// Install a Chrome/Perfetto trace for this process's compiler tasks and phases.
+pub fn install_trace(file: std::fs::File) -> Result<TraceGuard, String> {
+    engine_times::install_trace(file)
+}
 pub(crate) mod failure;
 mod fast_run_core;
 pub(crate) mod jit_progress;

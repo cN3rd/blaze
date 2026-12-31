@@ -385,6 +385,9 @@ impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
                 break;
             };
             let task_began = Clock::now();
+            let span =
+                tracing::info_span!(target: "blaze::task", "task", name = ?task.planned.name);
+            let _task_span = span.enter();
             work(&(), task, &mut buffers[0]);
             let time = crate::engine_times::ns(task_began.elapsed());
             self.times[at] = time;

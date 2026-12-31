@@ -492,12 +492,6 @@ fn engine_check_checks_each_body_as_its_own_task() {
                         "{:?}: every task timed with {workers} worker(s)",
                         one.phase
                     );
-                    assert_eq!(
-                        one.slowest.iter().flatten().count(),
-                        (*entered as usize).min(crate::engine_times::SLOWEST),
-                        "{:?}: its slowest named",
-                        one.phase
-                    );
                 }
             }
             let status = checked.status;

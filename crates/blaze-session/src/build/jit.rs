@@ -12,7 +12,6 @@ use std::vec::Vec;
 
 use crate::body_types::{SyncPackDirs, TreesSeen};
 use crate::code_pool::{CodePool, DepBodyIrPool, MAX_WORKERS};
-use crate::compile_stats::CompileTopStats;
 use crate::engine_check::{DeclaredCalls, Standing};
 use crate::engine_records::EngineRecords;
 use crate::engine_start::{RunProcs, StartError, body_ids_with_root, end_procs, start_facts};
@@ -667,7 +666,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         scratch,
         outcomes,
         counts,
-        top_stats: Some(CompileTopStats::new()),
     };
 
     let mut walk_inputs = WalkInputs {
@@ -747,9 +745,6 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         publish_export_walk(&walk_inputs, &mut walk_state)
     })?;
     phases.mark("build_jit_stub_walk");
-    if let Some(top_stats) = walk_state.top_stats.filter(|stats| !stats.is_empty()) {
-        phases.top_compile = Some(top_stats);
-    }
     let edge_hits = walk_state.walk.edge_cache_hits();
     let summary = StubCheckWalkSummary {
         walk_ns,

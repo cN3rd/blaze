@@ -149,6 +149,47 @@ fn cleanup(path: &Path) {
     let _ = std::fs::remove_dir_all(path);
 }
 
+#[test]
+fn trace_file_is_chrome_json_and_bad_path_is_reported() {
+    let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.work");
+    let base = support::fresh_dir(&scratch, "trace");
+    let trace = base.path().join("tasks.json");
+    let ran = Command::new(env!("CARGO_BIN_EXE_blaze"))
+        .args(["toolchain"])
+        .env("BLAZE_TRACE", &trace)
+        .output()
+        .expect("blaze starts");
+    let data = std::fs::read(&trace).expect("trace file");
+    let events: serde_json::Value = serde_json::from_slice(&data).expect("valid Chrome trace");
+    assert!(events.is_array(), "Chrome trace is an event array");
+    assert!(ran.status.success(), "{ran:?}");
+    let locked = std::fs::OpenOptions::new().write(true).open(&trace).expect("reopen trace");
+    locked.try_lock().expect("lock trace");
+    let nested = Command::new(env!("CARGO_BIN_EXE_blaze"))
+        .args(["toolchain"])
+        .env("BLAZE_TRACE", &trace)
+        .output()
+        .expect("nested blaze starts");
+    assert!(nested.status.success(), "{nested:?}");
+    assert_eq!(std::fs::read(&trace).expect("trace retained"), data);
+    drop(locked);
+    let child = Command::new(env!("CARGO_BIN_EXE_blaze"))
+        .args(["toolchain"])
+        .env("BLAZE_TRACE", &trace)
+        .env("BLAZE_TRACE_OWNER_PID", std::process::id().to_string())
+        .output()
+        .expect("nested blaze starts");
+    assert!(child.status.success(), "{child:?}");
+    assert_eq!(std::fs::read(&trace).expect("parent trace retained"), data);
+    let invalid = Command::new(env!("CARGO_BIN_EXE_blaze"))
+        .args(["toolchain"])
+        .env("BLAZE_TRACE", base.path().join("missing/trace.json"))
+        .output()
+        .expect("blaze starts");
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("trace "));
+}
+
 /// `blaze <args>` in `ws` with the home `home`; its streams kept as `<ws>.<what>.out|err`.
 fn blaze(ws: &Path, home: &Path, args: &[&str], what: &str) -> Said {
     blaze_env(ws, home, args, &[], what)

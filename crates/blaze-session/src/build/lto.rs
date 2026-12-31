@@ -28,7 +28,6 @@ use crate::code_pool::{
     ActiveWorkerSlots, DepBodyIrPool, DepBodyIrRecord, MAX_WORKERS, SerialMaker,
     format_item_short_label,
 };
-use crate::compile_stats::CompileTopStats;
 use crate::phases::Phases;
 use crate::{CliError, run_names};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
@@ -1609,7 +1608,6 @@ pub(super) fn run_export_lto_phase<'n>(
     mut scratch: Scratch,
     outcomes: &mut std::vec::Vec<RowOutcome>,
     counts: &mut ExportWalkCounts,
-    top_stats: Option<&mut CompileTopStats>,
     phases: &Phases,
     err: &mut (dyn std::io::Write + Send),
     watch: &(dyn blaze_cli_core::status::Watch + Sync),
@@ -1923,7 +1921,6 @@ pub(super) fn run_export_lto_phase<'n>(
             None,
             failure_policy,
             &extra_failures,
-            top_stats,
             None,
             watch,
             bin_label,

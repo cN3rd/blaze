@@ -31,3 +31,8 @@ Use this only from a clean `smoke-local` path you own; `rm -rf` deletes it. Keep
 Development scripts live in the `xtask` crate and run through a Cargo alias:
 `cargo +nightly xtask <layouts|domains|lint_table|toolchain_pins> [args]`.
 `cargo +nightly xtask --help` lists them; `cargo +nightly test -p xtask` runs their tests.
+
+Set `BLAZE_TRACE=trace.json` when running `blaze check` to write per-task
+Chrome/Perfetto JSON spans. `--stats` still reports the phase summary without
+the former slowest-task and top-compiled-function tables. A nested Blaze process
+does not overwrite a trace file held by its parent.

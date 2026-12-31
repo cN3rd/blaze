@@ -66,7 +66,6 @@ use std::vec::Vec;
 
 use crate::body_types::{SyncPackDirs, TreesSeen};
 use crate::code_pool::{CodePool, DepBodyIrPool, DepBodyIrRecord, MAX_WORKERS};
-use crate::compile_stats::{CompileTopStats, format_top_fn_tables};
 use crate::engine_check::{Standing, StoreMapped, check_for_start};
 use crate::engine_records::EngineRecords;
 use crate::engine_start::{
@@ -510,14 +509,7 @@ fn build_target(
                         write_start_profile(root, phases)?;
                         watch.see(blaze_cli_core::status::Step::Says);
                         let wall_ns = phases.since(started_ns);
-                        print_summary(
-                            &summary,
-                            phases.top_compile.as_ref(),
-                            wall_ns,
-                            stats,
-                            out,
-                            err,
-                        )?;
+                        print_summary(&summary, wall_ns, stats, out, err)?;
                         Ok(0)
                     }
                 }
@@ -949,7 +941,6 @@ fn export_program_core<'f>(
     let pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch> = Vec::new();
     let pending_body_ir_puts: Vec<DepBodyIrRecord> = Vec::new();
 
-    let top_stats = CompileTopStats::new();
     let front_ns = phases.since(started_at);
     phases.mark("export_front");
     let mut walk_state = WalkState {
@@ -968,7 +959,6 @@ fn export_program_core<'f>(
         scratch,
         outcomes,
         counts,
-        top_stats: Some(top_stats),
     };
     let (completeness, walk_ns) = {
         let mut walk_report = std::vec::Vec::new();
@@ -1025,7 +1015,6 @@ fn export_program_core<'f>(
         scratch,
         mut outcomes,
         mut counts,
-        mut top_stats,
     } = walk_state;
     phases.mark("export_walk");
     let walk_outcomes_len = outcomes.len();
@@ -1096,7 +1085,6 @@ fn export_program_core<'f>(
         scratch,
         &mut outcomes,
         &mut counts,
-        top_stats.as_mut(),
         phases,
         standing.err,
         watch,
@@ -1357,7 +1345,6 @@ fn export_program_core<'f>(
         link_times: phase_times.link_times,
         phase_telemetry,
     });
-    phases.top_compile = top_stats.filter(|t| !t.is_empty());
     let shared_front_stats = shared_front.stats();
     let typed_misses = usize::try_from(shared_front_stats.typed_misses).map_err(|_| {
         CliError::Text { what: "build typed miss count exceeds the host index range" }
@@ -1505,7 +1492,6 @@ const SLOW_STAGE_NS: u64 = 2_000_000_000;
 )]
 fn print_summary(
     summary: &ExportSummary,
-    top_stats: Option<&CompileTopStats>,
     wall_ns: u64,
     stats: bool,
     out: &mut (dyn std::io::Write + Send),
@@ -1654,13 +1640,6 @@ fn print_summary(
                 sf.poly_dedup_hits,
                 sf.poly_dedup_saved_items,
             )?;
-        }
-        if let Some(top) = top_stats.filter(|top| !top.is_empty()) {
-            let mut tables = String::new();
-            format_top_fn_tables(&mut tables, top).map_err(format_error)?;
-            for line in tables.as_str().lines() {
-                writeln!(err, "{line}")?;
-            }
         }
     } else {
         let pt = summary.phase_times;

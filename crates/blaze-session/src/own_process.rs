@@ -1155,8 +1155,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     // The run's closing count, for the profile's `run` line on every run (phases.rs): set once
     // the program's loop ends, whether it ended well or not.
     counted: &mut Option<crate::run_parent::RunTally>,
-    // Bounded top-N per-function compilation stats for `blaze run --stats`.
-    top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
 ) -> Result<u8, OwnError> {
     let package = picked.package;
     let image_opt_storage = ImageOptStorage::default();
@@ -2194,7 +2192,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         jit_loop_ms,
         post_boot_image_ms: 0,
     });
-    *top_compile = lazy.take_top_compile();
     if let (Some(dir), Some(stem), Some(files)) =
         (runs_dir.as_ref(), run_stem.as_ref(), files.as_mut())
     {
@@ -3401,19 +3398,8 @@ impl<F: Front> Front for TierUpFront<'_, F> {
         self.inner.clock()
     }
 
-    fn top_compile_alloc(&self) -> Option<std::alloc::Global> {
-        self.inner.top_compile_alloc()
-    }
-
     fn maker_stats(&self, maker: &Self::Maker) -> (u64, u64, u64) {
         self.inner.maker_stats(maker)
-    }
-
-    fn take_last_make(
-        &self,
-        maker: &mut Self::Maker,
-    ) -> Option<blaze_ladder::run::make_one::MakeSizes> {
-        self.inner.take_last_make(maker)
     }
 
     fn persist_captured_lir(
@@ -4017,7 +4003,6 @@ struct CompileMade {
     poly_artifact: Option<blaze_ladder::code_records::PolyCanonicalArtifact>,
     quotient_hits: u64,
     make_ns: u64,
-    sizes: Option<blaze_ladder::run::make_one::MakeSizes>,
 }
 
 enum CompileResult {
@@ -4280,7 +4265,6 @@ where
             self.tier_storage,
             Some(self.blzlir_cache),
             self.machine,
-            true,
             Some(wake),
         )
         .map_err(|err| tiered_jit_error([0; 32], err))?;
@@ -4404,7 +4388,6 @@ where
                 poly_artifact: outcome.poly_artifact,
                 quotient_hits: outcome.quotient_hits,
                 make_ns: outcome.make_ns,
-                sizes: outcome.sizes,
             })),
             Ok(CompileSuccess::VerifiedHit { key, under }) => {
                 Ok(CompileResult::VerifiedHit { key, under })
@@ -4919,7 +4902,6 @@ where
                         tier_storage,
                         Some(&blzlir_cache),
                         machine,
-                        true,
                         None,
                     )
                     .map(Some)
@@ -6264,7 +6246,7 @@ where
             let mut fatal_demand: Option<ParentError> = None;
             let ok = match done.result {
                 Ok(CompileResult::Made(made)) => {
-                    lazy.note_worker_make(made.make_ns, made.quotient_hits, made.sizes.as_ref());
+                    lazy.note_worker_make(made.make_ns, made.quotient_hits);
                     let finished = lazy
                         .finish_pooled_symbol(
                             done.symbol,
@@ -8454,7 +8436,6 @@ mod tests {
                                 poly_artifact: None,
                                 quotient_hits: 0,
                                 make_ns: 50,
-                                sizes: None,
                             })),
                         }));
                     }

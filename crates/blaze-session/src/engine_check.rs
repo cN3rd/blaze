@@ -7019,17 +7019,6 @@ struct CheckedSetup<'f> {
     resplit_sidecars: SVec<ResplitSidecarEntry>,
 }
 
-fn crate_named(
-    world: Option<&crate::names::Names<'_>>,
-    at: usize,
-    tail: &str,
-    into: &mut dyn core::fmt::Write,
-) -> bool {
-    world.map_or(false, |world| {
-        into.write_fmt(format_args!("{}{tail}", world.crate_label(at).0)).is_ok()
-    })
-}
-
 /// A Signature may point at a shared group. The group alone cannot prove
 /// that this particular item is still in its backing shard.
 struct Producers<'m> {
@@ -10240,12 +10229,6 @@ fn checking<'f, 's: 'f>(
         }
         // Boxed on the process heap: 7 KiB by value (wave-1119 t59 type sizes), it rode in this
         // stretch's result, whose slots are [`checking`]'s for the whole call (rule 54).
-        let accounts = std::boxed::Box::new(std::boxed::Box::into_inner(times).finish(
-            &mut phase_times,
-            workers,
-            &span_times,
-            clock,
-        ));
         // Every expansion of this command is done: its proc-macro answers to their store, once, so
         // the next command reads them by key (proc_runner.rs `keep`, lane M14).
         // The macro modules this command loaded: compiled now, or taken from their compiled records
@@ -10842,7 +10825,6 @@ fn checking<'f, 's: 'f>(
             stored_keys,
             (task_pages_read, header_pages_read, pages_read),
             (tally, status, oracle),
-            accounts,
             (macro_modules, reflect_patch_stats),
             driver_line,
             signatures_entered,
@@ -10868,7 +10850,6 @@ fn checking<'f, 's: 'f>(
             stored_keys,
             (task_pages_read, header_pages_read, pages_read),
             (tally, status, oracle),
-            accounts,
             (macro_modules, reflect_patch_stats),
             driver_line,
             signatures_entered,
@@ -10898,51 +10879,7 @@ fn checking<'f, 's: 'f>(
         seed_counts.units = heads.unit_counts();
         seed_counts.once = crate::engine_heads_once::counts(&*heads);
         crate::engine_seeds::profile(&seed_counts, &mut text);
-        // A task by what it is about: a file's path, a crate's name, a script's crate, a body's item.
-        let world = names.as_ref().and_then(|stage| stage.names.as_ref());
-        // Written into the profile's text in place: no string a label (engine_times.rs `Label`).
-        let label = |name: Name, into: &mut dyn core::fmt::Write| -> bool {
-            match name.kind {
-                // A body task's item, or one slice of an entry's bodies (engine_bodies.rs `task_label`).
-                Kind::BodyCheck => bodies.task_label(name, into),
-                Kind::Signature => heads.task_label(name, into),
-                Kind::CrateScope => world
-                    .and_then(|world| world.crate_at(name.subject))
-                    .map_or(false, |at| crate_named(world, at, "", into)),
-                // A build script's module lookup, by the crate whose script it is (not_checked.rs's words).
-                Kind::MacroModule => world
-                    .and_then(|world| world.script_module(name.subject))
-                    .map_or(false, |module| {
-                        crate_named(world, module.crate_at, " (its build script's module)", into)
-                    }),
-                Kind::Units
-                | Kind::UnitGraph
-                | Kind::Fetch
-                | Kind::FileItems
-                | Kind::ModuleScope
-                | Kind::Group
-                | Kind::Expansion
-                | Kind::ImplBucket
-                | Kind::Code
-                | Kind::Test
-                | Kind::Surface
-                | Kind::Owners
-                | Kind::Script
-                | Kind::Links
-                | Kind::Native
-                | Kind::Given
-                | Kind::Lint => match outlined.binary_search_by(|one| one.name.cmp(&name)) {
-                    Ok(at) => core::str::from_utf8(&outlined[at].path)
-                        .is_ok_and(|path| into.write_str(path).is_ok()),
-                    Err(_) => world
-                        .and_then(|world| world.script_readers(name).next())
-                        .map_or(false, |at| crate_named(world, at, " (its build script)", into)),
-                },
-            }
-        };
-        span_times
-            .write(&phase_times, &accounts, workers, &label, &mut text)
-            .map_err(profile_full)?;
+        span_times.write(&phase_times, &mut text).map_err(profile_full)?;
         ledger.write(&mut text);
         // Each stage's tasks, times and memory, by the status's printer (engine_status.rs).
         crate::engine_status::write_status(

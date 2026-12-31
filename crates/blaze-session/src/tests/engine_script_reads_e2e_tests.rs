@@ -830,66 +830,6 @@ mod parallel {
             "printed diagnostics independent of scheduling"
         );
     }
-
-    #[test]
-    fn stage_wall_spans_gaps_and_overlap_counts_only_jointly_busy_time() {
-        use blaze_drive::{Kind, Name};
-        use blaze_engine::{Phase, Stage};
-
-        let name = |package| {
-            Name::new(
-                Kind::Script,
-                blaze_world::script_subject(package, "0.1.0", blaze_world::Side::Target, &[]),
-            )
-        };
-        const SEC: u64 = 1_000_000_000;
-        let mut times = crate::engine_times::Times::new();
-        times.interval(name("a"), 3 * SEC, 5 * SEC);
-        times.interval(name("b"), 0, 2 * SEC);
-        times.interval(name("c"), 4 * SEC, 6 * SEC);
-        let scripts = times.fold(Phase::new(Stage::Scripts, 0), 0, 10 * SEC, 0, 0);
-        times.interval(name("d"), SEC, 3 * SEC);
-        times.interval(name("e"), 2 * SEC, 5 * SEC);
-        let first = times.fold(Phase::new(Stage::Names, 0), 0, 10 * SEC, 0, 0);
-        times.interval(name("f"), 8 * SEC, 9 * SEC);
-        let last = times.fold(Phase::new(Stage::Names, 1), 0, 10 * SEC, 0, 0);
-        let mut phases = [scripts, first, last];
-        let accounts = times.finish(
-            &mut phases,
-            core::num::NonZeroU32::MIN,
-            &crate::engine_times::SpanTimes::new(),
-            &std::time::Instant::now(),
-        );
-        let mut text = String::new();
-        crate::engine_times::write(
-            &phases,
-            &accounts,
-            core::num::NonZeroU32::MIN,
-            &|_, _| false,
-            &mut text,
-        )
-        .expect("format phase times");
-        let wall = |name: &str| {
-            text.lines()
-                .find(|line| line.trim_start().starts_with(name))
-                .unwrap()
-                .split_whitespace()
-                .nth(2)
-                .unwrap()
-                .parse::<f64>()
-                .unwrap()
-        };
-        assert_eq!(wall("Scripts:"), 6000.0, "first script start to last script end\n{text}");
-        assert_eq!(
-            wall("Names:"),
-            8000.0,
-            "first names start to last names end, including gaps\n{text}"
-        );
-        assert!(
-            text.lines().any(|line| line == "Names ran 3.0 s beside Scripts"),
-            "jointly busy in [1,2) and [3,5)\n{text}"
-        );
-    }
 }
 
 mod status_after {

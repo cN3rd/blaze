@@ -936,7 +936,6 @@ pub(crate) struct HeadsStage {
     listings: Option<Listings>,
     /// Human-readable labels (`entry_name`) for entered `Signature` tasks, sorted by `Name` after
     /// each phase, so `profile.txt` can name `Heads` tasks instead of raw `Name` hex subjects.
-    task_labels: Vec<(Name, std::sync::Arc<str>)>,
     /// Per-reader `(CellId, Name, ModBloom)` masks collected from entered `Signature` tasks
     /// (wired into `Answer::insert_reader_bloom` by `engine_check.rs`).
     reader_blooms: std::vec::Vec<(CellId, Name, blaze_engine::ModBloom)>,
@@ -964,7 +963,6 @@ impl HeadsStage {
             once_counts: crate::engine_heads_once::OnceCounts::default(),
             jobs: HeadJobs::RULE,
             listings: None,
-            task_labels: std::vec::Vec::new(),
             reader_blooms: std::vec::Vec::new(),
             prev_impl_deltas: std::vec::Vec::new(),
             expansion_cache: None,
@@ -1010,16 +1008,6 @@ impl HeadsStage {
                 prev_reads,
             });
         }
-    }
-
-    /// Writes a human-readable label for a `Kind::Signature` task (`entry_name`, e.g. `foo::Bar`),
-    /// returning `true` when known (mirrors `BodiesStage::task_label` for `engine_check.rs`).
-    pub(crate) fn task_label(&self, name: Name, into: &mut dyn core::fmt::Write) -> bool {
-        self.task_labels
-            .binary_search_by_key(&name, |(n, _)| *n)
-            .ok()
-            .and_then(|at| self.task_labels.get(at))
-            .map_or(false, |(_, label)| into.write_str(label).is_ok())
     }
 
     /// Release scratch after the last upstream wave. The live listings and semantic
@@ -1571,20 +1559,15 @@ impl HeadsStage {
                                 });
                                 let ns =
                                     crate::engine_times::ns(clock.elapsed()).saturating_sub(start);
-                                Ok((made, ns, start))
+                                Ok((made, ns))
                             }),
                         ));
                     }
                     for (at, handle) in running {
-                        let (made, ns, start) = handle
+                        let (made, ns) = handle
                             .join()
                             .map_err(|_| CliError::Text { what: "Heads table worker panicked" })?
                             .map_err(|what| CliError::Text { what })?;
-                        times.job(
-                            crate::engine_times::Step::HeadsTables,
-                            start,
-                            start.saturating_add(ns),
-                        );
                         worked_paired.push((at, (made, ns)));
                     }
                     Ok(())
@@ -5998,20 +5981,15 @@ impl HeadsStage {
                                 });
                                 let ns =
                                     crate::engine_times::ns(clock.elapsed()).saturating_sub(start);
-                                Ok((made, ns, start))
+                                Ok((made, ns))
                             }),
                         ));
                     }
                     for (at, handle) in running {
-                        let (made, ns, start) = handle
+                        let (made, ns) = handle
                             .join()
                             .map_err(|_| CliError::Text { what: "Heads setup worker panicked" })?
                             .map_err(|what| CliError::Text { what })?;
-                        times.job(
-                            crate::engine_times::Step::HeadsSetup,
-                            start,
-                            start.saturating_add(ns),
-                        );
                         setups_paired.push((at, (made, ns)));
                     }
                     Ok(())
@@ -6057,22 +6035,17 @@ impl HeadsStage {
                                 };
                                 let ns =
                                     crate::engine_times::ns(clock.elapsed()).saturating_sub(start);
-                                Ok((made, ns, start))
+                                Ok((made, ns))
                             }),
                         ));
                     }
                     for (at, handle) in running {
-                        let (made, ns, start) = handle
+                        let (made, ns) = handle
                             .join()
                             .map_err(|_| CliError::Text {
                                 what: "Heads closed table worker panicked",
                             })?
                             .map_err(|what| CliError::Text { what })?;
-                        times.job(
-                            crate::engine_times::Step::HeadsSetupTables,
-                            start,
-                            start.saturating_add(ns),
-                        );
                         closed_paired.push((at, ClosedWorked { made, ns, shelved: false }));
                     }
                     Ok(())
@@ -6165,12 +6138,7 @@ impl HeadsStage {
                         let batch = handle
                             .join()
                             .map_err(|_| CliError::Text { what: "Heads split worker panicked" })?;
-                        for (at, (made, ns), start) in batch.into_iter() {
-                            times.job(
-                                crate::engine_times::Step::HeadsSplit,
-                                start,
-                                start.saturating_add(ns),
-                            );
+                        for (at, (made, ns)) in batch.into_iter() {
                             arrived.push((at, (made, ns)));
                         }
                     }
@@ -6358,9 +6326,6 @@ impl HeadsStage {
             [const { None }; 5];
         for (task, mut made) in accs.into_iter() {
             times.push(task.planned.name, made.ns);
-            if let Some(entry_name) = &made.label {
-                self.task_labels.push((task.planned.name, entry_name.clone()));
-            }
             if made.ns > 0 {
                 for i in 0..top_slow.len() {
                     if top_slow[i].as_ref().map_or(true, |(_, _, _, prev)| made.ns > *prev) {
@@ -6532,10 +6497,6 @@ impl HeadsStage {
             listings: listings.counts(),
             slowest: merged_slowest,
         };
-        if !self.task_labels.is_empty() {
-            self.task_labels.sort_unstable_by_key(|(name, _)| *name);
-            self.task_labels.dedup_by_key(|(name, _)| *name);
-        }
         self.refused.extend(heads_failed);
         self.made.sort_unstable_by_key(|one| one.name);
         Ok(closed_worked)
@@ -7000,14 +6961,14 @@ struct HeadsWorkerEnv<'e, 'r> {
 fn steal_head_splits(
     env: HeadsWorkerEnv<'_, '_>,
     cursor: &CachePadded<AtomicUsize>,
-) -> SVec<(u32, (HeadSplitRan, u64), u64)> {
-    let mut out: SVec<(u32, (HeadSplitRan, u64), u64)> = SVec::new();
+) -> SVec<(u32, (HeadSplitRan, u64))> {
+    let mut out: SVec<(u32, (HeadSplitRan, u64))> = SVec::new();
     while let Some(&at) = env.dispatch.get(cursor.fetch_add(1, Ordering::Relaxed)) {
         let shard = &env.splits[at];
         let began = crate::engine_times::ns(env.on_board.clock.elapsed());
         let made = work::unwinding(|| heads_of(env, shard));
         let ns = crate::engine_times::ns(env.on_board.clock.elapsed()).saturating_sub(began);
-        out.push((shard.merge_index, (made, ns), began));
+        out.push((shard.merge_index, (made, ns)));
     }
     out
 }
@@ -7404,6 +7365,9 @@ fn heads_of<'e, 'r>(
         .with_owner_scope(&freeze_scope);
         while let Some(task) = cur_tasks.get(cur_at_task) {
             let task_began = std::time::Instant::now();
+            let span =
+                tracing::info_span!(target: "blaze::task", "task", name = ?task.planned.name);
+            let _task_span = span.enter();
             let task_listing;
             let mut cur = {
                 let name = task.planned.name;

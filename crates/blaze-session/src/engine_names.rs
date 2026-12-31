@@ -2812,9 +2812,6 @@ impl<'j> NamesJobStorage<'j> {
 
 struct TimedName {
     answer: Result<WorkerAnswer, WorkerError>,
-    /// When the coordinator admitted it ([`NamesQueue::submit`]): `start` minus this is the
-    /// time it was queued for a worker slot (engine_times.rs `Times::queued`).
-    submitted: u64,
     start: u64,
     end: u64,
 }
@@ -2839,9 +2836,6 @@ struct WaitingName<'j> {
     clock: &'j std::time::Instant,
     board: &'j crate::engine_status::Board<'j>,
     outlined: &'j [Outlined],
-
-    /// When it was admitted, ns since the clock's start ([`TimedName::submitted`]).
-    submitted: u64,
 }
 
 impl PartialEq for WaitingName<'_> {
@@ -2873,19 +2867,8 @@ impl Ord for WaitingName<'_> {
 
 impl<'j> WaitingName<'j> {
     fn start(self) -> Result<RunningName<'j>, CliError> {
-        let Self {
-            task,
-            prio: _,
-            job,
-            probe,
-            script,
-            blocked,
-            root,
-            clock,
-            board,
-            outlined,
-            submitted,
-        } = self;
+        let Self { task, prio: _, job, probe, script, blocked, root, clock, board, outlined } =
+            self;
         let name = task.planned.name;
         #[cfg(test)]
         let end_tick = crate::engine_scripts::runner_clock()
@@ -2897,6 +2880,8 @@ impl<'j> WaitingName<'j> {
         let checkout = crate::source_tree::CheckoutBinding::capture();
         let _checkout = checkout.enter();
         let start = crate::engine_times::ns(clock.elapsed());
+        let span = tracing::info_span!(target: "blaze::task", "task", name = ?name);
+        let _task_span = span.enter();
         let shown = board.show(Stage::Names, label, 0, board.now(clock));
         let failure = |why, words| WorkerAnswer {
             done: crate::engine_tasks::failed_with(
@@ -2913,8 +2898,7 @@ impl<'j> WaitingName<'j> {
             Err(work::Panicked) => Ok(failure(Why::Panicked { used: 0, limit: 0 }, None)),
         };
         shown.end(board.now(clock));
-        let output =
-            TimedName { answer, submitted, start, end: crate::engine_times::ns(clock.elapsed()) };
+        let output = TimedName { answer, start, end: crate::engine_times::ns(clock.elapsed()) };
         Ok(RunningName {
             task,
             output,
@@ -2955,9 +2939,6 @@ pub(crate) struct NamesQueue<'j, 'f> {
     waiting: BinaryHeap<Reverse<WaitingName<'j>>>,
     running: BTreeMap<Name, RunningName<'j>>,
     answered: BTreeMap<Name, (EngineTask, TimedName)>,
-    /// Each admitted task's producers, (the task, a producer), handed to the times as tasks
-    /// are filed ([`NamesQueue::finish`]).
-    edges: std::vec::Vec<(Name, Name)>,
 }
 
 impl<'j, 'f: 'j> NamesQueue<'j, 'f> {
@@ -2985,7 +2966,6 @@ impl<'j, 'f: 'j> NamesQueue<'j, 'f> {
             waiting: BinaryHeap::new(),
             running: BTreeMap::new(),
             answered: BTreeMap::new(),
-            edges: std::vec::Vec::new(),
         }
     }
 
@@ -3216,24 +3196,6 @@ impl<'j, 'f: 'j> NamesQueue<'j, 'f> {
             (false, _) | (true, None) => None,
         };
         let all = world.sysroot;
-        // Its producers for the stage's critical path (engine_times.rs `Times::names_path`):
-        // each direct dependency's Names task and its crate's Scripts task.
-        for g in edges_of(current, all, at) {
-            let producer = *stage.crate_names.get(g).ok_or_else(invalid)?;
-            {
-                self.edges.push((name, producer));
-            }
-        }
-        if let Some((input, _)) = script {
-            {
-                self.edges.push((name, input.name));
-            }
-        }
-        if let Some((input, _)) = macro_module {
-            {
-                self.edges.push((name, input.name));
-            }
-        }
         let commits = store.commits();
         if self.uncommitted_snap.as_ref().map_or(false, |(was, _)| *was != commits) {
             self.uncommitted_snap = None;
@@ -3615,7 +3577,6 @@ impl<'j, 'f: 'j> NamesQueue<'j, 'f> {
             clock: handles.clock,
             board: handles.board,
             outlined: handles.outlined,
-            submitted: crate::engine_times::ns(handles.clock.elapsed()),
         }));
         Ok(())
     }
@@ -3644,10 +3605,6 @@ impl<'j, 'f: 'j> NamesQueue<'j, 'f> {
             key: name,
         })?;
         times.interval(name, timed.start, timed.end);
-        times.queued(name, timed.submitted, timed.start);
-        times.depends(&self.edges);
-        self.edges.clear();
-        times.names_width(u32::try_from(self.width).unwrap_or(u32::MAX));
         stage.parallel_stats.note_in_flight(self.max_in_flight);
         stage.parallel_stats.record_task(timed.start, timed.end);
         if let Some(cache) = self.preparsed_outlines.as_ref() {
