@@ -13,6 +13,6 @@ cargo +nightly build --release -p blaze-cli -p blaze-launcher
 
 Keep the two release binaries together. To use Blaze on a fresh Cargo project, generate its lockfile with `cargo generate-lockfile` first; Blaze does not create it yet. For tests and a fresh-home hello-world smoke, see [building with Cargo](docs/rust-build.md). See [usage](docs/usage.md), [toolchain details](docs/toolchain.md), and [contributing](.github/CONTRIBUTING.md).
 
-Blaze's own sources build with Cargo, not with a Blaze bootstrap or Zig. The old Blaze-only language edition and extra applications are retired; `docs/plan/` preserves historical designs, not current capabilities.
+`docs/plan/` preserves historical designs, not current capabilities.
 
 Licensed MIT OR Apache-2.0.

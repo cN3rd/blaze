@@ -1,6 +1,6 @@
 # Contributing
 
-Blaze is a Rust compiler, builder, runner and tester written in standard Rust (edition 2024). Nightly features remain in use; see [building with Cargo](rust-build.md) for CI's pinned nightly and the check, test and release smoke commands. There is no Blaze-builds-Blaze requirement. Do not write new code in the retired Blaze-only edition or assume inert `#[blaze::*]` attributes enforce proofs.
+Blaze is a Rust compiler, builder, runner and tester written in standard Rust (edition 2024). Nightly features remain in use; see [building with Cargo](rust-build.md) for CI's pinned nightly and the check, test and release smoke commands. Do not assume inert `#[blaze::*]` attributes enforce proofs.
 
 ## Where changes go
 
@@ -15,4 +15,4 @@ Prefer standard Rust and established crates.io libraries; avoid in-house rewrite
 
 ## Next steps
 
-Finish ecosystem swaps (BLAKE3, RNG, PHF, tracing, screen, sys/spawn via rustix, and object parsing via gimli/object); remove inert `#[blaze::*]` annotations and `blaze-own`/`blaze-mem` allocator plumbing (`Alloc<'a>`); fix remaining tests and move to stable Rust. Hash tables use fixed-seed `hashbrown`/`indexmap`, shared tables use `papaya`, and persisted FNV/SipHash encodings retain their pinned implementations in `blaze-fnv`/`blaze-ids`. Possible later simplifications include merging `blaze-ladder` into world/build and splitting the CLI. These are **roadmap items**, not completed capabilities.
+Remove remaining inert `#[blaze::*]` annotations, fix failing tests and work toward stable Rust. These are **roadmap items**, not completed capabilities.

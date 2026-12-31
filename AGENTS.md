@@ -16,7 +16,10 @@ The last command produces `target/release/blaze` and `target/release/blaze-launc
 
 ## Map
 
-- `crates/`: compiler front end, build orchestration, code generation, store, runtime, CLI and launcher.
+- `crates/blaze-ladder`, `crates/blaze-typeck`, `crates/blaze-build`: front end, checking and lowering.
+- `crates/blaze-cas`: shared store and its `Storage` implementations (`StdStorage`, `FaultStorage`).
+- `crates/blaze-core`, `crates/blaze-session`: process primitives and build operations.
+- `crates/blaze-cli`, `crates/blaze-launcher`: command-line interface and launcher.
 - `toolchain/UPSTREAM`, `toolchain/library-overlay/`, `crates/blaze-toolchain/PINNED`: pinned nightly rust-src, local changes and cut-shelf digest. The complete standard library is not vendored here.
 - `xtask/`: development scripts (`cargo xtask --help`). `docs/plan/` is historical design material, not a feature list.
 - `.github/workflows/rustc.yaml`: the active CI workflow.
