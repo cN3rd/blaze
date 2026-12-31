@@ -2,8 +2,6 @@
 use alloc::string::String;
 use core::{fmt, marker::PhantomData};
 
-use blaze_sim::{Broken, Config, Tape, check};
-
 use super::{
     FeatureCfg, FeatureSources, Jump, Lex, LibFeatures, Listed, Scalar, ScanError, Vector,
 };
@@ -17,17 +15,15 @@ const MARKS: &[&str] = &[
 ];
 
 /// A text of drawn marks and filler runs, up to about 2,500 bytes.
-fn drawn_text(tape: &Tape) -> String {
+fn drawn_text(pieces: &[(u8, usize, usize)]) -> String {
     let mut text = String::new();
-    let pieces = tape.int_in(0..=24usize, "pieces");
-    for _ in 0..pieces {
-        if tape.weighted(&[1, 2], "filler or mark") == 0 {
-            let run = tape.int_in(0..=100usize, "filler bytes");
+    for &(kind, run, mark) in pieces {
+        if kind == 0 {
             for _ in 0..run {
                 text.push('x');
             }
         } else {
-            text.push_str(tape.one_of(MARKS, "mark"));
+            text.push_str(MARKS[mark]);
         }
     }
     text
@@ -49,27 +45,39 @@ impl fmt::Display for LexBroken {
     }
 }
 
-fn compare<J: Jump>(text: &str) -> Result<(), Broken<LexBroken>> {
+fn compare<J: Jump>(text: &str) -> Result<(), LexBroken> {
     let mut want = Lex::<Scalar> { text, at: 0, jump: PhantomData };
     let mut got = Lex::<J> { text, at: 0, jump: PhantomData };
     // Each token consumes at least one byte, followed by one end or error step.
     for step in 0..=text.len() {
         let expected = want.next();
         if expected != got.next() {
-            return Err(Broken::Oracle(LexBroken::Parts { step, len: text.len() }));
+            return Err(LexBroken::Parts { step, len: text.len() });
         }
         if !matches!(expected, Ok(Some(_))) {
             return Ok(());
         }
     }
-    Err(Broken::Oracle(LexBroken::Parts { step: text.len(), len: text.len() }))
+    Err(LexBroken::Parts { step: text.len(), len: text.len() })
 }
 
-/// Every step of a drawn text lexes the same by the vector search as byte by byte (tokens,
-/// their bytes, the end, the byte of an error).
-#[test]
-fn vector_lexes_as_scalar() {
-    check(Config::cases(1024), |tape| compare::<Vector>(&drawn_text(tape)));
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(1024))]
+    /// Every step of a drawn text lexes the same by the vector search as byte by byte (tokens,
+    /// their bytes, the end, the byte of an error).
+    #[test]
+    fn vector_lexes_as_scalar(
+        pieces in proptest::collection::vec(
+            (0..3u8, 0..=100usize, 0..MARKS.len()), 0..=24
+        ),
+    ) {
+        let text = drawn_text(&pieces);
+        proptest::prop_assert_eq!(
+            compare::<Vector>(&text).map_err(|error| alloc::format!("{error}")),
+            Ok(()),
+            "{:?}", text
+        );
+    }
 }
 
 /// Items with stability attributes in places that declare, mention or hide them, each with
@@ -168,15 +176,16 @@ fn invalid_search_offsets_are_lexical_errors() {
     }
 }
 
-/// A drawn crate of those items, with doc comments of drawn length between them, lists the
-/// same features (or is refused at the same byte for the same reason) by both searches.
-#[test]
-fn vector_scans_as_scalar() {
-    check(Config::cases(512), |tape: &Tape| {
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(512))]
+    /// A drawn crate of those items, with doc comments of drawn length between them, lists the
+    /// same features (or is refused at the same byte for the same reason) by both searches.
+    #[test]
+    fn vector_scans_as_scalar(
+        items in proptest::collection::vec((0..=200usize, 0..ITEMS.len()), 0..=12),
+    ) {
         let mut text = String::new();
-        let items = tape.int_in(0..=12usize, "items");
-        for _ in 0..items {
-            let doc = tape.int_in(0..=200usize, "doc bytes");
+        for (doc, item) in items {
             if doc > 0 {
                 text.push_str("/// ");
                 for _ in 0..doc {
@@ -184,12 +193,12 @@ fn vector_scans_as_scalar() {
                 }
                 text.push('\n');
             }
-            text.push_str(tape.one_of(ITEMS, "item"));
+            text.push_str(ITEMS[item]);
         }
         let want = scan_one::<Scalar>(text.as_str());
         let got = scan_one::<Vector>(text.as_str());
-        assert_eq!(got, want, "the crate:\n{}", text.as_str());
-    });
+        proptest::prop_assert_eq!(got, want, "the crate:\n{}", text.as_str());
+    }
 }
 
 #[test]

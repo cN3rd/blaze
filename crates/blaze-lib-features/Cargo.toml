@@ -19,7 +19,7 @@ blaze-expand = { path = "../blaze-expand", default-features = false }
 memchr.workspace = true
 
 [dev-dependencies]
-blaze-sim.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

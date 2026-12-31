@@ -840,8 +840,8 @@ name = "blaze-lib-features"
 version = "0.0.0"
 dependencies = [
  "blaze-expand",
- "blaze-sim",
  "memchr",
+ "proptest",
 ]
 
 [[package]]
